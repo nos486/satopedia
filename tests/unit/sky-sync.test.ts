@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { skyOrbits, spacecraft } from "@/db/schema";
+import { heightsOf } from "@/server/sync/heights";
 import { packed, type Fleet, type StationPath } from "@/lib/sky/passers";
 import { skyData, skyFleets } from "@/server/sky";
 import { catchUpSources, dailySources, runSync } from "@/server/sync/run";
@@ -72,12 +73,13 @@ test("the browser gets every satellite whose orbit is fresh, with its page and k
   await ctx.db.insert(spacecraft).values([
     { ...row, slug: "noaa-20", noradId: 43013, name: "JPSS-1", purpose: "weather" },
     { ...row, slug: "starlink", noradId: null, name: "Starlink", purpose: "communications", members: 9000 },
+    { operator: "Op", orbit: "MEO", slug: "usa-251", noradId: 62_000, name: "USA 251", purpose: "navigation" },
   ]);
   const members = Array.from({ length: 90 }, (_, i) => ({ ...noaa!, id: 50_000 + i, name: `STARLINK-${i}` }));
   const old = { ...members[0]!, id: 60_000, line1: noaa!.line1.replace("26361", "26261") };
   const orbit = { prn: 7, at: Date.now(), weekSeconds: 0, eccentricity: 0, inclination: 1, nodeRate: 0, rootOfAxis: 5153, node: 0, perigee: 0, anomaly: 0 };
   await ctx.db.insert(skyOrbits).values([
-    { source: "satnogs", data: [noaa, ...members, old, { ...noaa!, id: 61_000, name: "OBJECT F" }] },
+    { source: "satnogs", data: [noaa, ...members, old, { ...noaa!, id: 61_000, name: "OBJECT F" }, { ...noaa!, id: 62_000, name: "NAVSTAR 70" }] },
     { source: "gps", data: [orbit] },
   ]);
 
@@ -89,6 +91,7 @@ test("the browser gets every satellite whose orbit is fresh, with its page and k
   expect(sky.pages[50_000]).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"] });
   expect(sky.pages[-7]).toMatchObject({ slug: null, kinds: ["navigation"], layer: "medium" });
   expect(sky.pages[60_000] ?? sky.pages[61_000]).toBeUndefined();
+  expect(sky.pages[62_000]).toBeUndefined(); // the almanac has it already
 });
 
 test("every Starlink satellite is saved in short form and handed to the browser with its page", async () => {
@@ -106,8 +109,23 @@ test("every Starlink satellite is saved in short form and handed to the browser 
   expect(asked).toEqual([STARLINK_URL]);
   await ctx.db.insert(spacecraft).values({ slug: "starlink", noradId: null, name: "Starlink", operator: "SpaceX", orbit: "LLEO/I", purpose: "communications", members: 6000 });
 
+  // A later sync of the same source puts the height of today in place of the one after launch.
+  await ctx.db.insert(spacecraft).values([
+    { slug: "oneweb", noradId: null, name: "OneWeb", operator: "OneWeb", orbit: "LLEO/P", perigeeKm: 447, apogeeKm: 470, members: 684 },
+    { slug: "other", noradId: 5, name: "Other", operator: "Op", orbit: "HEO", perigeeKm: 650, apogeeKm: 3800 },
+  ]);
+  await runSync(ctx.db, "user", "starlink", undefined, async () => file);
+  const heights = Object.fromEntries((await ctx.db.select().from(spacecraft)).map((row) => [row.slug, [row.orbit, row.perigeeKm, row.apogeeKm]]));
+  expect(heights).toEqual({ starlink: ["LLEO/I", ...heightsOf(first!.line2)], oneweb: ["LEO/P", 1200, 1200], other: ["HEO", 650, 3800] });
+
   const [fleet] = JSON.parse(await skyFleets(ctx.db)) as Fleet[];
   expect(fleet).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"], layer: "lowest" });
   expect(fleet!.members).toHaveLength(6000);
   expect(fleet!.members[0]).toBe(packed({ ...first!, id: 70_000, name: "STARLINK-0" }));
+});
+
+test("the height comes from how fast a satellite goes round", () => {
+  // 15.5 times a day is about 420 km up, and once in half a sidereal day is the height of GPS.
+  expect(heightsOf("2 25544  51.6000 100.0000 0000000 100.0000 100.0000 15.50000000    00")).toEqual([417, 417]);
+  expect(heightsOf("2 25544  51.6000 100.0000 0000000 100.0000 100.0000  2.00560000    00")[0]).toBeCloseTo(20_180, -2);
 });

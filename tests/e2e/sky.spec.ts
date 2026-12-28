@@ -101,3 +101,23 @@ test("without WebGL and without orbits there is a map of the sky", async ({ page
   await expect(page.getByText("The paths of passing satellites could not be loaded")).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
 });
+
+test("the satellites a phone hears are counted, explained, and shown one after another", async ({ page }) => {
+  // Four made-up satellites in each of six planes, so that some are up from everywhere.
+  const gps = Array.from({ length: 24 }, (_, i) => ({
+    prn: i + 1, at: Date.parse("2026-12-30T00:00:00Z"), weekSeconds: 0, eccentricity: 0, inclination: 0.96, nodeRate: 0, rootOfAxis: 5153.6,
+    node: (Math.floor(i / 4) * Math.PI) / 3, perigee: 0, anomaly: ((i % 4) * Math.PI) / 2 + Math.floor(i / 4) * 0.26,
+  }));
+  const pages = Object.fromEntries(gps.map(({ prn }) => [-prn, { ...known("", "navigation", "medium"), slug: null, group: "gps" }]));
+  await openSky(page, { stopped: true, path: "/en/sky?kind=navigation", sky: { ...orbits, gps, pages: { ...orbits.pages, ...pages } } });
+  await expect(sky(page)).toContainText(/\d+ of the 24 satellites in this choice/);
+  await expect(sky(page)).toContainText("it only listens");
+  await page.getByRole("button", { name: "See them one by one" }).click();
+  const title = sky(page).getByRole("heading", { name: /GPS PRN/ });
+  const first = await title.textContent();
+  await expect(sky(page)).toContainText(/Its signal comes from \W*2\d,\d{3}/);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(title).not.toHaveText(first!);
+  await page.getByRole("button", { name: "Previous" }).click();
+  await expect(title).toHaveText(first!);
+});

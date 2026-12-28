@@ -169,7 +169,7 @@ export function createGlints(capacity: number) {
 }
 
 /** A line across the sky with an even width on screen. */
-export function createRibbon(capacity: number, tint: string, style: "belt" | "path" | "trail") {
+export function createRibbon(capacity: number, tint: string, style: "belt" | "path" | "trail" | "signal") {
   const position = new BufferAttribute(new Float32Array(capacity * 6), 3).setUsage(DynamicDrawUsage);
   const next = new BufferAttribute(new Float32Array(capacity * 6), 3).setUsage(DynamicDrawUsage);
   const place = new BufferAttribute(new Float32Array(capacity * 4), 2).setUsage(DynamicDrawUsage);
@@ -227,7 +227,14 @@ export function createRibbon(capacity: number, tint: string, style: "belt" | "pa
         #ifdef TRAIL
           strength *= vPlace.y * vPlace.y;
         #endif
-        strength *= smoothstep(0.0, 0.06, vUp) * (1.0 - smoothstep(0.9, 1.0, across));
+        #ifdef SIGNAL
+          // Down from the satellite, which is at 1, to the receiver at 0.
+          float wave = fract(vPlace.y * 5.0 + uTime * 0.55);
+          strength *= (0.22 + 0.78 * smoothstep(0.7, 1.0, wave) * (1.0 - smoothstep(0.98, 1.0, wave))) * smoothstep(0.0, 0.03, vPlace.y);
+        #else
+          strength *= smoothstep(0.0, 0.06, vUp);
+        #endif
+        strength *= (1.0 - smoothstep(0.9, 1.0, across));
         gl_FragColor = vec4(uColor * strength * uFade, 1.0);
         #include <colorspace_fragment>
       }`,

@@ -343,6 +343,7 @@
       "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
       "iss": "The path of the International Space Station, public domain.",
       "satnogs": "The orbits of passing satellites, such as those for weather and Earth observation.",
+      "gnss": "The orbits of Galileo, BeiDou and GLONASS satellites, as they send them.",
       "starlink": "The orbit of every single Starlink satellite, copied from CelesTrak each day and shortened here.",
       "gps": "The almanac of the GPS satellites, public domain.",
       "stars": "The places of the stars and the lines of the constellations, from the XHIP catalogue."
@@ -453,6 +454,15 @@
     "nextPass": "Next pass you can see with your eyes: {time}",
     "nowTitle": "Over {place} now",
     "nowEmpty": "None of the satellites whose orbits we have is above the horizon now.",
+    "signals": {
+      "how": "A phone sends nothing to these satellites, it only listens. From when the signals of at least four arrive, it works out where it is.",
+      "few": "A phone needs at least four satellites, and fewer of this choice are above you now. Phones listen to several systems at once.",
+      "start": "See them one by one",
+      "one": "Its signal comes from {km} km away and takes {ms} thousandths of a second.",
+      "next": "Next",
+      "previous": "Previous"
+    },
+    "overNow": "{shown} of the {all} satellites in this choice, all with real orbits, are above you now.",
     "filterEmpty": "No satellite of this choice has a known place in this sky.",
     "noPlace": "We do not have this satellite's place in the sky.",
     "nowNote": "These are the space station, GPS satellites and a selection of the others whose orbits are published, not every satellite that passes over you.",

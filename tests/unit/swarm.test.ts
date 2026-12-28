@@ -9,7 +9,7 @@ const AT = Date.UTC(2026, 11, 28, 13, 0);
 const starlinks = readLines(readFileSync("tests/fixtures/starlink.tle", "utf8"));
 const others = readSatnogs(readFileSync("tests/fixtures/satnogs.json", "utf8"));
 const sky: SkyData = { station: null, others: [], faint: others, gps: [], pages: { [others[0]!.id]: { slug: "one", purpose: "weather", kinds: ["weather"], layer: "low", group: null } } };
-const fleet = { slug: "starlink", kinds: ["telecom" as const, "internet" as const], layer: "lowest" as const, members: starlinks.map(packed) };
+const fleet = { slug: "starlink", kinds: ["telecom" as const, "internet" as const], layer: "lowest" as const, group: "starlink", members: starlinks.map(packed) };
 const swarm = swarmOf({ sky, fleets: [fleet] }, async (at, tracks) => stepOf(tracks, at));
 
 it("reads the whole lines of a file and leaves damaged ones out", () => {

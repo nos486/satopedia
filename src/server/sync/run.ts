@@ -4,13 +4,16 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import type { SYNC_SOURCES } from "@/db/options";
 import { articles, content, orbits, photos, reviewItems, satellites, skyOrbits, spacecraft, syncRuns, transponders } from "@/db/schema";
-import { packed } from "@/lib/sky/passers";
+import { epochOf, packed } from "@/lib/sky/passers";
 import { subjectOf } from "@/lib/spacecraft";
 import { COVERAGE_VERSION } from "@/data/coverage";
 import { syncCoverage } from "../coverage";
 import { applyChanges, insertStatements, isOneOf } from "../changes";
+import { ACTIVE_URL, sorted } from "./active";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
+import { gnssUrl, readGnss } from "./gnss";
+import { measureHeights } from "./heights";
 import { planCatalogue } from "./plan";
 import { GPS_URL, readGps, readLines, readSatnogs, readStation, readVisual, SATNOGS_URL, STARLINK_URL, STATION_URL, VISUAL_URL } from "./sky";
 import { CATALOGUE_VERSION, readSpacecraft } from "./spacecraft";
@@ -19,7 +22,7 @@ import { fillArticles, planArticles, readItems, WIKIDATA_URL } from "./wikimedia
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
-export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string; satnogs: undefined; gps: undefined; starlink: undefined };
+export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string; satnogs: undefined; gps: undefined; starlink: undefined; gnss: undefined; active: string };
 export type SyncResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string };
 
 /** The author of changes that a scheduled sync makes. */
@@ -41,6 +44,10 @@ const MIN_SATNOGS = 100;
 const MIN_GPS = 20;
 /** More than ten thousand Starlink satellites are in orbit. */
 const MIN_STARLINK = 5000;
+/** Galileo, GLONASS and BeiDou have about 80 working satellites that move. */
+const MIN_GNSS = 40;
+/** Far more than ten thousand satellites are active. */
+const MIN_ACTIVE = 10_000;
 /** An hour of the space station's path. NASA publishes two weeks. */
 const MIN_POINTS = 15;
 
@@ -63,7 +70,8 @@ export const fetchText: Fetcher = async (url) => {
   }
   if (response.status !== 200) throw new SourceError("http", `${response.status} ${new URL(url).hostname}`);
   try {
-    return await response.text();
+    if (!new URL(url).pathname.endsWith(".gz")) return await response.text();
+    return await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).text();
   } catch {
     throw new SourceError("network", new URL(url).hostname);
   }
@@ -124,9 +132,14 @@ export async function runSync<S extends SyncSource>(
         ? await syncList(db, "satnogs", readSatnogs(await fetcher(SATNOGS_URL)), MIN_SATNOGS)
         : source === "gps"
         ? await syncList(db, "gps", readGps(await fetcher(GPS_URL)), MIN_GPS)
+        : source === "active"
+        ? await syncActive(db, (files as string | undefined) ?? (await fetcher(ACTIVE_URL)))
+        : source === "gnss"
+        ? await syncList(db, "gnss", readGnss(await fetcher(gnssUrl())), MIN_GNSS)
         : source === "starlink"
         ? await syncList(db, "starlink", readLines(await fetcher(STARLINK_URL)).map(packed), MIN_STARLINK)
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
+    if (source === "gcat" || source === "satnogs" || source === "starlink" || source === "active") await measureHeights(db);
     await finish({ status: "ok", counts });
     return { ok: true, counts };
   } catch (cause) {
@@ -271,6 +284,21 @@ async function syncCelestrak(db: Db, text: string) {
   return { read: rows.length };
 }
 
+/** The one list that has nearly everything: the ring's positions, the Starlinks, and all others that move. */
+async function syncActive(db: Db, text: string) {
+  const listed = readLines(text);
+  // When the job that copies the list stops, its last copy would look like news for ever.
+  const old = Date.now() - 3 * 24 * 60 * MINUTE;
+  const fresh = listed.filter(({ line1 }) => epochOf(line1) > old).length;
+  if (fresh < MIN_ACTIVE) throw new SourceError("tooFew", String(fresh));
+  const { ring, starlinks, others } = sorted(listed);
+  if (ring.length < MIN_SATELLITES || starlinks.length < MIN_STARLINK) throw new SourceError("tooFew", `${ring.length}/${starlinks.length}`);
+  await db.batch([db.delete(orbits), ...insertStatements(db, orbits, ring)]);
+  await saveSky(db, "starlink", starlinks.map(packed));
+  await saveSky(db, "active", others.map(packed));
+  return { read: listed.length, ring: ring.length, starlinks: starlinks.length };
+}
+
 type SkySource = (typeof skyOrbits.$inferSelect)["source"];
 const saveSky = (db: Db, source: SkySource, data: unknown) =>
   db.insert(skyOrbits).values({ source, data }).onConflictDoUpdate({ target: skyOrbits.source, set: { data } });
@@ -308,27 +336,31 @@ const lacksArticles = (gcat: SyncRun[], wikimedia: SyncRun[]) =>
 
 /** What the daily cron run has to do. A first list that failed to load is tried again, up to three times. */
 export async function dailySources(db: Db): Promise<SyncSource[]> {
-  const [published, gcat, wikimedia] = await Promise.all([
+  const [published, gcat, wikimedia, active] = await Promise.all([
     lastRuns(db, "published", 5),
     lastRuns(db, "gcat", 5),
     lastRuns(db, "wikimedia", 5),
+    lastRuns(db, "active", 1),
   ]);
+  // The list of all active satellites is newer than these two, and holds what they hold.
+  const parts = active[0]?.status === "ok" ? [] : (["celestrak", "starlink"] as const);
   return [
     ...(published.some(isLoaded) ? [] : (["published"] as const)),
     ...(gcat.some(hasEveryOrbit) ? [] : (["gcat"] as const)),
     ...(lacksArticles(gcat, wikimedia) ? (["wikimedia"] as const) : []),
-    "celestrak",
+    "active",
+    ...parts,
     "station",
     "visual",
     "satnogs",
     "gps",
-    "starlink",
+    "gnss",
   ];
 }
 
 /** What a fresh deploy still lacks. A source that failed is not asked again every ten minutes. */
 export async function catchUpSources(db: Db): Promise<SyncSource[]> {
-  const [published, gcat, celestrak, wikimedia, station, visual, satnogs, gps, starlink] = await Promise.all([
+  const [published, gcat, celestrak, wikimedia, station, visual, satnogs, gps, starlink, gnss, active] = await Promise.all([
     lastRuns(db, "published", 5),
     lastRuns(db, "gcat", 5),
     lastRuns(db, "celestrak", 1),
@@ -338,16 +370,20 @@ export async function catchUpSources(db: Db): Promise<SyncSource[]> {
     lastRuns(db, "satnogs", 1),
     lastRuns(db, "gps", 1),
     lastRuns(db, "starlink", 1),
+    lastRuns(db, "gnss", 1),
+    lastRuns(db, "active", 1),
   ]);
   return [
     ...(published.some(isLoaded) ? [] : (["published"] as const)),
     ...(gcat.some(hasEveryOrbit) || !mayRetry(gcat) ? [] : (["gcat"] as const)),
+    ...(active.length > 0 ? [] : (["active"] as const)),
     ...(celestrak.length > 0 ? [] : (["celestrak"] as const)),
     ...(station.length > 0 ? [] : (["station"] as const)),
     ...(visual.length > 0 ? [] : (["visual"] as const)),
     ...(satnogs.length > 0 ? [] : (["satnogs"] as const)),
     ...(gps.length > 0 ? [] : (["gps"] as const)),
     ...(starlink.length > 0 ? [] : (["starlink"] as const)),
+    ...(gnss.length > 0 ? [] : (["gnss"] as const)),
     ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia, WIKIMEDIA_TRIES) ? (["wikimedia"] as const) : []),
   ];
 }

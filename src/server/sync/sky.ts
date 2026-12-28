@@ -1,6 +1,6 @@
 import { parse } from "csv-parse/sync";
 import type { OMMJsonObject } from "satellite.js";
-import type { GpsOrbit, Listed, StationPath } from "@/lib/sky/passers";
+import type { Listed, NavOrbit, StationPath } from "@/lib/sky/passers";
 import { SourceError } from "./source-error";
 
 /** NASA's own path of the space station for the next two weeks. */
@@ -104,6 +104,9 @@ export function readSatnogs(text: string): Listed[] {
   return [...listed.values()];
 }
 
+/** Tells a file of two-line elements from the lists with columns. */
+export const isLinesFile = (text: string) => /^1 \d{5}[A-Z] .*\r?\n2 \d{5} /m.test(text.slice(0, 2000));
+
 /** Reads a file with three lines for each satellite: its name and its elements. Damaged ones are left out. */
 export function readLines(text: string): Listed[] {
   const lines = text.split(/\r?\n/);
@@ -124,7 +127,7 @@ const GPS_AHEAD = 18_000;
 const WEEK = 7 * 86_400_000;
 
 /** Reads a YUMA almanac. Satellites that are switched off are left out. */
-export function readGps(text: string, now = Date.now()): GpsOrbit[] {
+export function readGps(text: string, now = Date.now()): NavOrbit[] {
   return text.split(/^\*+.*\*+\s*$/m).flatMap((block) => {
     const value = (label: string) => {
       const found = new RegExp(`^${label}[^:\\n]*:\\s*([-+.\\dEe]+)\\s*$`, "mi").exec(block)?.[1];
@@ -133,7 +136,7 @@ export function readGps(text: string, now = Date.now()): GpsOrbit[] {
     const [prn, health, week, weekSeconds] = [value("ID"), value("Health"), value("week"), value("Time of Applicability")];
     // The week is counted from zero again after 1024 of them.
     const first = GPS_START + week! * WEEK + weekSeconds! * 1000 - GPS_AHEAD;
-    const orbit: GpsOrbit = {
+    const orbit: NavOrbit = {
       prn: prn!,
       at: first + Math.round((now - first) / (1024 * WEEK)) * 1024 * WEEK,
       weekSeconds: weekSeconds!,
