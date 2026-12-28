@@ -30,19 +30,19 @@ for (const [browserLocale, expected] of [["en-US", "/en"], ["fa-IR", "/fa"], ["d
 }
 
 test("switching language keeps the page and its filters, and is remembered", async ({ page }) => {
-  await page.goto("/fa/satellites?band=Ku&position=42");
+  await page.goto("/fa/learn?from=menu");
   await page.getByRole("link", { name: "English" }).click();
-  await expect(page).toHaveURL("/en/satellites?band=Ku&position=42");
+  await expect(page).toHaveURL("/en/learn?from=menu");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await page.getByRole("link", { name: "فارسی" }).click();
-  await expect(page).toHaveURL("/fa/satellites?band=Ku&position=42");
+  await expect(page).toHaveURL("/fa/learn?from=menu");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await page.goto("/");
   await expect(page).toHaveURL("/fa");
 });
 
 test("the menu marks the current page", async ({ page }) => {
-  await page.goto("/en");
+  await page.goto("/en/learn");
   const nav = page.getByRole("navigation", { name: "Site sections" });
   await nav.getByRole("link", { name: "Signal lab" }).click();
   await expect(page).toHaveURL("/en/lab/polarization");
@@ -60,9 +60,9 @@ test("no page asks another host for anything", async ({ page, baseURL }) => {
   page.on("request", (request) => {
     if (!request.url().startsWith(baseURL!) && !request.url().startsWith("data:")) foreign.push(request.url());
   });
-  for (const path of ["/fa", "/fa/lab/polarization"]) {
+  for (const path of ["/fa", "/fa/sky", "/fa/lab/polarization"]) {
     await page.goto(path);
-    await page.locator("h1").waitFor();
+    await page.locator("h1").waitFor({ state: "attached" });
     await page.waitForLoadState("networkidle");
   }
   expect(foreign).toEqual([]);

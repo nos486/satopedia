@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { packSpacecraft, type SpacecraftSummary } from "../../src/lib/spacecraft";
 
 const satellite = (slug: string, nameEn: string, orbitalPosition: number, more = {}) => ({
   slug,
@@ -27,7 +28,35 @@ async function useSatellites(page: Page) {
       ],
     }),
   );
+  await page.route("/api/spacecraft", (route) =>
+    route.fulfill({
+      json: [
+        spacecraft({ slug: "test-fleet", name: "Test Fleet", members: 5000, kinds: ["telecom", "internet"], layer: "lowest", perigeeKm: 540, apogeeKm: 550, inclinations: [[53, 5000]] }),
+        spacecraft({ slug: "lone-gps", name: "Lone GPS", kinds: ["navigation"], layer: "medium", perigeeKm: 20150, apogeeKm: 20210, inclination: 55 }),
+      ],
+    }),
+  );
+  await page.route("/api/satellites/*", (route) => {
+    const slug = route.request().url().split("/").pop()!;
+    return route.fulfill({ json: details(slug) });
+  });
 }
+
+const spacecraft = (more: Partial<SpacecraftSummary> & Pick<SpacecraftSummary, "slug" | "name">) =>
+  packSpacecraft({
+    nameFa: null, members: null, operator: "Tester", kinds: [], layer: null,
+    perigeeKm: null, apogeeKm: null, inclination: null, inclinations: null, ...more,
+  });
+
+const details = (slug: string) => ({
+  ...satellite(slug, slug.replace(/-/g, " ").replace(/\b./g, (letter) => letter.toUpperCase()), 42),
+  orbitalPosition: { "west-sat": -100, "south-sat": 42, "rain-sat": 60 }[slug] ?? null,
+  members: slug === "test-fleet" ? 5000 : null,
+  country: null, manufacturer: "Maker", launchMassKg: null, noradId: null, cosparId: null, verifiedAt: null, note: null,
+  sourceName: "Test", sourceUrl: null, lastLaunchDate: null, perigeeKm: null, apogeeKm: null, inclination: null, inclinations: null,
+  confidence: "official", measured: null, descriptionEn: "About it.", descriptionFa: null, articleEn: null, articleFa: null,
+  photo: null, model: null, coverage: [],
+});
 
 const source = (id: string, positions: number[], more = {}) => ({
   id,
@@ -50,9 +79,9 @@ async function suggestForTehran(page: Page, sources: ReturnType<typeof source>[]
   await page.route("/api/coverage", (route) => route.fulfill({ json: sources }));
   await page.goto("/en");
   await chooseCity(page, "Tehran");
-  await scene(page).getByRole("button", { name: "Satellites", exact: true }).click();
-  await panel(page).getByRole("button", { name: "For my city" }).click();
-  return panel(page).getByRole("region", { name: "Suggestions for Tehran" });
+  await openFinder(page);
+  await finder(page).getByRole("button", { name: "For my city" }).click();
+  return finder(page).getByRole("region", { name: "Suggestions for Tehran" });
 }
 
 async function chooseCity(page: Page, query: string) {
@@ -65,51 +94,76 @@ async function chooseCity(page: Page, query: string) {
 
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-const scene = (page: Page) => page.getByRole("region", { name: "From a rooftop to the satellites" });
-const panel = (page: Page) => page.getByRole("region", { name: "City and satellites" });
+const finder = (page: Page) => page.getByRole("region", { name: "Filters and list" });
+const file = (page: Page) => page.getByRole("region", { name: "About the satellite" });
+const openFinder = (page: Page) => page.getByRole("button", { name: "Filters and list" }).click();
+const list = (page: Page) => finder(page).getByRole("list", { name: "List of satellites" });
 
-test("the home page lists what is above the city, and keeps the city in the browser", async ({ page }) => {
+test("the scene filters by kind, layer, horizon and name, and keeps the city in the browser", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url() + (request.postData() ?? "")));
   await useSatellites(page);
   await page.goto("/en");
   await chooseCity(page, "Tehran");
-  await scene(page).getByRole("button", { name: "See the satellites" }).click();
-  await panel(page).getByRole("button", { name: "All satellites" }).click();
-  const list = panel(page).getByRole("list", { name: "Satellites" });
-  await expect(list).toContainText("South Sat");
-  await expect(list).not.toContainText("West Sat");
-  await expect(list).not.toContainText("Rain Sat");
-  await page.getByLabel("Other kinds of satellites too").check();
-  await expect(list).toContainText("Rain Sat");
-  await page.getByLabel("Only satellites above the horizon").uncheck();
-  await expect(list).toContainText("West Sat");
-  await panel(page).getByRole("searchbox").fill("rain");
-  await expect(list).not.toContainText("South Sat");
+  await openFinder(page);
+  for (const name of ["South Sat", "West Sat", "Rain Sat", "Test Fleet", "Lone GPS"]) await expect(list(page)).toContainText(name);
+  const lowest = finder(page).getByRole("radio", { name: /^Lowest layer/ });
+  await expect(finder(page).locator("label", { has: lowest })).toContainText("5,000");
+
+  await finder(page).getByRole("radio", { name: "Weather" }).check({ force: true });
+  await expect(list(page).getByRole("button")).toHaveText([/Rain Sat/]);
+  await expect(page).toHaveURL("/en?kind=weather");
+  await finder(page).getByRole("radio", { name: "Navigation (GPS)" }).check({ force: true });
+  await expect(list(page).getByRole("button")).toHaveText([/Lone GPS/]);
+  await finder(page).getByRole("radio", { name: "All kinds" }).check({ force: true });
+  await lowest.check({ force: true });
+  await expect(list(page).getByRole("button")).toHaveText([/Test Fleet/]);
+  await expect(page).toHaveURL("/en?layer=lowest");
+  await finder(page).getByRole("button", { name: "Clear the filters" }).click();
+  await finder(page).getByLabel(/only if they are above my horizon/).check();
+  await expect(list(page)).not.toContainText("West Sat");
+  await finder(page).getByRole("searchbox").fill("rain");
+  await expect(list(page).getByRole("button")).toHaveText([/Rain Sat/]);
 
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Your city" })).toHaveValue("Tehran");
   expect(requests.filter((request) => /tehran|35\.6|51\.3/i.test(request))).toEqual([]);
 });
 
-test("the details of a satellite open beside the scene, and lead back to the list", async ({ page }) => {
+test("an address with a filter opens the scene with it", async ({ page }) => {
   await useSatellites(page);
-  await page.route("/api/satellites/south-sat", (route) =>
-    route.fulfill({
-      json: { country: null, manufacturer: "Maker", descriptionEn: "About it.", descriptionFa: null, coverage: [] },
-    }),
-  );
-  await page.goto("/en");
-  await scene(page).getByRole("button", { name: "Satellites", exact: true }).click();
-  await panel(page).getByRole("button", { name: "South Sat" }).click();
-  await expect(page).toHaveURL("/en?sat=south-sat");
-  await expect(panel(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
-  await expect(panel(page)).toContainText("Maker");
-  await expect(panel(page).getByRole("link", { name: "Full page" })).toHaveAttribute("href", "/en/satellites/south-sat");
-  await panel(page).getByLabel("Hide the other satellites").check();
-  await panel(page).getByRole("button", { name: "Back", exact: true }).click();
+  await page.goto("/en/satellites?kind=internet&layer=lowest");
+  await expect(list(page).getByRole("button")).toHaveText([/Test Fleet/]);
+  await page.goto("/en/satellites/all");
+  await expect(page).toHaveURL("/en/satellites");
+  await page.goto("/en/models");
   await expect(page).toHaveURL("/en");
-  await expect(panel(page).getByRole("list", { name: "Satellites" })).toContainText("West Sat");
+});
+
+test("everything about a satellite opens beside the scene, at an address of its own", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en");
+  await openFinder(page);
+  await list(page).getByRole("button", { name: /South Sat/ }).click();
+  await expect(page).toHaveURL("/en/satellites/south-sat");
+  await expect(file(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
+  await expect(file(page)).toContainText("Maker");
+  await chooseCity(page, "Tehran");
+  await expect(file(page)).toContainText("47.");
+  await file(page).getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL("/en");
+  await expect(file(page)).toHaveCount(0);
+  await list(page).getByRole("button", { name: /Test Fleet/ }).click();
+  await expect(file(page)).toContainText("5,000 satellites");
+});
+
+test("the menu leads to the pages to read, and changes the language of what is open", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en?kind=weather");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "فارسی" }).click();
+  await expect(page).toHaveURL("/fa?kind=weather");
+  await expect(page.getByRole("button", { name: "هواشناسی" })).toBeVisible();
 });
 
 test("a city gets suggestions from sources that name its country or region", async ({ page }) => {
@@ -132,8 +186,8 @@ test("a city gets suggestions from sources that name its country or region", asy
   await suggestions.getByRole("button", { name: /Choose.*13°E/ }).click();
   await expect(page).toHaveURL("/en");
   await suggestions.getByRole("button", { name: /Choose.*42°E/ }).click();
-  await expect(page).toHaveURL("/en?sat=south-sat");
-  await expect(panel(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
+  await expect(page).toHaveURL("/en/satellites/south-sat");
+  await expect(file(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
 });
 
 test("a city that no source names gets no guess", async ({ page }) => {
@@ -143,46 +197,39 @@ test("a city that no source names gets no guess", async ({ page }) => {
   await expect(suggestions.getByRole("heading", { level: 3 })).toHaveCount(0);
 });
 
-test("a city shows its landmark behind the roofs", async ({ page }) => {
-  await useSatellites(page);
-  await page.goto("/en");
-  await chooseCity(page, "Tehran");
-  await expect(scene(page).getByText("Milad Tower")).toHaveCSS("opacity", "1", { timeout: 20_000 });
-  await chooseCity(page, "Paris");
-  await expect(scene(page).getByText("Eiffel Tower")).toHaveCSS("opacity", "1", { timeout: 20_000 });
-  await chooseCity(page, "Quito");
-  await expect(scene(page).getByText("Eiffel Tower")).toHaveCount(0);
-});
-
-test("the sky opens from the scene, also at a satellite", async ({ page }) => {
-  await useSatellites(page);
-  await page.goto("/en?sat=south-sat");
-  await chooseCity(page, "Tehran");
-  await panel(page).getByRole("link", { name: "See where it is in the sky" }).click();
-  await expect(page).toHaveURL("/en/sky?sat=south-sat");
-  await page.goto("/en");
-  await scene(page).getByRole("link", { name: "See the sky above me" }).click();
-  await expect(page).toHaveURL("/en/sky");
-});
-
-test("a link to a satellite opens its details, and one below the horizon says so", async ({ page }) => {
+test("a link to a satellite opens it, and one below the horizon says so", async ({ page }) => {
   await useSatellites(page);
   await page.goto("/en?sat=west-sat");
-  await expect(panel(page).getByRole("heading", { name: "West Sat" })).toBeInViewport();
+  await expect(file(page).getByRole("heading", { name: "West Sat" })).toBeInViewport();
   await chooseCity(page, "Tehran");
-  await expect(scene(page).locator("canvas")).toBeVisible();
-  await expect(panel(page)).toContainText("From Tehran, this satellite is below the horizon");
+  await expect(page.locator("canvas")).toBeVisible();
+  await expect(file(page)).toContainText("below the horizon");
 });
 
-test("without WebGL the list and the details are still there", async ({ page }) => {
+test("the view through my own eyes needs a city, and leads back up", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en");
+  await page.getByRole("button", { name: "Through my eyes" }).click();
+  await expect(page.getByText("Choose your city first")).toBeVisible();
+  await chooseCity(page, "Tehran");
+  await page.getByRole("button", { name: "Through my eyes" }).click();
+  await expect(page).toHaveURL("/en/sky");
+  await expect(page.getByRole("button", { name: "Only my eyes" })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Back up" }).click();
+  await expect(page).toHaveURL("/en");
+  await expect(page.getByRole("button", { name: "Only my eyes" })).toHaveCount(0);
+});
+
+test("without WebGL the filters, the list and the details are still there", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
   await useSatellites(page);
-  await page.goto("/en?sat=south-sat");
-  await chooseCity(page, "Tehran");
-  await expect(panel(page)).toContainText("From Tehran, this satellite is above the horizon.");
-  await expect(scene(page).locator("canvas")).toHaveCount(0);
+  await page.goto("/en");
+  await openFinder(page);
+  await list(page).getByRole("button", { name: /South Sat/ }).click();
+  await expect(file(page)).toContainText("Maker");
+  await expect(page.locator("canvas")).toHaveCount(0);
 });
 
 test("the LNB page works out the cable frequency", async ({ page }) => {
@@ -211,41 +258,17 @@ test("unknown satellites and lessons give the 404 page", async ({ page }) => {
   }
 });
 
-test("with reduced motion the film is a still picture of each part", async ({ page }) => {
-  await useSatellites(page);
-  await page.goto("/en");
-  const film = page.getByRole("region", { name: "From a rooftop to the satellites" });
-  for (const [button, picture] of [["Orbit", "orbit"], ["Signal", "signal"], ["Rooftop", "home"]] as const) {
-    await film.getByRole("button", { name: button, exact: true }).click();
-    await expect(film.getByRole("button", { name: button, exact: true })).toHaveAttribute("aria-current", "step");
-    await expect(film.locator("img")).toHaveAttribute("src", `/film/${picture}-wide.webp`);
-  }
-  await expect(film.locator("canvas")).toHaveCount(0);
-  await expect(film.getByRole("button", { name: "Play the animation" })).toBeVisible();
-});
-
 test.describe("the film", () => {
   test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
-  test("plays, pauses and jumps to the signal", async ({ page }) => {
+  test("starts on the roofs of the city and can be skipped and paused", async ({ page }) => {
     await useSatellites(page);
     await page.goto("/en");
-    const film = page.getByRole("region", { name: "From a rooftop to the satellites" });
-    await expect(film.locator("canvas")).toBeVisible({ timeout: 20_000 });
-    await film.getByRole("button", { name: "Pause" }).click();
-    await expect(film.getByRole("button", { name: "Play", exact: true })).toBeVisible();
-    await film.getByRole("button", { name: "Signal", exact: true }).click();
-    await expect(film.getByRole("button", { name: "Pause" })).toBeVisible();
-    await expect(film.getByRole("button", { name: "Signal", exact: true })).toHaveAttribute("aria-current", "step", {
-      timeout: 20_000,
-    });
-    // The list opens over the same scene.
-    await film.getByRole("button", { name: "Satellites", exact: true }).click();
-    await expect(page.getByRole("region", { name: "City and satellites" })).toBeVisible();
-    await expect(film.locator("canvas")).toHaveCount(1);
-    // On the way to the sky the camera lands on the roof first.
-    await film.getByRole("button", { name: "Rooftop", exact: true }).click();
-    await film.getByRole("link", { name: "See the sky above me" }).click();
-    await expect(page).toHaveURL("/en/sky", { timeout: 20_000 });
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 20_000 });
+    await chooseCity(page, "Tehran");
+    await page.getByRole("button", { name: "See it from above" }).click();
+    await expect(page.getByRole("button", { name: "Through my eyes" })).toBeVisible();
+    await page.getByRole("button", { name: "Pause" }).click();
+    await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
   });
 });

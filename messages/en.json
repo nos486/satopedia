@@ -618,7 +618,9 @@
       "own": "The 3D model is made after this satellite or its series.",
       "family": "The 3D model shows a relative of this satellite: {model}.",
       "general": "We do not know the exact shape of this satellite, so the 3D model shows a typical one of its kind."
-    }
+    },
+    "pause": "Pause",
+    "resume": "Play"
   },
   "layers": {
     "kind": "Kind of satellite",

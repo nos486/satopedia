@@ -199,6 +199,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const hasPlaces = sky.state === "ready" && Object.keys(sky.data.pages).length > 0;
   const reach = useMemo(() => (filter.layer && filter.layer !== "geostationary" ? layerReach(rings, filter.layer) : null), [rings, filter.layer]);
 
+  const [isPaused, setIsPaused] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [isFinderOpen, setIsFinderOpen] = useState(start === "list");
   const [tab, setTab] = useState<"filter" | "suggestions">("filter");
@@ -405,7 +406,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
                 craft={model?.id ?? null}
                 command={now}
                 offset={offset}
-                isPlaying={skyNow !== "shown"}
+                isPlaying={!isPaused && skyNow !== "shown"}
                 isInstant={reducedMotion}
                 onReady={() => setIsReady(true)}
                 onTick={tick}
@@ -573,6 +574,11 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
               <Icon path={path} />
             </button>
           ))}
+          {!reducedMotion && (
+            <button type="button" onClick={() => setIsPaused(!isPaused)} aria-label={t(isPaused ? "resume" : "pause")} className={corner.round}>
+              <Icon path={isPaused ? "M8 5v14l11-7z" : "M9 6v12M15 6v12"} />
+            </button>
+          )}
         </div>
       )}
       {isInSpace && !isFileOpen && (
