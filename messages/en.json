@@ -19,7 +19,30 @@
   "home": {
     "title": "Television satellites, seen from your city",
     "intro": "Choose your city to see which satellites are above your horizon, and where in the sky each one is.",
-    "sectionsTitle": "Site sections"
+    "sectionsTitle": "Site sections",
+    "globeTitle": "Which satellites can your city see?"
+  },
+  "film": {
+    "label": "From a rooftop to the satellites",
+    "homeText": "Every dish on these roofs looks at one fixed point in the sky.",
+    "orbitTitle": "35,786 kilometres up",
+    "orbitText": "Satellites above the equator go around as fast as the Earth turns, so from your roof they seem to stand still. They are drawn far larger here than they are.",
+    "signalTitle": "The signal, up close",
+    "signalText": "The vertical wave (V) swings up and down, the horizontal one (H) from side to side. Your LNB has to line up with the one you want.",
+    "chooseCity": "Choose your city",
+    "toLab": "Signal lab",
+    "chapters": {
+      "home": "Rooftop",
+      "orbit": "Orbit",
+      "signal": "Signal"
+    },
+    "chaptersLabel": "Parts of the animation",
+    "pause": "Pause",
+    "resume": "Play",
+    "watch": "Play the animation",
+    "altitude": "Altitude",
+    "vertical": "Vertical wave (V)",
+    "horizontal": "Horizontal wave (H)"
   },
   "sections": {
     "satellites": {

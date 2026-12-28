@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { lazy, useCallback, useMemo, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { formatAngle, formatPosition, localName, windOf } from "@/lib/format";
 import { lnbRotation, look, LOW_ELEVATION } from "@/lib/look";
@@ -27,8 +27,14 @@ export function GlobeExplorer() {
   const placeName = usePlaceName();
   const setPlace = useObserver((state) => state.setPlace);
   const [slug, setSlug] = useState(useSearchParams().get("sat"));
+  const cameForSatellite = useRef(slug !== null);
   const [onlyUp, setOnlyUp] = useState(false);
   const [everyPurpose, setEveryPurpose] = useState(false);
+
+  // Someone who follows a link to a satellite wants the globe, not the film above it.
+  useEffect(() => {
+    if (cameForSatellite.current) document.getElementById("globe")?.scrollIntoView();
+  }, []);
 
   const satellites = list.state === "ready" ? list.satellites : NONE;
   const hasOtherPurposes = satellites.some((s) => !isForCommunications(s));
