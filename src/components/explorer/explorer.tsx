@@ -163,7 +163,9 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const spacecraft = useMemo(() => (others.state === "ready" ? others.spacecraft : []), [others]);
   const [watched, setWatched] = useState<Watched | null>(null);
   const swarm = watched?.swarm ?? null;
-  const overhead = useMemo(() => new Set(watched?.above?.flatMap(({ index }) => watched.swarm.slugs[index] ?? [])), [watched]);
+  // Asked for every few seconds. The list and the lines in the scene only change when someone else is above.
+  const pagesAbove = filter.onlyUp && watched?.above ? [...new Set(watched.above.flatMap(({ index }) => watched.swarm.slugs[index] ?? []))].sort().join() : "";
+  const overhead = useMemo(() => new Set(pagesAbove.split(",")), [pagesAbove]);
   const found = useMemo(() => find(satellites, spacecraft, filter, place, overhead), [satellites, spacecraft, filter, place, overhead]);
   const satellite = satellites.find((s) => s.slug === slug) ?? null;
   const details = useDetails(slug, opened);
