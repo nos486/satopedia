@@ -19,6 +19,26 @@ export type SkyData = {
 /** One satellite's two-line elements, as SatNOGS passes them on. */
 export type Listed = { id: number; name: string; line1: string; line2: string };
 
+/** A whole constellation. Its members come as `packed` lines, since there are thousands of them. */
+export type Fleet = { slug: string | null; kinds: Kind[]; layer: Layer | null; members: string[] };
+
+/** The parts of two-line elements that tell where a satellite is, in about half the letters. */
+export function packed({ id, name, line1, line2 }: Listed): string {
+  return [id, line1.slice(18, 32).trim(), line1.slice(53, 61).trim(), line2.slice(8, 16).trim(), line2.slice(17, 25).trim(), line2.slice(26, 33), line2.slice(34, 42).trim(), line2.slice(43, 51).trim(), line2.slice(52, 63).trim(), name].join(" ");
+}
+
+/** Back to two lines. What `packed` left out, such as the check digits, stays empty. */
+export function unpacked(text: string): Listed {
+  const [id = "", epoch = "", drag = "", tilt = "", node = "", eccentricity = "", perigee = "", anomaly = "", motion = "", ...name] = text.split(" ");
+  const number = id.padStart(5, "0");
+  return {
+    id: Number(id),
+    name: name.join(" "),
+    line1: `1 ${number}U          ${epoch.padEnd(14)}  .00000000  00000+0 ${drag.padStart(8)} 0    00`,
+    line2: `2 ${number} ${tilt.padStart(8)} ${node.padStart(8)} ${eccentricity} ${perigee.padStart(8)} ${anomaly.padStart(8)} ${motion.padStart(11)}    00`,
+  };
+}
+
 /** One satellite of the almanac that the GPS satellites send themselves. Angles in radians. */
 export type GpsOrbit = {
   prn: number;
@@ -88,7 +108,7 @@ function earthAngle(at: number): number {
  * Into the visitor's sky, in km. `turned` is how many degrees the Earth has turned from the x axis of the position:
  * 0 for axes that turn with the Earth, and `earthAngle` for those of the elements, which follow the equinox.
  */
-function toSky(place: Point, turned: number, { x, y, z }: { x: number; y: number; z: number }): Vec {
+export function toSky(place: Point, turned: number, { x, y, z }: { x: number; y: number; z: number }): Vec {
   const [lat, local] = [(place.lat * Math.PI) / 180, ((turned + place.lon) * Math.PI) / 180];
   // The visitor stands on the flattened Earth.
   const flat = 0.00669437999;

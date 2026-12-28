@@ -13,7 +13,7 @@ import type { CoverageSummary } from "@/lib/suggest";
 import { isOneOf, type Content, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
 import { GCAT_NAME, GCAT_PAGE } from "./sync/plan";
-import { skyData } from "./sky";
+import { skyData, skyFleets } from "./sky";
 
 /**
  * Reads for the public pages. They go to the database on every request, so a change in the admin panel
@@ -429,3 +429,5 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
 
 /** The orbits of the satellites that cross the sky, with their pages on this site. */
 export const readSky = () => read<SkyData>(() => skyData(getDb()));
+/** The members of whole constellations, as JSON text. */
+export const readFleets = () => read<string>(() => skyFleets(getDb()));

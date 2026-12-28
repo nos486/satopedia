@@ -331,6 +331,7 @@
       "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
       "iss": "The path of the International Space Station, public domain.",
       "satnogs": "The orbits of passing satellites, such as those for weather and Earth observation.",
+      "starlink": "The orbit of every single Starlink satellite, copied from CelesTrak each day and shortened here.",
       "gps": "The almanac of the GPS satellites, public domain.",
       "stars": "The places of the stars and the lines of the constellations, from the XHIP catalogue."
     },
