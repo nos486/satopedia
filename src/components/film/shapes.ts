@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, Color, type BufferGeometry } from "three";
+import { BoxGeometry, BufferAttribute, CanvasTexture, Color, SRGBColorSpace, type BufferGeometry } from "three";
 
 /** Gives every point of a shape one colour, or a darker one at its foot, as if it stood in its own shade. */
 export function paint(geometry: BufferGeometry, color: string | Color, foot = 1): BufferGeometry {
@@ -21,3 +21,13 @@ export const box = (
   color: string | Color,
   foot = 1,
 ) => paint(new BoxGeometry(width, height, depth).translate(x, y + height / 2, z), color, foot);
+
+/** A texture drawn in the browser. */
+export function pictureOf(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [width, height];
+  draw(canvas.getContext("2d")!);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}

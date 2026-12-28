@@ -161,7 +161,7 @@ const fragmentShader = `
     gl_FragColor.rgb += grain / 255.0;
   }`;
 
-export function createSky(turn: Matrix4, sun: Vector3) {
+export function createSky() {
   const noise = noiseTexture();
   const uniforms = {
     uUnproject: { value: new Matrix4() },
@@ -169,8 +169,8 @@ export function createSky(turn: Matrix4, sun: Vector3) {
     uEye: { value: new Vector3() },
     uAbove: { value: 0 },
     uAltitude: { value: 0 },
-    uSun: { value: sun },
-    uToGlobe: { value: new Matrix3().setFromMatrix4(turn.clone().transpose()) },
+    uSun: { value: new Vector3() },
+    uToGlobe: { value: new Matrix3() },
     uEarth: { value: noise as Texture },
     uHasEarth: { value: 0 },
     uNoise: { value: noise },

@@ -1,7 +1,6 @@
 import {
   AdditiveBlending,
   BoxGeometry,
-  CanvasTexture,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -17,14 +16,13 @@ import {
   MeshLambertMaterial,
   Object3D,
   PlaneGeometry,
-  SRGBColorSpace,
   Vector2,
   type BufferGeometry,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { random } from "./random";
-import { box, paint } from "./shapes";
-import { toward, type Stage } from "./shots";
+import { box, paint, pictureOf } from "./shapes";
+import { setStage, toward, type Stage } from "./shots";
 
 /* The quarter around the home, in metres: flat brick roofs, lit windows, and dishes that all look one way. */
 
@@ -38,15 +36,6 @@ const FLOOR = 3.1;
 
 /** Where a row of houses stands: two rows back to back, then a street. */
 const rowAt = (row: number) => row * LOT + Math.floor((row + 1) / 2) * STREET;
-
-function pictureOf(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
-  const canvas = document.createElement("canvas");
-  [canvas.width, canvas.height] = [width, height];
-  draw(canvas.getContext("2d")!);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
 
 const glowPicture = () =>
   pictureOf(128, 128, (context) => {
@@ -70,13 +59,15 @@ function dishGeometry(): BufferGeometry {
   ]);
 }
 
-export function createNeighbourhood(stage: Stage) {
+export function createNeighbourhood() {
+  // The quarter is the same everywhere. Elsewhere it is turned as a whole, so that the camera sees it alike.
+  const { cameraAzimuth } = setStage(null);
   const next = random(20260816);
   const between = (low: number, high: number) => low + (high - low) * next();
   const group = new Group();
   const solid: BufferGeometry[] = [];
   const windows: BufferGeometry[] = [];
-  const dishes: Object3D[] = [];
+  const dishes: { dish: Object3D; slip: number }[] = [];
   const pools: { x: number; y: number; z: number; size: number; flat: boolean; strength: number }[] = [];
 
   const window = (x: number, y: number, z: number, turned: boolean, facing: 1 | -1) => {
@@ -150,13 +141,7 @@ export function createNeighbourhood(stage: Stage) {
         dish.scale.setScalar(size);
         // Nobody aims perfectly.
         const slip = isHome ? 0 : between(-2.5, 2.5);
-        dish.rotation.set(
-          ((stage.dish.elevation + slip) * Math.PI) / 180,
-          (-(stage.dish.azimuth + slip) * Math.PI) / 180,
-          0,
-          "YXZ",
-        );
-        dishes.push(dish);
+        dishes.push({ dish, slip });
         const { x: px, y: py, z: pz } = dish.position;
         const pole = new CylinderGeometry(0.045, 0.045, py - top, 8).translate(px, (py + top) / 2, pz);
         solid.push(paint(pole, "#7c878c"));
@@ -236,10 +221,7 @@ export function createNeighbourhood(stage: Stage) {
     new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
     dishes.length,
   );
-  dishes.forEach((dish, i) => {
-    dish.updateMatrix();
-    bowls.setMatrixAt(i, dish.matrix);
-  });
+  bowls.frustumCulled = false;
 
   const glow = glowPicture();
   const light = { map: glow, blending: AdditiveBlending, transparent: true, depthWrite: false };
@@ -259,7 +241,7 @@ export function createNeighbourhood(stage: Stage) {
     floorGlow.setMatrixAt(i, item.matrix);
     floorGlow.setColorAt(i, new Color().setScalar(strength));
   });
-  const cameraTurn = (180 - stage.cameraAzimuth) * (Math.PI / 180);
+  const cameraTurn = (180 - cameraAzimuth) * (Math.PI / 180);
   pools.filter((pool) => !pool.flat).forEach(({ x, y, z, size }, i) => {
     item.position.set(x, y, z);
     item.rotation.set(0, cameraTurn, 0);
@@ -329,15 +311,27 @@ export function createNeighbourhood(stage: Stage) {
   floorGlow.renderOrder = -1;
 
   const dusk = new DirectionalLight("#ff9a52", 2.6);
-  dusk.position.copy(toward(stage.cameraAzimuth + 180 - 48, 13));
+  dusk.position.copy(toward(cameraAzimuth + 180 - 48, 13));
   // A little light from behind the camera, or every wall in the picture would be black.
   const fill = new DirectionalLight("#9dbfd0", 1.5);
-  fill.position.copy(toward(stage.cameraAzimuth - 50, 38));
+  fill.position.copy(toward(cameraAzimuth - 50, 38));
   group.add(ground, town, houses, panes, bowls, lamps, ...cars.map(({ car }) => car));
   group.add(new HemisphereLight("#7ea3b8", "#7a5634", 1.25), dusk, fill);
 
   return {
     group,
+    /** Turns the quarter for a city, and its dishes to the satellite. */
+    aim(stage: Stage) {
+      const rad = Math.PI / 180;
+      const turned = stage.cameraAzimuth - cameraAzimuth;
+      group.rotation.y = -turned * rad;
+      dishes.forEach(({ dish, slip }, i) => {
+        dish.rotation.set((stage.dish.elevation + slip) * rad, -(stage.dish.azimuth - turned + slip) * rad, 0, "YXZ");
+        dish.updateMatrix();
+        bowls.setMatrixAt(i, dish.matrix);
+      });
+      bowls.instanceMatrix.needsUpdate = true;
+    },
     move(seconds: number) {
       for (const { car, speed, start } of cars) {
         car.position.x = ((((start + speed * seconds + 110) % 220) + 220) % 220) - 110;

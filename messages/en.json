@@ -17,10 +17,8 @@
     "en": "English"
   },
   "home": {
-    "title": "Television satellites, seen from your city",
-    "intro": "Choose your city to see which satellites are above your horizon, and where in the sky each one is.",
-    "sectionsTitle": "Site sections",
-    "globeTitle": "Which satellites can your city see?"
+    "title": "The encyclopedia of satellites, from rooftop to orbit",
+    "sectionsTitle": "Site sections"
   },
   "film": {
     "label": "From a rooftop to the satellites",
@@ -28,21 +26,24 @@
     "orbitTitle": "35,786 kilometres up",
     "orbitText": "Satellites above the equator go around as fast as the Earth turns, so from your roof they seem to stand still. They are drawn far larger here than they are.",
     "signalTitle": "The signal, up close",
-    "signalText": "The vertical wave (V) swings up and down, the horizontal one (H) from side to side. Your LNB has to line up with the one you want.",
-    "chooseCity": "Choose your city",
+    "signalText": "The vertical wave (V) swings up and down, the horizontal one (H) from side to side. That lets two separate signals share one frequency without mixing.",
+    "chooseCity": "See the satellites",
     "toLab": "Signal lab",
     "chapters": {
       "home": "Rooftop",
       "orbit": "Orbit",
-      "signal": "Signal"
+      "signal": "Signal",
+      "satellites": "Satellites"
     },
-    "chaptersLabel": "Parts of the animation",
+    "chaptersLabel": "Views of the scene",
     "pause": "Pause",
     "resume": "Play",
     "watch": "Play the animation",
     "altitude": "Altitude",
     "vertical": "Vertical wave (V)",
-    "horizontal": "Horizontal wave (H)"
+    "horizontal": "Horizontal wave (H)",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out"
   },
   "sections": {
     "satellites": {
@@ -114,22 +115,27 @@
     }
   },
   "globe": {
-    "sceneLabel": "The Earth and the satellite belt",
-    "scaleNote": "Distances are to scale, but the satellites are drawn far larger than they are. Select a satellite, or a point on the map.",
+    "scaleNote": "The satellites are drawn far larger than they are. Drag to turn the scene, and tap a satellite or a place.",
     "onlyUp": "Only satellites above the horizon",
-    "sharedWith": "with {count} more here",
-    "chooseCityFirst": "Choose your city to see the direction and angle of this satellite.",
+    "chooseCityFirst": "Choose your city to see whether this satellite is above its horizon.",
+    "up": "From {place}, this satellite is above the horizon.",
     "notUp": "From {place}, this satellite is below the horizon and cannot be received.",
-    "align": "Align a dish",
-    "details": "Details",
-    "tapHint": "Choose a satellite from the list or on the globe to draw the line of sight to it.",
     "listFailed": "The satellite list is not available right now. The globe and the city search still work.",
     "listEmpty": "No satellites have been added yet. They will appear on the globe as soon as they are.",
-    "visibleTitle": "The sky over {place}",
-    "visibleCount": "{visible} of {all} orbital positions are above the horizon.",
-    "position": "Position",
-    "satellites": "Satellites",
-    "everyPurpose": "Other kinds of satellites too"
+    "everyPurpose": "Other kinds of satellites too",
+    "panelLabel": "City and satellites",
+    "listTitle": "Satellites",
+    "listVisible": "{visible} of {all} orbital positions are above the horizon of {place}.",
+    "listAll": "{all} orbital positions, from west to east",
+    "back": "All satellites",
+    "alone": "Hide the other satellites",
+    "fullPage": "Full page",
+    "neighbours": "At the same position",
+    "detailsLoading": "Loading the details…",
+    "detailsFailed": "The other details are not available right now.",
+    "viewsLabel": "Lists",
+    "everySatellite": "All satellites",
+    "suggested": "For my city"
   },
   "suggestions": {
     "title": "Suggestions for {place}",

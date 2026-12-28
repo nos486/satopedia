@@ -6,7 +6,6 @@ import {
   Points,
   ShaderMaterial,
   Vector3,
-  type Matrix4,
 } from "three";
 import { onGlobe } from "../globe/geometry";
 import { random } from "./random";
@@ -81,18 +80,19 @@ export function createTown(count: number) {
   return { points: points(positions, colors, material), uniforms };
 }
 
-/** The night lights of real cities, seen from space. `data` holds latitudes and longitudes, largest first. */
-export function createCities(data: Int16Array, turn: Matrix4, sun: Vector3) {
+/** The night lights of real cities, seen from space. `data` holds latitudes and longitudes, largest first.
+ * The sun and the eye are given in the axes of the globe. */
+export function createCities(data: Int16Array) {
   const count = data.length / 2;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const color = new Color("#ffb55c");
   for (let i = 0; i < count; i++) {
-    onGlobe(data[i * 2]! / 100, data[i * 2 + 1]! / 100, 1.0008).applyMatrix4(turn).toArray(positions, i * 3);
+    onGlobe(data[i * 2]! / 100, data[i * 2 + 1]! / 100, 1.0008).toArray(positions, i * 3);
     const rank = 1 - i / count;
     color.clone().multiplyScalar(0.16 + 0.9 * rank ** 5).toArray(colors, i * 3);
   }
-  const uniforms = { uScale: { value: 1 }, uFade: { value: 0 }, uSun: { value: sun }, uEye: { value: new Vector3() } };
+  const uniforms = { uScale: { value: 1 }, uFade: { value: 0 }, uSun: { value: new Vector3() }, uEye: { value: new Vector3() } };
   const material = new ShaderMaterial({
     ...additive,
     uniforms,
@@ -104,9 +104,8 @@ export function createCities(data: Int16Array, turn: Matrix4, sun: Vector3) {
       uniform vec3 uEye;
       varying vec3 vColor;
       void main() {
-        vec3 fromHome = position - vec3(0.0, 1.0, 0.0);
-        vec4 view = modelViewMatrix * vec4(fromHome, 1.0);
-        float facing = dot(position, normalize(uEye - fromHome));
+        vec4 view = modelViewMatrix * vec4(position, 1.0);
+        float facing = dot(position, normalize(uEye - position));
         float night = 1.0 - smoothstep(-0.10, 0.06, dot(position, uSun));
         vColor = color * uFade * night * smoothstep(0.0, 0.25, facing);
         gl_PointSize = clamp((1.6 + color.r * 3.0) * 3.4 / -view.z, 1.5, 5.5) * uScale;
