@@ -1,0 +1,38 @@
+import { useTranslations } from "next-intl";
+import { Suspense } from "react";
+import { Link } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
+import { LanguageLinks, LanguageLinksWithQuery } from "./language-switcher";
+import { NavLink } from "./nav-link";
+import { sections } from "./sections";
+
+export function SiteHeader() {
+  const t = useTranslations();
+  const languages = routing.locales.map((locale) => ({ locale, name: t(`language.${locale}`) }));
+  const label = t("language.label");
+
+  return (
+    <header className="border-b border-line">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+        <Link href="/" className="py-4 text-xl font-bold">
+          {t("site.name")}
+        </Link>
+        <div className="ms-auto md:order-last">
+          {/* Reading the query string needs the browser; the fallback keeps the links in the static HTML. */}
+          <Suspense fallback={<LanguageLinks languages={languages} label={label} />}>
+            <LanguageLinksWithQuery languages={languages} label={label} />
+          </Suspense>
+        </div>
+        <nav aria-label={t("nav.label")} className="w-full md:w-auto">
+          <ul className="grid grid-cols-2 gap-x-6 pb-2 min-[30rem]:flex md:pb-0">
+            {sections.map(({ key, href }) => (
+              <li key={key}>
+                <NavLink href={href}>{t(`nav.${key}`)}</NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </header>
+  );
+}

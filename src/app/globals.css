@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-vazirmatn), system-ui, sans-serif;
+  --color-night: #0c1216;
+  --color-panel: #141c21;
+  --color-line: #2b373e;
+  --color-ink: #ecebe4;
+  --color-muted: #a3afb4;
+  --color-signal: #f0b23e;
+  --color-earth: #4f93a8;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-night);
+    color: var(--color-ink);
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 3px;
+  }
+}

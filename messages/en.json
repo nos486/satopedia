@@ -1,0 +1,52 @@
+{
+  "site": {
+    "name": "Satopedia",
+    "description": "A 3D encyclopedia of television satellites",
+    "skipToContent": "Skip to main content"
+  },
+  "nav": {
+    "label": "Site sections",
+    "satellites": "Satellites",
+    "align": "Align a dish",
+    "polarization": "Signal lab",
+    "learn": "Lessons"
+  },
+  "language": {
+    "label": "Language",
+    "fa": "فارسی",
+    "en": "English"
+  },
+  "home": {
+    "title": "Television satellites, seen from your city",
+    "intro": "Satopedia shows where each satellite sits in the sky, how to point a dish at it, and how its signal reaches your television.",
+    "sectionsTitle": "Site sections",
+    "diagramAlt": "Earth at the centre with the geostationary orbit around it, seen from above the North Pole",
+    "diagramCaption": "Earth and the geostationary orbit, drawn to scale. The orbit is 35786 km above the equator."
+  },
+  "sections": {
+    "satellites": {
+      "title": "Satellites",
+      "description": "Satellites by position, band and operator, with the transponders of each one."
+    },
+    "align": {
+      "title": "Align a dish",
+      "description": "Azimuth, elevation and LNB rotation for your city and the satellite you want."
+    },
+    "polarization": {
+      "title": "Signal lab",
+      "description": "See vertical, horizontal and circular waves, and turn an LNB in front of them."
+    },
+    "learn": {
+      "title": "Lessons",
+      "description": "Short lessons on orbits, LNBs, Ku and C band, transponders and DiSEqC."
+    }
+  },
+  "underConstruction": {
+    "message": "This section has not been built yet.",
+    "backHome": "Back to the home page"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "message": "The address may be mistyped, or the page may have moved."
+  }
+}
