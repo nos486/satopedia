@@ -113,6 +113,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
 
   const allPositions = useMemo(() => groups.map(({ position }) => position), [groups]);
   const target = useMemo<Target | null>(() => {
+    if (picked && camera.stream) return picked.target;
     if (picked && picked.slug === selected && (member === null || picked.member === member)) return picked.target;
     if (member !== null) return { kind: "passer", id: member };
     if (!selected) return null;
@@ -121,7 +122,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     // Of a fleet no single one is meant.
     const index = swarm?.slugs.indexOf(selected) ?? -1;
     return swarm && index >= 0 && swarm.slugs.indexOf(selected, index + 1) < 0 ? { kind: "passer", id: swarm.ids[index]! } : null;
-  }, [picked, selected, member, groups, swarm]);
+  }, [picked, camera.stream, selected, member, groups, swarm]);
 
   const shownGroups = useMemo(
     () =>
@@ -220,6 +221,8 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       if (slug && swarm.slugs.indexOf(slug) !== swarm.slugs.lastIndexOf(slug)) number = next.id;
     }
     setPicked(next && { target: next, slug, member: number });
+    // The page about it would cover the camera's picture.
+    if (camera.stream && next) return;
     if (slug !== selected || number !== member) onSelect(slug, number);
   }
 
@@ -246,7 +249,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   }
 
   /** The camera shows the real sky, so the marks on it have to be those of this moment and of this direction. */
-  async function toggleCamera() {
+  async function toggleCamera(find: Target | null = null) {
     setIsCameraRefused(false);
     if (camera.stream) {
       camera.stop();
@@ -257,6 +260,10 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     setOpen(null);
     setClock(liveClock());
     setPhone("on");
+    if (!find) return;
+    // From here on the camera leads to it, without the page about it.
+    setPicked({ target: find, slug: null, member: null });
+    onSelect(null);
   }
 
   const clockText = useMemo(
@@ -302,13 +309,14 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
             at={now}
             track={chosenTrack}
             passes={passes}
-            name={chosenTrack && (!selected || (picked?.member ?? member) !== null) ? passerName(chosenTrack) : null}
-            onClose={selected && !chosenTrack ? null : () => choose(null)}
+            name={camera.stream && target.kind === "belt" ? settings.text.position(target.position) : chosenTrack && (camera.stream !== null || !selected || (picked?.member ?? member) !== null) ? passerName(chosenTrack) : null}
+            onClose={selected && !chosenTrack && !camera.stream ? null : () => choose(null)}
+            onFind={canDraw && !camera.stream ? () => toggleCamera(target) : null}
             onStep={isNavigating && up.length > 1 && chosenTrack ? step : null}
           />
         ) : (
           <div className="flex max-w-lg flex-col items-center gap-1 rounded-sm bg-night/75 px-3 py-1 text-center text-sm has-[>p:only-child:empty]:hidden">
-          {camera.stream && <p>{t("camera.hint")}</p>}
+          {camera.stream && !isNavigating && <p>{t("camera.hint")}</p>}
           <p role="status" className="empty:hidden">
             {isEmpty
               ? t("filterEmpty")
@@ -417,7 +425,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
           </p>
         )}
         {canDraw && (
-          <Tool className="hidden pointer-coarse:inline-flex" label={camera.stream ? t("camera.stop") : t("camera.start")} pressed={camera.stream !== null} onClick={toggleCamera}>
+          <Tool className="hidden pointer-coarse:inline-flex" label={camera.stream ? t("camera.stop") : t("camera.start")} pressed={camera.stream !== null} onClick={() => toggleCamera()}>
             <Icon name="camera" />
           </Tool>
         )}
@@ -489,7 +497,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 /** Whether the visitor can see the chosen thing with their own eyes, and where to look. `name` is for what has no page. */
-function Seen({ target, place, at, track, passes, name, onClose, onStep }: { target: Target; place: Place; at: number | null; track: Track | null; passes: Pass[] | null; name: string | null; onClose: (() => void) | null; onStep: ((by: 1 | -1) => void) | null }) {
+function Seen({ target, place, at, track, passes, name, onClose, onFind, onStep }: { target: Target; place: Place; at: number | null; track: Track | null; passes: Pass[] | null; name: string | null; onClose: (() => void) | null; onFind: (() => void) | null; onStep: ((by: 1 | -1) => void) | null }) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const locale = useLocale();
@@ -544,6 +552,12 @@ function Seen({ target, place, at, track, passes, name, onClose, onStep }: { tar
             {DOT}
             {t("aboveHorizon", { height: isolate(formatAngle(where.elevation, 0)) })}
           </p>
+        )}
+        {onFind && where && where.elevation > 0 && (
+          <button type="button" onClick={onFind} className={`${button} mt-2 hidden gap-2 pointer-coarse:inline-flex`}>
+            <Icon name="camera" />
+            {t("camera.find")}
+          </button>
         )}
         {onStep && signal && (
           <>

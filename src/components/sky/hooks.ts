@@ -146,9 +146,9 @@ export function usePhone(isOn: boolean, { lat, lon }: Place, viewRef: React.RefO
   }, [isOn, lat, lon, viewRef]);
 }
 
-/** Asks for the phone's sensors where the phone wants the visitor to agree first. */
+/** Asks for the phone's sensors, its compass among them, where the visitor has to agree first. */
 export async function mayFollowPhone(): Promise<boolean> {
-  const event = window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined;
+  const event = window.DeviceOrientationEvent as unknown as { requestPermission?: (absolute: boolean) => Promise<string> } | undefined;
   if (!event) return false;
-  return !event.requestPermission || (await event.requestPermission().catch(() => "denied")) === "granted";
+  return !event.requestPermission || (await event.requestPermission(true).catch(() => "denied")) === "granted";
 }

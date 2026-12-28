@@ -645,7 +645,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
       </p>
 
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center ${isFinderOpen || isFileOpen ? "max-lg:hidden" : ""} ${isOnRoof ? "max-sm:justify-end max-sm:pe-3" : ""}`}
+        className={`pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center ${isFinderOpen || isFileOpen ? "max-lg:hidden" : ""} ${isOnRoof ? "max-sm:pe-3 max-sm:ltr:justify-end max-sm:rtl:justify-start max-sm:rtl:ps-3" : ""}`}
         style={{ translate: `${offset.x * 50}% 0` }}
       >
         <button type="button" onClick={isInSpace ? goToRoof : goUp} className={`${corner.button} min-h-13 border-signal bg-night/85 px-6 font-bold`}>

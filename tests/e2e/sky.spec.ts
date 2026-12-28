@@ -123,11 +123,11 @@ test("the satellites a phone hears are counted, explained, and shown one after a
 });
 
 test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, permissions: ["accelerometer", "gyroscope", "magnetometer"] });
 
   /** A camera that shows one colour, and a phone that is held to the south, 40 degrees up. */
-  const phone = (page: Page, hasCamera = true) =>
-    page.addInitScript((hasCamera) => {
+  const phone = (page: Page, hasCamera = true, azimuth = 175) =>
+    page.addInitScript(({ hasCamera, azimuth }) => {
       Object.defineProperty(navigator, "mediaDevices", {
         value: {
           getUserMedia: async () => {
@@ -145,8 +145,8 @@ test.describe("on a phone", () => {
           },
         },
       });
-      setInterval(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientationabsolute", { alpha: 185, beta: 130, gamma: 0, absolute: true })), 50);
-    }, hasCamera);
+      setInterval(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientationabsolute", { alpha: 360 - azimuth, beta: 130, gamma: 0, absolute: true })), 50);
+    }, { hasCamera, azimuth });
 
   test("the satellites stand over the camera's picture, which goes nowhere", async ({ page }) => {
     await phone(page);
@@ -155,13 +155,23 @@ test.describe("on a phone", () => {
     await expect(page.locator("video")).toHaveCount(1);
     await expect(sky(page)).toContainText("The picture never leaves your phone");
     // The camera looks south, where the fixed satellites are, and the compass is corrected.
-    await expect(sky(page).getByText("S", { exact: true }).or(sky(page).getByText("South Sat"))).not.toHaveCount(0);
+    await expect(sky(page).getByText("South Sat")).toBeVisible();
     const before = requests.length;
     await page.waitForTimeout(500);
     expect(requests.slice(before)).toEqual([]);
     await sky(page).getByRole("button", { name: "Turn the camera off" }).click();
     await expect(page.locator("video")).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { cameraTrack: MediaStreamTrack }).cameraTrack.readyState)).toBe("ended");
+  });
+
+  test("the camera leads to a chosen satellite, without the page that would cover it", async ({ page }) => {
+    await phone(page, true, 90);
+    await openSky(page, { path: "/en/sky?sat=south-sat" });
+    await sky(page).getByRole("button", { name: "Find it with my camera" }).click();
+    await expect(page).not.toHaveURL(/south-sat/);
+    await expect(sky(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
+    // The phone points to the east, so an arrow says how far to turn.
+    await expect(sky(page).getByText(/^\d\d°$/)).toBeVisible();
   });
 
   test("a refused camera is explained", async ({ page }) => {
