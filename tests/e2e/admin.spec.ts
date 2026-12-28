@@ -212,6 +212,7 @@ test("satellites of other orbits have a list and pages of their own", async ({ b
   const list = visitor.getByRole("list", { name: "فهرست ماهواره‌ها" });
   await expect(list.getByRole("button", { name: /Starlink/ })).toContainText("100 ماهواره");
   await visitor.getByRole("radio", { name: "علمی" }).check({ force: true });
+  await expect(list.getByRole("button", { name: /Starlink/ })).toHaveCount(0); // the list has settled
   await visitor.getByRole("radio", { name: /^لایه پایین/ }).check({ force: true });
   await expect(visitor.getByText("1 مورد", { exact: true })).toBeVisible();
   await list.getByRole("button", { name: /Test Telescope/ }).click();

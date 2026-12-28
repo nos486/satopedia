@@ -116,6 +116,15 @@ test("a file that is not a picture, or comes from elsewhere, is never served or 
   expect((await t.db.select().from(photos)).map((photo) => photo.type)).toEqual([null, null]);
 });
 
+test("a picture that Commons serves scaled down, from another host, is copied too", async () => {
+  await t.db.insert(articles).values({
+    subject: "norad:1",
+    photo: "Navstar-2F.jpg",
+    photoUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/Navstar-2F.jpg/960px-Navstar-2F.jpg?utm_content=thumbnail",
+  });
+  expect(await copyPhotos(t.db, async () => ({ type: "image/jpeg", data: new Uint8Array([255, 216]) }), 0)).toBe(1);
+});
+
 test("reading goes on where a refusal stopped it, and a new look-up keeps what was read", async () => {
   await t.db.insert(articles).values(planArticles(await readItemsOf(), SUBJECTS, []));
   const asked: string[] = [];
