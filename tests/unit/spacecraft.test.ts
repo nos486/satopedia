@@ -1,20 +1,30 @@
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { articles, auditLog, photos, satellites, spacecraft } from "@/db/schema";
+import { articles, auditLog, photos, satellites, spacecraft, syncRuns } from "@/db/schema";
 import { orbitGroupOf } from "@/lib/spacecraft";
 import { clearData } from "@/server/catalogue";
 import { dumpDatabase } from "@/server/backup";
 import { revertEntries } from "@/server/changes";
 import { getContent, pictureType, saveContent, savePhoto } from "@/server/content";
-import { catchUpSources, copyPhotos, dailySources, runSync } from "@/server/sync/run";
+import { catchUpSources, continueArticles, copyPhotos, dailySources, runSync } from "@/server/sync/run";
+import { SourceError } from "@/server/sync/source-error";
 import { familyOf } from "@/server/sync/spacecraft";
 import { contentFields } from "@/server/validation";
-import { plainText, readArticles, shorten } from "@/server/sync/wikimedia";
+import { fillArticles, plainText, planArticles, readItems, shorten, WIKIDATA_URL, type Subject } from "@/server/sync/wikimedia";
 import { gcatFiles } from "../fixtures/sources";
 import { SUBJECTS, wikimediaFetcher } from "../fixtures/wikimedia";
 import { setUpTestDb } from "./test-db";
 
 const t = setUpTestDb();
+const pace = { requests: 100, pauseMs: 0 };
+const readItemsOf = async () => readItems(await wikimediaFetcher(WIKIDATA_URL));
+/** The articles of some subjects after everything was read. */
+async function readArticles(fetcher: typeof wikimediaFetcher, subjects: Subject[]) {
+  await t.db.delete(articles);
+  await t.db.insert(articles).values(planArticles(await readItemsOf(), subjects, []));
+  await fillArticles(t.db, fetcher, pace);
+  return t.db.select().from(articles);
+}
 const never = () => Promise.reject(new Error("must not fetch"));
 const fleet = Array.from({ length: 100 }, (_, i) => ({
   norad: 44000 + i, name: `Starlink-${1000 + i}`, orbit: "LEO/I", launch: `${2019 + (i % 5)} May 24`,
@@ -56,8 +66,8 @@ test("names and orbits are grouped", () => {
 });
 
 test("articles are found by launch number, and only free pictures are used", async () => {
-  const found = new Map((await readArticles(wikimediaFetcher, SUBJECTS)).articles.map((row) => [row.subject, row]));
-  expect([...found.keys()]).toEqual(["norad:20580", "norad:25544", "fleet:Starlink"]);
+  const found = new Map((await readArticles(wikimediaFetcher, SUBJECTS)).map((row) => [row.subject, row]));
+  expect([...found.keys()].sort()).toEqual(["fleet:Starlink", "norad:20580", "norad:25544"]);
   expect(found.get("norad:20580")).toMatchObject({
     titleEn: "Hubble Space Telescope", textFa: "هابل یک تلسکوپ فضایی است.", photo: "Hubble 01.jpg",
     photoCredit: "NASA & ESA", photoLicence: "Public domain", photoLicenceUrl: null,
@@ -69,7 +79,7 @@ test("articles are found by launch number, and only free pictures are used", asy
 test("only free licences pass, and long texts end with a sentence", async () => {
   const withLicence = async (licence: string) => {
     const fetcher = async (url: string) => (await wikimediaFetcher(url)).replace('"Public domain"', JSON.stringify(licence));
-    return (await readArticles(fetcher, SUBJECTS.slice(0, 1))).articles[0]!.photo !== null;
+    return (await readArticles(fetcher, SUBJECTS.slice(0, 1)))[0]!.photo !== null;
   };
   for (const licence of ["CC0", "CC BY 2.0", "CC BY-SA 3.0 igo"]) expect(await withLicence(licence), licence).toBe(true);
   for (const licence of ["CC BY-NC 2.0", "CC BY-ND 4.0", "Copyrighted free use", ""]) expect(await withLicence(licence), licence).toBe(false);
@@ -79,12 +89,13 @@ test("only free licences pass, and long texts end with a sentence", async () => 
 
 test("texts are saved at once and pictures are copied afterwards, each only once", async () => {
   await sync();
-  expect(await runSync(t.db, "u", "wikimedia", undefined, wikimediaFetcher)).toMatchObject({ ok: true, counts: { photos: 1 } });
+  expect(await runSync(t.db, "u", "wikimedia", undefined, wikimediaFetcher)).toMatchObject({ ok: true, counts: { articles: 1 } });
+  await continueArticles(t.db, wikimediaFetcher, pace);
   await t.db.update(articles).set({ photo: "a?b.jpg", photoUrl: "https://upload.wikimedia.org/a.jpg" });
   const asked: string[] = [];
   const picture = async (url: string) => (asked.push(url), { type: "image/jpeg", data: new Uint8Array([255, 216, 0]) });
-  expect(await copyPhotos(t.db, picture)).toBe(1);
-  expect(await copyPhotos(t.db, picture)).toBe(0);
+  expect(await copyPhotos(t.db, picture, 0)).toBe(1);
+  expect(await copyPhotos(t.db, picture, 0)).toBe(0);
   expect(asked).toHaveLength(1);
   expect([...(await t.db.select().from(photos))[0]!.data!]).toEqual([255, 216, 0]);
   await clearData(t.db, "u", "everything");
@@ -96,17 +107,43 @@ test("a file that is not a picture, or comes from elsewhere, is never served or 
   await t.db.insert(articles).values([row, { subject: "norad:2", photo: "y.jpg", photoUrl: "https://example.com/y.jpg" }]);
   let asked = 0;
   const picture = async () => (asked++, { type: "image/svg+xml", data: new Uint8Array([1]) });
-  expect(await copyPhotos(t.db, picture)).toBe(0);
-  expect(await copyPhotos(t.db, picture)).toBe(0);
+  expect(await copyPhotos(t.db, picture, 0)).toBe(0);
+  expect(await copyPhotos(t.db, picture, 0)).toBe(0);
   expect(asked).toBe(1);
   expect((await t.db.select().from(photos)).map((photo) => photo.type)).toEqual([null, null]);
 });
 
-test("articles wait for the list of satellites, and a failure waits for the daily run", async () => {
+test("reading goes on where a refusal stopped it, and a new look-up keeps what was read", async () => {
+  await t.db.insert(articles).values(planArticles(await readItemsOf(), SUBJECTS, []));
+  const asked: string[] = [];
+  const refusing = (after: number) => async (url: string) => {
+    asked.push(url);
+    if (asked.length > after) throw new SourceError("http", "429 en.wikipedia.org");
+    return wikimediaFetcher(url);
+  };
+  await continueArticles(t.db, refusing(2), pace);
+  expect(asked).toHaveLength(3); // stopped at once
+  expect(await t.db.$count(articles, isNotNull(articles.textEn))).toBe(3);
+  expect(await t.db.$count(articles, isNotNull(articles.textFa))).toBe(0);
+  expect(await fillArticles(t.db, wikimediaFetcher, { requests: 1, pauseMs: 0 })).toBe(1);
+  await continueArticles(t.db, wikimediaFetcher, pace);
+  const complete = await t.db.select().from(articles);
+  expect(complete.filter((row) => row.photoUrl)).toHaveLength(2);
+  expect(await fillArticles(t.db, never, pace)).toBe(0); // nothing is asked twice
+  const hubble = SUBJECTS.slice(0, 1);
+  expect(planArticles(await readItemsOf(), hubble, complete)).toEqual(complete.filter((row) => row.subject === "norad:20580"));
+});
+
+test("articles wait for the list of satellites, and a failure is tried once more after an hour", async () => {
   expect(await catchUpSources(t.db)).not.toContain("wikimedia");
   await sync();
   expect(await catchUpSources(t.db)).toContain("wikimedia");
   await runSync(t.db, "u", "wikimedia", undefined, never);
+  expect(await catchUpSources(t.db)).not.toContain("wikimedia");
+  await t.db.update(syncRuns).set({ startedAt: Date.now() - 61 * 60_000 }).where(eq(syncRuns.source, "wikimedia"));
+  expect(await catchUpSources(t.db)).toContain("wikimedia");
+  await runSync(t.db, "u", "wikimedia", undefined, never);
+  await t.db.update(syncRuns).set({ startedAt: Date.now() - 61 * 60_000 }).where(eq(syncRuns.source, "wikimedia"));
   expect(await catchUpSources(t.db)).not.toContain("wikimedia");
   expect(await dailySources(t.db)).toContain("wikimedia");
 });
