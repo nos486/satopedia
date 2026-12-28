@@ -6,7 +6,7 @@ import { lazy, useCallback, useMemo, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { formatAngle, formatPosition, localName, windOf } from "@/lib/format";
 import { lnbRotation, look, LOW_ELEVATION } from "@/lib/look";
-import { groupByPosition, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
+import { groupByPosition, isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
@@ -28,15 +28,21 @@ export function GlobeExplorer() {
   const setPlace = useObserver((state) => state.setPlace);
   const [slug, setSlug] = useState(useSearchParams().get("sat"));
   const [onlyUp, setOnlyUp] = useState(false);
+  const [everyPurpose, setEveryPurpose] = useState(false);
 
   const satellites = list.state === "ready" ? list.satellites : NONE;
+  const hasOtherPurposes = satellites.some((s) => !isForCommunications(s));
   const allGroups = useMemo(
     () =>
-      groupByPosition(satellites.filter((s) => s.status !== "retired")).map((group) => {
+      groupByPosition(
+        satellites.filter(
+          (s) => s.slug === slug || (s.status !== "retired" && (everyPurpose || isForCommunications(s))),
+        ),
+      ).map((group) => {
         const direction = place && look(place.lat, place.lon, group.position);
         return { ...group, direction, isUp: !direction || direction.elevation > 0 };
       }),
-    [satellites, place],
+    [satellites, place, slug, everyPurpose],
   );
   const groups = useMemo(
     () => (onlyUp ? allGroups.filter((group) => group.isUp) : allGroups),
@@ -76,7 +82,7 @@ export function GlobeExplorer() {
           <SceneFrame
             label={t("sceneLabel")}
             fallback={<FlatBelt groups={groups} place={place} selected={selected?.orbitalPosition ?? null} />}
-            className="-mx-4 h-[26rem] overflow-hidden sm:mx-0 lg:h-[36rem]"
+            className="-mx-4 h-[26rem] overflow-hidden sm:mx-0 lg:h-[36rem] [mask-image:linear-gradient(90deg,transparent,#000_6%,#000_94%,transparent)]"
           >
             <Scene
               groups={groups}
@@ -96,17 +102,12 @@ export function GlobeExplorer() {
           </SceneFrame>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm text-muted">
             <p className="max-w-prose">{t("scaleNote")}</p>
-            {place && (
-              <label className="flex min-h-12 cursor-pointer items-center gap-2 text-ink">
-                <input
-                  type="checkbox"
-                  checked={onlyUp}
-                  onChange={(event) => setOnlyUp(event.target.checked)}
-                  className="size-5 accent-signal"
-                />
-                {t("onlyUp")}
-              </label>
-            )}
+            <div className="flex flex-wrap gap-x-6">
+              {place && <Checkbox label={t("onlyUp")} checked={onlyUp} onChange={setOnlyUp} />}
+              {hasOtherPurposes && (
+                <Checkbox label={t("everyPurpose")} checked={everyPurpose} onChange={setEveryPurpose} />
+              )}
+            </div>
           </div>
         </div>
 
@@ -230,5 +231,19 @@ export function GlobeExplorer() {
         </section>
       )}
     </>
+  );
+}
+
+function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-center gap-2 text-ink">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="size-5 accent-signal"
+      />
+      {label}
+    </label>
   );
 }

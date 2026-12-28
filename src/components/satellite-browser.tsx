@@ -2,22 +2,25 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
-import { BANDS, SATELLITE_STATUSES } from "@/db/options";
+import { BANDS, PURPOSES, SATELLITE_STATUSES } from "@/db/options";
 import { Link } from "@/i18n/navigation";
 import { formatPosition, localName } from "@/lib/format";
-import { groupByPosition, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
+import { groupByPosition, isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import { normalize } from "@/lib/search";
 import { OrbitStrip } from "./orbit-strip";
 import { satelliteKeys } from "./satellite-picker";
 import { Ltr, styles } from "./ui";
 
-const FILTERS = ["q", "position", "band", "operator", "status"] as const;
+const FILTERS = ["q", "position", "band", "operator", "status", "purpose"] as const;
 type Filters = Record<(typeof FILTERS)[number], string>;
-const NO_FILTERS: Filters = { q: "", position: "", band: "", operator: "", status: "" };
+const NO_FILTERS: Filters = { q: "", position: "", band: "", operator: "", status: "", purpose: "" };
+/** The value of the purpose filter that hides nothing. */
+const ANY = "all";
 
 export function SatelliteBrowser({ satellites, initial }: { satellites: SatelliteSummary[]; initial: Filters }) {
   const t = useTranslations("satellites");
   const statusName = useTranslations("satelliteStatus");
+  const purposeName = useTranslations("purpose");
   const locale = useLocale();
   const [filters, setFilters] = useState(initial);
 
@@ -33,6 +36,8 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
   const usedBands = BANDS.filter((band) => satellites.some((s) => s.bands.includes(band)));
   const usedStatuses = SATELLITE_STATUSES.filter((status) => satellites.some((s) => s.status === status));
 
+  const usedPurposes = PURPOSES.filter((p) => p !== "communications" && satellites.some((s) => s.purpose === p));
+
   const query = normalize(filters.q);
   const found = searchable
     .filter(
@@ -41,6 +46,7 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
         (!filters.position || s.orbitalPosition === Number(filters.position)) &&
         (!filters.band || s.bands.some((band) => band === filters.band)) &&
         (!filters.operator || s.operator === filters.operator) &&
+        (filters.purpose === ANY || (filters.purpose ? s.purpose === filters.purpose : isForCommunications(s))) &&
         (!filters.status || s.status === filters.status),
     )
     .map(({ satellite }) => satellite);
@@ -55,11 +61,11 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
     window.history.replaceState(null, "", search ? `?${search}` : window.location.pathname);
   }
 
-  const select = (key: keyof Filters, options: { value: string; label: string }[], ltr = false) => (
+  const select = (key: keyof Filters, options: { value: string; label: string }[], { ltr = false, none = t("filters.all") } = {}) => (
     <label className="block min-w-0">
       <span className={styles.label}>{t(`filters.${key}`)}</span>
       <select value={filters[key]} onChange={(event) => change({ [key]: event.target.value })} className={styles.field}>
-        <option value="">{t("filters.all")}</option>
+        <option value="">{none}</option>
         {options.map(({ value, label }) => (
           <option key={value} value={value} dir={ltr ? "ltr" : undefined}>
             {label}
@@ -81,8 +87,8 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
         }
       />
 
-      <div role="search" className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <label className="block min-w-0 sm:col-span-2 lg:col-span-1">
+      <div role="search" className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-3">
+        <label className="block min-w-0 max-lg:col-span-2">
           <span className={styles.label}>{t("filters.q")}</span>
           <input
             type="search"
@@ -92,13 +98,19 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
             className={styles.field}
           />
         </label>
+        {usedPurposes.length > 0 &&
+          select(
+            "purpose",
+            [...usedPurposes.map((value) => ({ value, label: purposeName(value) })), { value: ANY, label: t("filters.all") }],
+            { none: purposeName("communications") },
+          )}
         {select(
           "position",
           positions.map((position) => ({ value: String(position), label: formatPosition(position) })),
-          true,
+          { ltr: true },
         )}
-        {select("operator", plain(operators), true)}
-        {usedBands.length > 0 && select("band", plain(usedBands), true)}
+        {select("operator", plain(operators), { ltr: true })}
+        {usedBands.length > 0 && select("band", plain(usedBands), { ltr: true })}
         {usedStatuses.length > 1 &&
           select("status", usedStatuses.map((status) => ({ value: status, label: statusName(status) })))}
       </div>

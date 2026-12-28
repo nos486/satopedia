@@ -1,9 +1,10 @@
 "use client";
 
-import { Html, Line, OrbitControls } from "@react-three/drei";
+import { Line, OrbitControls } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { CatmullRomCurve3, Color, Object3D, Vector3, type InstancedMesh } from "three";
+import { SceneLabel } from "../scene/scene-label";
 import { Stage } from "../scene/stage";
 
 type Props = {
@@ -67,11 +68,11 @@ export default function LnbScene({ vertical, highBand, single, paused, labels }:
         <Trace points={[[oscillator.x, BOARD, 0.72], [0.95, BOARD, 0.45], [0.95, BOARD, 0.22]]} />
         <Flow vertical={vertical} paused={paused} />
 
-        <Tag at={[-1.42, 0.78, 0]}>{labels.probes}</Tag>
-        <Tag at={[-0.2, 0.3, 0]}>{labels.amplifier}</Tag>
-        <Tag at={[0.95, 0.34, 0]}>{labels.mixer}</Tag>
-        <Tag at={[oscillator.x, 0.42, 0.95]}>{labels.oscillator}</Tag>
-        <Tag at={[2.75, 0.32, 0]}>{labels.cable}</Tag>
+        <SceneLabel position={[-1.42, 0.78, 0]} text={labels.probes} />
+        <SceneLabel position={[-0.2, 0.3, 0]} text={labels.amplifier} />
+        <SceneLabel position={[0.95, 0.34, 0]} text={labels.mixer} />
+        <SceneLabel below position={[oscillator.x, -0.12, 0.95]} text={labels.oscillator} />
+        <SceneLabel position={[2.75, 0.32, 0]} text={labels.cable} />
       </group>
       <OrbitControls enablePan={false} minDistance={3.5} maxDistance={9} />
     </Stage>
@@ -112,14 +113,6 @@ function Can({ at: [x, z], active }: { at: [number, number]; active: boolean }) 
 
 const Trace = ({ points }: { points: [number, number, number][] }) => (
   <Line points={points} color="#d9c08a" lineWidth={2} />
-);
-
-const Tag = ({ at, children }: { at: [number, number, number]; children: string }) => (
-  <Html position={at} zIndexRange={[5, 0]} className="pointer-events-none">
-    <bdi className="absolute block -translate-x-1/2 -translate-y-full rounded-sm bg-night/85 px-2 text-sm whitespace-nowrap">
-      {children}
-    </bdi>
-  </Html>
 );
 
 const DOTS = 26;

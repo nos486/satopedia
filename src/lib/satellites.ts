@@ -5,8 +5,15 @@ type Row = typeof satellites.$inferSelect;
 /** What the public pages need to know about each satellite in a list. */
 export type SatelliteSummary = Pick<
   Row,
-  "slug" | "nameEn" | "nameFa" | "operator" | "orbitalPosition" | "launchDate" | "bands" | "status" | "polSkewOffsetDeg"
+  "slug" | "nameEn" | "nameFa" | "operator" | "orbitalPosition" | "launchDate" | "bands" | "status" | "polSkewOffsetDeg" | "purpose"
 >;
+
+/**
+ * What the lists show at first. A satellite whose purpose is not known yet stays in, so that nobody misses
+ * the one they are looking for.
+ */
+export const isForCommunications = (s: Pick<SatelliteSummary, "purpose">) =>
+  s.purpose === null || s.purpose === "communications";
 
 /** Longitude from -180 to 180, so that 200°E and 160°W are one place. */
 export const wrapLongitude = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;

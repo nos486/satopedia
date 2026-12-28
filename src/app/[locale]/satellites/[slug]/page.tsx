@@ -7,9 +7,11 @@ import { LookFromHere } from "@/components/look-from-here";
 import { SatelliteModel } from "@/components/globe/satellite-model";
 import { Ltr, Notice, PageIntro, styles } from "@/components/ui";
 import { Link } from "@/i18n/navigation";
-import { formatAngle, formatPosition, localName } from "@/lib/format";
+import { formatAngle, formatPosition, isolate, localName, withUnit } from "@/lib/format";
 import { wrapLongitude } from "@/lib/satellites";
-import { readSatellite, readSatellites } from "@/server/public";
+import { readOrbit, readSatellite, readSatellites } from "@/server/public";
+
+export const dynamic = "force-dynamic";
 
 type Props = PageProps<"/[locale]/satellites/[slug]">;
 
@@ -21,15 +23,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
   return {
     title: `${name} ${position}`,
-    description: t("metaDescription", { name, position, operator: satellite.operator }),
+    description: t("metaDescription", { name, position: isolate(position), operator: satellite.operator }),
   };
 }
 
 export default async function SatellitePage({ params }: Props) {
   const { slug } = await params;
-  const [t, statusName, locale, satellite, all] = await Promise.all([
+  const [t, statusName, purposeName, locale, satellite, all] = await Promise.all([
     getTranslations("satellite"),
     getTranslations("satelliteStatus"),
+    getTranslations("purpose"),
     getLocale(),
     readSatellite(slug),
     readSatellites(),
@@ -44,6 +47,7 @@ export default async function SatellitePage({ params }: Props) {
     );
   }
 
+  const orbit = satellite.noradId ? await readOrbit(satellite.noradId) : null;
   const name = localName(satellite, locale);
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
   const description = locale === "fa" ? satellite.descriptionFa : satellite.descriptionEn;
@@ -63,6 +67,24 @@ export default async function SatellitePage({ params }: Props) {
       satellite.polSkewOffsetDeg === null ? unknown : <Ltr key="v">{formatAngle(satellite.polSkewOffsetDeg, 2)}</Ltr>,
     ],
   ];
+  // These come from the open catalogues and are left out where those say nothing.
+  if (satellite.purpose) facts.splice(2, 0, [t("facts.purpose"), purposeName(satellite.purpose)]);
+  if (satellite.manufacturer) facts.push([t("facts.manufacturer"), <bdi key="v">{satellite.manufacturer}</bdi>]);
+  if (satellite.launchMassKg) {
+    facts.push([t("facts.mass"), <Ltr key="v">{withUnit(Math.round(satellite.launchMassKg), "kg")}</Ltr>]);
+  }
+  if (satellite.cosparId) facts.push([t("facts.cospar"), <Ltr key="v">{satellite.cosparId}</Ltr>]);
+  if (orbit) {
+    facts.push([
+      t("facts.measured"),
+      <span key="v">
+        <Ltr>{formatPosition(wrapLongitude(orbit.longitude))}</Ltr>
+        <span className="block text-sm text-muted">
+          {t("measuredNote", { inclination: isolate(formatAngle(orbit.inclination, 2)), date: isolate(orbit.epoch.slice(0, 10)) })}
+        </span>
+      </span>,
+    ]);
+  }
 
   return (
     <>
@@ -106,7 +128,7 @@ export default async function SatellitePage({ params }: Props) {
                   {t(`confidence.${satellite.confidence}`)}
                 </p>
                 <p className="text-sm text-muted">
-                  {satellite.verifiedAt ? t("verifiedAt", { date: satellite.verifiedAt.slice(0, 10) }) : t("notVerified")}
+                  {satellite.verifiedAt ? t("verifiedAt", { date: isolate(satellite.verifiedAt.slice(0, 10)) }) : t("notVerified")}
                 </p>
               </dd>
             </div>
@@ -136,7 +158,7 @@ export default async function SatellitePage({ params }: Props) {
 
       {neighbours.length > 0 && (
         <section className="mt-12">
-          <h2 className="text-2xl font-bold">{t("neighbours", { position })}</h2>
+          <h2 className="text-2xl font-bold">{t("neighbours", { position: isolate(position) })}</h2>
           <p className="mt-2 max-w-prose text-muted">{t("neighboursNote")}</p>
           <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-1">
             {neighbours.map((other) => (

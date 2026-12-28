@@ -23,6 +23,9 @@ export function formatCoordinates(lat: number, lon: number): string {
 export const localName = (item: { nameEn: string; nameFa: string | null }, locale: Locale) =>
   (locale === "fa" && item.nameFa) || item.nameEn;
 
+/** Keeps a number and its unit in order when it is put into a Persian sentence. */
+export const isolate = (text: string) => `\u2066${text}\u2069`;
+
 export const formatPercent = (share: number) => `${Math.round(share * 100)}%`;
 export const withUnit = (value: number | string, unit: string) => `${value} ${unit}`;
 

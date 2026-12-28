@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { declination } from "@/lib/declination";
-import { formatAngle, formatPosition, localName, windOf } from "@/lib/format";
+import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
 import { compassAzimuth, lnbRotation, look, LOW_ELEVATION, plateAngle } from "@/lib/look";
 import { wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import { useObserver, useSavedDishOffset, useSavedPlace } from "@/state/observer";
@@ -74,6 +74,7 @@ export function AlignTool() {
           <Choice
             legend={t("side")}
             name="side"
+            className="shrink-0"
             value={typed.side}
             options={[
               { value: "E", label: t("east") },
@@ -153,7 +154,7 @@ function Result({
       <>
         {heading}
         <div className="mt-6">
-          <Notice tone="alert">{t("belowHorizon", { elevation: formatAngle(target.elevation) })}</Notice>
+          <Notice tone="alert">{t("belowHorizon", { elevation: isolate(formatAngle(target.elevation)) })}</Notice>
         </div>
       </>
     );
@@ -161,7 +162,7 @@ function Result({
 
   const numbers = [
     { key: "azimuth", value: formatAngle(target.azimuth), note: `${t("trueNorth")} · ${tLook(`winds.${windOf(target.azimuth)}`)}` },
-    { key: "compass", value: formatAngle(compass), note: t("compassNote", { declination: formatAngle(magnetic) }) },
+    { key: "compass", value: formatAngle(compass), note: t("compassNote", { declination: isolate(formatAngle(magnetic)) }) },
     { key: "elevation", value: formatAngle(target.elevation), note: t("elevationNote") },
     {
       key: "skew",
@@ -211,12 +212,12 @@ function Result({
           <p className="mt-2 max-w-prose text-sm text-muted">
             {dishOffset === null
               ? t("dishOffsetHint")
-              : t("plateAngle", { angle: formatAngle(plateAngle(target.elevation, dishOffset)) })}
+              : t("plateAngle", { angle: isolate(formatAngle(plateAngle(target.elevation, dishOffset))) })}
           </p>
         </div>
         <ul className="max-w-prose list-disc space-y-1 ps-5 text-sm text-muted">
           <li>{t("circularNote")}</li>
-          <li>{skewOffset === null ? t("skewOffsetUnknown") : t("skewOffsetKnown", { angle: formatAngle(skewOffset, 2) })}</li>
+          <li>{skewOffset === null ? t("skewOffsetUnknown") : t("skewOffsetKnown", { angle: isolate(formatAngle(skewOffset, 2)) })}</li>
         </ul>
       </div>
 
@@ -228,18 +229,18 @@ function Result({
         <h2 className="text-2xl font-bold">{t("stepsTitle")}</h2>
         <ol className="mt-4 max-w-prose list-decimal space-y-3 ps-6">
           <li>{t("steps.mount")}</li>
-          <li>{t("steps.azimuth", { compass: formatAngle(compass), azimuth: formatAngle(target.azimuth) })}</li>
+          <li>{t("steps.azimuth", { compass: isolate(formatAngle(compass)), azimuth: isolate(formatAngle(target.azimuth)) })}</li>
           <li>
             {dishOffset === null
-              ? t("steps.elevation", { elevation: formatAngle(target.elevation) })
+              ? t("steps.elevation", { elevation: isolate(formatAngle(target.elevation)) })
               : t("steps.elevationPlate", {
-                  elevation: formatAngle(target.elevation),
-                  plate: formatAngle(plateAngle(target.elevation, dishOffset)),
+                  elevation: isolate(formatAngle(target.elevation)),
+                  plate: isolate(formatAngle(plateAngle(target.elevation, dishOffset))),
                 })}
           </li>
           <li>
             {t("steps.skew", {
-              skew: formatAngle(Math.abs(target.skew)),
+              skew: isolate(formatAngle(Math.abs(target.skew))),
               direction: target.skew >= 0 ? t("clockwise") : t("counterclockwise"),
             })}
           </li>

@@ -11,7 +11,6 @@ import { BandActivity, BitRateActivity, DiseqcActivity, OrbitActivity } from "@/
 
 type Props = PageProps<"/[locale]/learn/[slug]">;
 
-export const dynamicParams = false;
 export const generateStaticParams = () => LESSONS.map((slug) => ({ slug }));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

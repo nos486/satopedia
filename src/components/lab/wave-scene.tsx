@@ -33,14 +33,14 @@ function field(wave: Wave, phase: number): [y: number, z: number] {
 
 export default function WaveScene(props: { wave: Wave; probeAngle: number; probe: "linear" | "circular"; paused: boolean }) {
   return (
-    <Stage animated={!props.paused} camera={{ position: [-3.4, 1.9, 4.6], fov: 40 }}>
+    <Stage animated={!props.paused} camera={{ position: [-3.6, 2.4, 6.2], fov: 38 }}>
       <hemisphereLight args={["#ffffff", "#2b373e", 1.7]} />
       <directionalLight position={[-3, 4, 4]} intensity={2.2} />
       <Line points={[[START, 0, 0], [START + LENGTH, 0, 0]]} color="#5b6a72" lineWidth={1} />
       <WaveLine wave={props.wave} paused={props.paused} />
       <WaveLine wave={OPPOSITE[props.wave]} paused={props.paused} faint />
       <Feed angle={props.probeAngle} probe={props.probe} />
-      <OrbitControls enablePan={false} minDistance={3} maxDistance={9} />
+      <OrbitControls enablePan={false} minDistance={3} maxDistance={11} />
     </Stage>
   );
 }

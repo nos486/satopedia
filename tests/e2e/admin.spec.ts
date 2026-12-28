@@ -114,6 +114,18 @@ test("a satellite can be added and edited, and what the admin changed is locked"
   await expect(page.getByLabel("شماره NORAD").and(page.locator("[type=checkbox]"))).toBeVisible();
 });
 
+test("the public pages show the new satellite at once, in both languages", async ({ browser, baseURL }) => {
+  const visitor = await (await browser.newContext({ baseURL })).newPage();
+  for (const [locale, name] of [["fa", "ماهواره آزمایشی"], ["en", "Test Sat"]] as const) {
+    await visitor.goto(`/${locale}/satellites?band=Ku`);
+    await visitor.getByRole("link", { name }).click();
+    await expect(visitor).toHaveURL(`/${locale}/satellites/test-sat`);
+    await expect(visitor.locator("h1")).toHaveText(name);
+    await expect(visitor.getByText("12345")).toBeVisible();
+  }
+  await visitor.context().close();
+});
+
 test("a transponder is added with channels, and a near duplicate needs a second yes", async () => {
   const fill = async (frequency: string) => {
     await page.goto("/admin/transponders/new");

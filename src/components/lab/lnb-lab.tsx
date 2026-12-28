@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { lazy, useState } from "react";
+import { isolate, withUnit } from "@/lib/format";
 import { CABLE_RANGE, lnbSetting, type Polarization } from "@/lib/lnb";
 import { SceneFrame } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
@@ -9,7 +10,7 @@ import { Choice, Ltr, Slider, styles } from "../ui";
 
 const Scene = lazy(() => import("./lnb-scene"));
 const RANGES = { Ku: [10700, 12750], C: [3400, 4200] } as const;
-const mhz = (value: number) => `${Number(value.toFixed(1))} MHz`;
+const mhz = (value: number) => withUnit(Number(value.toFixed(1)), "MHz");
 
 /** Follows a signal through the LNB. The numbers come from the formulas, for whatever frequency is typed. */
 export function LnbLab() {
@@ -73,15 +74,17 @@ export function LnbLab() {
               className={styles.field}
             />
           </label>
-          <Slider
-            label={t("frequencySlider")}
-            shown={setting ? mhz(typed) : "—"}
-            min={min}
-            max={max}
-            step={1}
-            value={setting ? typed : min}
-            onChange={(event) => setText(event.target.value)}
-          />
+          <div className="mt-3">
+            <Slider
+              label={t("frequencySlider")}
+              shown={setting ? mhz(typed) : "—"}
+              min={min}
+              max={max}
+              step={1}
+              value={setting ? typed : min}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </div>
         </div>
         <Choice
           legend={t("polarization")}
@@ -110,11 +113,11 @@ export function LnbLab() {
           </dl>
         ) : (
           <p role="status" className="text-alert">
-            {t("outside", { range: `${min}–${max} MHz` })}
+            {t("outside", { range: isolate(`${min}–${max} MHz`) })}
           </p>
         )}
         <p className="text-sm text-muted">
-          {t(band === "Ku" ? "formulaKu" : "formulaC", { range: `${CABLE_RANGE[0]}–${CABLE_RANGE[1]} MHz` })}
+          {t(band === "Ku" ? "formulaKu" : "formulaC", { range: isolate(`${CABLE_RANGE[0]}–${CABLE_RANGE[1]} MHz`) })}
         </p>
       </div>
     </div>

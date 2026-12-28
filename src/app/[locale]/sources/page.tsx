@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { Ltr, PageIntro, styles } from "@/components/ui";
 import { readSources } from "@/server/public";
 
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("sources");
   return { title: t("title"), description: t("intro") };

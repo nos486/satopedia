@@ -34,16 +34,16 @@ type Props = {
 };
 
 export default function DishScene({ pose, target, signal, winds, onTurn }: Props) {
-  // The view starts behind the dish, a little to the right, and then stays where the visitor puts it.
+  // The view starts behind the dish and well to the side, where the LNB shows too, and then stays where the visitor puts it.
   const camera = useMemo(() => {
-    const behind = toward({ azimuth: (target ?? pose).azimuth + 180 - 38, elevation: 0 }).multiplyScalar(3.6);
-    return { position: [behind.x, 2.1, behind.z] as [number, number, number], fov: 42 };
+    const behind = toward({ azimuth: (target ?? pose).azimuth + 180 - 72, elevation: 0 }).multiplyScalar(4.3);
+    return { position: [behind.x, 1.75, behind.z] as [number, number, number], fov: 42 };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the first view
   }, []);
 
   return (
     <Stage camera={camera}>
-      <hemisphereLight args={["#ffffff", "#2b373e", 1.7]} />
+      <hemisphereLight args={["#ffffff", "#5b6a72", 2.1]} />
       <directionalLight position={[3, 5, 2]} intensity={2.2} />
       <Ground winds={winds} />
       <Dish pose={pose} signal={signal} onTurn={onTurn} />
@@ -51,7 +51,7 @@ export default function DishScene({ pose, target, signal, winds, onTurn }: Props
       <OrbitControls
         makeDefault
         enablePan={false}
-        target={[0, 1.15, 0]}
+        target={[0, 1.3, 0]}
         minDistance={2}
         maxDistance={7}
         maxPolarAngle={Math.PI / 2 - 0.03}
@@ -154,7 +154,7 @@ function Dish({ pose, signal, onTurn }: Pick<Props, "pose" | "signal" | "onTurn"
               return (
                 <Line
                   key={shift}
-                  points={[[0, hit.y, -3.2], hit, [0, 0, -FOCUS + 0.03]]}
+                  points={[[0, hit.y, -2.1], hit, [0, 0, -FOCUS + 0.03]]}
                   color={lit}
                   lineWidth={1.5}
                   transparent
@@ -228,9 +228,9 @@ function Lnb({ skew }: { skew: number }) {
 
 function Target({ direction }: { direction: Vector3 }) {
   const geometry = useMemo(() => satelliteGeometry(), []);
-  const at = direction.clone().multiplyScalar(3.3).add(new Vector3(0, HEAD_HEIGHT, 0));
+  const at = direction.clone().multiplyScalar(2.1).add(new Vector3(0, HEAD_HEIGHT, 0));
   return (
-    <mesh geometry={geometry} position={at} scale={0.55} onUpdate={(mesh) => mesh.lookAt(0, HEAD_HEIGHT, 0)}>
+    <mesh geometry={geometry} position={at} scale={0.6} onUpdate={(mesh) => mesh.lookAt(0, HEAD_HEIGHT, 0)}>
       <meshLambertMaterial vertexColors />
     </mesh>
   );

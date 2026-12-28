@@ -1,6 +1,6 @@
 "use client";
 
-import { Html, Line, OrbitControls, useTexture } from "@react-three/drei";
+import { Line, OrbitControls, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
@@ -11,7 +11,6 @@ import {
   Color,
   MathUtils,
   Object3D,
-  PerspectiveCamera,
   Raycaster,
   Sphere,
   Spherical,
@@ -23,6 +22,7 @@ import {
 import { formatPosition } from "@/lib/format";
 import { ORBIT_RADIUS } from "@/lib/look";
 import type { PositionGroup } from "@/lib/satellites";
+import { SceneLabel } from "../scene/scene-label";
 import { Stage } from "../scene/stage";
 import { TextSprite } from "../scene/text-sprite";
 import { useReducedMotion } from "../scene/use-reduced-motion";
@@ -39,7 +39,7 @@ type Props = {
   onPickPoint: (point: Point) => void;
 };
 
-const SATELLITE_SIZE = 0.3;
+const SATELLITE_SIZE = 0.42;
 
 export default function GlobeScene({ groups, place, selected, onPickPosition, onPickPoint }: Props) {
   return (
@@ -52,24 +52,12 @@ export default function GlobeScene({ groups, place, selected, onPickPosition, on
       <Satellites groups={groups} selected={selected?.position ?? null} />
       {place && <Sightlines place={place} groups={groups} selected={selected} />}
       {selected && (
-        <Label position={inOrbit(selected.position)} offset="-translate-x-1/2 -translate-y-[calc(100%+1.25rem)]">
-          {selected.label}
-        </Label>
+        <SceneLabel position={inOrbit(selected.position)} text={selected.label} gap={24} bold />
       )}
       <Picker groups={groups} onPickPosition={onPickPosition} onPickPoint={onPickPoint} />
       <OrbitControls makeDefault enablePan={false} minDistance={1.7} maxDistance={30} rotateSpeed={0.5} />
       <CameraRig place={place} selected={selected?.position ?? null} />
     </Stage>
-  );
-}
-
-function Label({ position, offset, children }: { position: Vector3; offset: string; children: string }) {
-  return (
-    <Html position={position} zIndexRange={[5, 0]} className="pointer-events-none">
-      <bdi className={`absolute block rounded-sm bg-night/85 px-2 py-0.5 text-sm font-bold whitespace-nowrap ${offset}`}>
-        {children}
-      </bdi>
-    </Html>
   );
 }
 
@@ -224,9 +212,7 @@ function Sightlines({ place, groups, selected }: Pick<Props, "groups" | "selecte
         <sphereGeometry args={[0.022, 20, 14]} />
         <meshBasicMaterial color="#f0b23e" />
       </mesh>
-      <Label position={from} offset="-translate-x-1/2 translate-y-2">
-        {place.label}
-      </Label>
+      <SceneLabel position={from} text={place.label} gap={8} below bold />
     </>
   );
 }
@@ -280,24 +266,43 @@ function Picker({ groups, onPickPosition, onPickPoint }: Pick<Props, "groups" | 
   return null;
 }
 
-/** Turns the view so that the place and the chosen satellite are both in it. The visitor's own hand always wins. */
+type View = { target: Vector3; direction: Spherical; radius: number };
+
+/** The view for a place and a satellite: from beside the line between them, so that it is not seen end on. */
+function viewOf(place: Point | null, selected: number | null, aspect: number): View {
+  // A narrow screen needs more distance to hold the same width.
+  const widen = Math.max(1, 1.15 / aspect);
+  if (!place && selected === null) {
+    const direction = new Spherical().setFromVector3(onGlobe(24, 80));
+    return { target: new Vector3(), direction, radius: 13.5 * widen };
+  }
+  const start = place?.lon ?? selected!;
+  const between = selected === null ? 0 : MathUtils.euclideanModulo(selected - start + 180, 360) - 180;
+  const side = between > 0 ? -1 : 1;
+  const above = place && place.lat < 0 ? -1 : 1;
+  const focus = start + between * 0.6;
+  return {
+    target: onGlobe(0, focus, 3.4),
+    direction: new Spherical().setFromVector3(onGlobe(22 * above, focus + side * 54)),
+    radius: 10 * widen,
+  };
+}
+
+type Controls = EventTarget & { target: Vector3 };
+
+/** Turns to the place and the chosen satellite. The visitor's own hand always wins. */
 function CameraRig({ place, selected }: { place: Point | null; selected: number | null }) {
   const reducedMotion = useReducedMotion();
   const invalidate = useThree((state) => state.invalidate);
-  const controls = useThree((state) => state.controls) as unknown as EventTarget | null;
-  const goal = useRef<Spherical | null>(null);
+  const controls = useThree((state) => state.controls) as unknown as Controls | null;
+  const aspect = useThree((state) => state.size.width / state.size.height);
+  const goal = useRef<View | null>(null);
   const [lat, lon] = [place?.lat ?? null, place?.lon ?? null];
 
   useEffect(() => {
-    const start = lon ?? selected ?? 45;
-    const between = selected === null ? 0 : MathUtils.euclideanModulo(selected - start + 180, 360) - 180;
-    // From beside the line of sight, so that the ray is seen from its side and not from its end.
-    const side = between > 0 ? -1 : 1;
-    const viewLongitude = start + between / 2 + side * 38;
-    const above = lat !== null && lat < 0 ? -1 : 1;
-    goal.current = new Spherical().setFromVector3(onGlobe(24 * above, viewLongitude, 1));
+    goal.current = viewOf(lat === null || lon === null ? null : { lat, lon }, selected, aspect);
     invalidate();
-  }, [lat, lon, selected, invalidate]);
+  }, [lat, lon, selected, aspect, invalidate]);
 
   useEffect(() => {
     const stop = () => void (goal.current = null);
@@ -305,24 +310,22 @@ function CameraRig({ place, selected }: { place: Point | null; selected: number 
     return () => controls?.removeEventListener("start", stop);
   }, [controls]);
 
-  useFrame(({ camera, size }, delta) => {
-    if (!goal.current) return;
-    const now = new Spherical().setFromVector3(camera.position);
-    // Wide enough for the ring to run out of the sides a little while the Earth stays readable.
-    const aspect = size.width / size.height;
-    const vertical = MathUtils.degToRad((camera as PerspectiveCamera).fov / 2);
-    const horizontal = Math.atan(Math.tan(vertical) * aspect);
-    const radius = MathUtils.clamp((ORBIT_RADIUS * 0.95) / Math.tan(Math.min(horizontal, vertical * 1.35)), 11, 24);
-    const turn = MathUtils.euclideanModulo(goal.current.theta - now.theta + Math.PI, 2 * Math.PI) - Math.PI;
+  useFrame((state, delta) => {
+    const { target } = (state.controls as unknown as Controls | null) ?? {};
+    if (!goal.current || !target) return;
+    const { camera } = state;
+    const { direction, radius } = goal.current;
+    const now = new Spherical().setFromVector3(camera.position.clone().sub(target));
     const step = reducedMotion ? 1 : 1 - Math.exp(-4 * Math.min(delta, 0.05));
+    const turn = MathUtils.euclideanModulo(direction.theta - now.theta + Math.PI, 2 * Math.PI) - Math.PI;
+    const left = Math.abs(turn) + Math.abs(direction.phi - now.phi) + target.distanceTo(goal.current.target);
+    target.lerp(goal.current.target, step);
     now.theta += turn * step;
-    now.phi += (goal.current.phi - now.phi) * step;
+    now.phi += (direction.phi - now.phi) * step;
     now.radius += (radius - now.radius) * step;
-    camera.position.setFromSpherical(now);
-    camera.lookAt(0, 0, 0);
-    if (Math.abs(turn) + Math.abs(goal.current.phi - now.phi) + Math.abs(radius - now.radius) / 10 < 0.002) {
-      goal.current = null;
-    }
+    camera.position.setFromSpherical(now).add(target);
+    camera.lookAt(target);
+    if (left + Math.abs(radius - now.radius) / 10 < 0.003) goal.current = null;
     invalidate();
   });
   return null;

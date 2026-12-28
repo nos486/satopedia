@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getDb } from "@/db";
-import { satellites } from "@/db/schema";
+import { orbits, satellites } from "@/db/schema";
 import type { SatelliteSummary } from "@/lib/satellites";
 import type { Satellite } from "./changes";
 
@@ -34,6 +34,7 @@ export const readSatellites = cache(() =>
         bands: satellites.bands,
         status: satellites.status,
         polSkewOffsetDeg: satellites.polSkewOffsetDeg,
+        purpose: satellites.purpose,
       })
       .from(satellites)
       .orderBy(asc(satellites.orbitalPosition), asc(satellites.nameEn)),
@@ -45,6 +46,11 @@ export const readSatellite = cache((slug: string) =>
   read<Satellite | "missing">(
     async () => (await getDb().select().from(satellites).where(eq(satellites.slug, slug)))[0] ?? "missing",
   ),
+);
+
+/** The satellite's latest measured orbit, if CelesTrak has one. */
+export const readOrbit = cache((noradId: number) =>
+  read(async () => (await getDb().select().from(orbits).where(eq(orbits.noradId, noradId)))[0] ?? null),
 );
 
 /** Every distinct source, for the credits. */

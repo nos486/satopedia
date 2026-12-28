@@ -17,9 +17,9 @@ const STEP_MS = 1800;
 const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** Where the dish stands before anyone turns it: level, upright and well to the side of the target. */
+/** Where the dish stands before anyone turns it: low, unturned and well to the side of the target. */
 const startFor = (target: Pose): Pose => ({
-  azimuth: target.azimuth > 180 ? target.azimuth - 70 : target.azimuth + 70,
+  azimuth: target.azimuth > 305 ? target.azimuth - 55 : target.azimuth + 55,
   elevation: 10,
   skew: 0,
 });
