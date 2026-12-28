@@ -31,3 +31,9 @@ export const withUnit = (value: number | string, unit: string) => `${value} ${un
 
 const WINDS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
 export const windOf = (azimuth: number) => WINDS[Math.round(azimuth / 45) % 8]!;
+
+/** A height with two or three digits that matter, in metres below one kilometre. */
+export function formatAltitude(km: number): string {
+  const [value, unit] = km < 1 ? [km * 1000, "m"] : [km, "km"];
+  return `${Number(value.toPrecision(value < 100 ? 2 : 3)).toLocaleString("en-US")} ${unit}`;
+}

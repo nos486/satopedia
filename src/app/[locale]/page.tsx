@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { ClientMessages } from "@/components/client-messages";
+import { FilmHero } from "@/components/film/film-hero";
 import { GlobeExplorer } from "@/components/globe/globe-explorer";
 import { sections } from "@/components/sections";
 import { Link } from "@/i18n/navigation";
@@ -10,7 +11,13 @@ export default function HomePage() {
 
   return (
     <>
-      <h1 className="text-3xl leading-snug font-bold sm:text-4xl sm:leading-snug">{t("home.title")}</h1>
+      <ClientMessages of={["film"]}>
+        <FilmHero title={t("home.title")} />
+      </ClientMessages>
+
+      <h2 id="globe" className="mt-10 scroll-mt-6 text-2xl leading-snug font-bold sm:text-3xl sm:leading-snug">
+        {t("home.globeTitle")}
+      </h2>
       <p className="mt-3 mb-8 max-w-prose text-lg text-muted">{t("home.intro")}</p>
 
       <ClientMessages of={["globe", "look", "place", "satellitePicker", "scene"]}>

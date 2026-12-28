@@ -1,0 +1,160 @@
+import { MathUtils, Matrix4, Vector3 } from "three";
+import { look, ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
+import { onGlobe } from "../globe/geometry";
+import { TIMES } from "./chapters";
+
+/*
+ * The film is one camera move from a rooftop to the satellites and back into the signal. Everything in it
+ * stands around the visitor's home: x is east, y is up, z is south, and the Earth's radius is 1.
+ */
+
+const EARTH_RADIUS_KM = ORBIT_RADIUS_KM / ORBIT_RADIUS;
+/** One metre in the units of the film. */
+export const METRE = 1 / (EARTH_RADIUS_KM * 1000);
+
+type Point = { lat: number; lon: number };
+
+const TEHRAN: Point = { lat: 35.6892, lon: 51.389 };
+const FAVOURITE = 42;
+const HIGH_ENOUGH = 15;
+
+/** The satellite of the film: 42°E where it stands well above the horizon, otherwise the highest known one. */
+export function filmSatellite(place: Point, positions: readonly number[]): number {
+  if (look(place.lat, place.lon, FAVOURITE).elevation > HIGH_ENOUGH) return FAVOURITE;
+  let best = place.lon;
+  let highest = 0;
+  for (const position of positions) {
+    const { elevation } = look(place.lat, place.lon, position);
+    if (elevation > highest) [best, highest] = [position, elevation];
+  }
+  return best;
+}
+
+export type View = { eye: Vector3; focus: Vector3; up: Vector3; fov: number };
+type Shot = { focus: Vector3; direction: Vector3; distance: number; up: Vector3; fov: number };
+
+/** The unit vector for a direction in the sky over the home. */
+export function toward(azimuth: number, elevation: number): Vector3 {
+  const [a, e] = [azimuth * MathUtils.DEG2RAD, elevation * MathUtils.DEG2RAD];
+  return new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+}
+
+export type Stage = ReturnType<typeof setStage>;
+
+/** Where things stand for a home and a satellite. */
+export function setStage(home: Point | null, positions: readonly number[] = []) {
+  // On a pole there is no south to face, and no geostationary satellite to see.
+  const place = home && Math.abs(home.lat) < 75 ? home : TEHRAN;
+  const satellite = filmSatellite(place, positions);
+  const up = onGlobe(place.lat, place.lon);
+  const lon = place.lon * MathUtils.DEG2RAD;
+  const east = new Vector3(-Math.sin(lon), 0, -Math.cos(lon));
+  const south = east.clone().cross(up);
+  /** Turns the axes of the globe scene into those of the film. */
+  const turn = new Matrix4().makeBasis(east, up, south).transpose();
+  const fromGlobe = (point: Vector3) => point.clone().applyMatrix4(turn).sub(new Vector3(0, 1, 0));
+  const north = new Vector3(0, 1, 0).applyMatrix4(turn);
+  const target = fromGlobe(onGlobe(0, satellite, ORBIT_RADIUS));
+  const { azimuth, elevation } = look(place.lat, place.lon, satellite);
+  // The camera stands to one side of where the dishes look, so that their bowls and arms can be read.
+  const cameraAzimuth = azimuth - 40;
+  return {
+    place,
+    satellite,
+    turn,
+    fromGlobe,
+    north,
+    target,
+    dish: { azimuth, elevation },
+    cameraAzimuth,
+    // Just below the horizon, at the edge of the first picture.
+    sun: toward(cameraAzimuth + 180 - 24, -5),
+  };
+}
+
+const HOME = new Vector3(0, 6.2 * METRE, 0);
+
+function shotsOf(stage: Stage, aspect: number): [number, Shot][] {
+  const { cameraAzimuth, north, target, place, satellite, fromGlobe } = stage;
+  const level = new Vector3(0, 1, 0);
+  // A narrow screen needs more distance to hold the same width.
+  const widen = Math.max(1, 1 / aspect);
+  const between = MathUtils.euclideanModulo(satellite - place.lon + 180, 360) - 180;
+  const above = place.lat < 0 ? -1 : 1;
+  const fromEarth = (lat: number, lon: number) => onGlobe(lat, lon).applyMatrix4(stage.turn);
+
+  const middle = fromGlobe(onGlobe(0, place.lon + between * 0.6, aspect < 1 ? 3.3 : 2.4));
+  const side = between > 0 ? -1 : 1;
+  const orbit = { focus: middle, up: north, fov: 38 };
+  const ray = target.clone().negate().normalize();
+  const across = ray.clone().cross(north).normalize().multiplyScalar(side);
+  // On a narrow screen the wave runs away from the viewer; on a wide one it crosses the picture.
+  const turnAway = MathUtils.lerp(27, 62, MathUtils.smoothstep(aspect, 0.6, 1.5)) * MathUtils.DEG2RAD;
+  const beside = (angle: number, height: number) =>
+    ray
+      .clone()
+      .multiplyScalar(-Math.cos(angle))
+      .addScaledVector(across, Math.sin(angle))
+      .addScaledVector(north, height * above)
+      .normalize();
+  const along = (distance: number) => target.clone().addScaledVector(ray, distance);
+
+  return [
+    [0, { focus: HOME, direction: toward(cameraAzimuth, 9), distance: 35 * METRE, up: level, fov: 40 }],
+    [TIMES.zoomOut, { focus: HOME, direction: toward(cameraAzimuth + 9, 11), distance: 29 * METRE, up: level, fov: 40 }],
+    [TIMES.orbit, { ...orbit, direction: fromEarth(20 * above, place.lon + side * 34), distance: 11.5 * widen }],
+    [TIMES.dive, { ...orbit, direction: fromEarth(17 * above, place.lon + side * 46), distance: 10.6 * widen }],
+    [TIMES.signal, { focus: along(aspect < 1 ? 0.9 : 1.35), direction: beside(turnAway * 0.8, 0.3), distance: 3.5 * widen ** 0.6, up: north, fov: 40 }],
+    [TIMES.end, { focus: along(aspect < 1 ? 1.1 : 1.65), direction: beside(turnAway, 0.24), distance: 3.8 * widen ** 0.6, up: north, fov: 40 }],
+  ];
+}
+
+const mix = MathUtils.lerp;
+
+/** Turns one unit vector into another at an even speed. */
+function turnBetween(a: Vector3, b: Vector3, amount: number): Vector3 {
+  const angle = a.angleTo(b);
+  if (angle < 1e-4) return b.clone();
+  return a
+    .clone()
+    .multiplyScalar(Math.sin((1 - amount) * angle) / Math.sin(angle))
+    .addScaledVector(b, Math.sin(amount * angle) / Math.sin(angle));
+}
+
+/** Where the camera is at a moment of the film. */
+export function viewAt(stage: Stage, aspect: number, time: number): View {
+  const shots = shotsOf(stage, aspect);
+  const index = Math.max(
+    0,
+    shots.findLastIndex(([at]) => at <= time),
+  );
+  const [start, from] = shots[index]!;
+  const [end, to] = shots[Math.min(index + 1, shots.length - 1)]!;
+  const passed = end > start ? (time - start) / (end - start) : 1;
+  const isTravel = start === TIMES.zoomOut || start === TIMES.dive;
+  const amount = MathUtils.smoothstep(passed, 0, 1);
+
+  // Distances run from metres to tens of thousands of kilometres, so they change by factors, not by steps.
+  const distance = from.distance * (to.distance / from.distance) ** amount;
+  const reached = (distance - from.distance) / (to.distance - from.distance || 1);
+  const focus = from.focus.clone().lerp(to.focus, start === TIMES.zoomOut ? reached ** 1.4 : isTravel ? reached : amount);
+  const direction = turnBetween(from.direction, to.direction, amount);
+  // The wider lens in the middle of a fast move makes it feel faster.
+  const rush = start === TIMES.zoomOut ? 16 * Math.sin(Math.PI * amount) : 0;
+
+  // After the last shot the camera keeps breathing a little.
+  if (time > TIMES.end) direction.applyAxisAngle(to.up, 0.09 * Math.sin((time - TIMES.end) * 0.22));
+
+  return {
+    focus,
+    eye: focus.clone().addScaledVector(direction.normalize(), distance),
+    up: from.up.clone().lerp(to.up, amount).normalize(),
+    fov: mix(from.fov, to.fov, amount) + rush,
+  };
+}
+
+/** Height over the ground in kilometres. Written so that it stays exact close to the ground. */
+export function altitudeKm(eye: Vector3): number {
+  const c = eye.lengthSq() + 2 * eye.y;
+  return (c / (Math.sqrt(1 + c) + 1)) * EARTH_RADIUS_KM;
+}

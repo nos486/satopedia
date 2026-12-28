@@ -139,3 +139,41 @@ test("unknown satellites and lessons give the 404 page", async ({ page }) => {
     await expect(page.locator("h1")).toHaveText("Page not found");
   }
 });
+
+test("with reduced motion the film is a still picture of each part", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en");
+  const film = page.getByRole("region", { name: "From a rooftop to the satellites" });
+  for (const [button, picture] of [["Orbit", "orbit"], ["Signal", "signal"], ["Rooftop", "home"]] as const) {
+    await film.getByRole("button", { name: button, exact: true }).click();
+    await expect(film.getByRole("button", { name: button, exact: true })).toHaveAttribute("aria-current", "step");
+    await expect(film.locator("img")).toHaveAttribute("src", `/film/${picture}-wide.webp`);
+  }
+  await expect(film.locator("canvas")).toHaveCount(0);
+  await expect(film.getByRole("button", { name: "Play the animation" })).toBeVisible();
+});
+
+test("a link to a satellite opens the page at the globe", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en?sat=south-sat");
+  await expect(page.getByRole("heading", { name: "Which satellites can your city see?" })).toBeInViewport();
+  await expect(page.getByRole("combobox", { name: "Your city" })).toBeInViewport();
+});
+
+test.describe("the film", () => {
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  test("plays, pauses and jumps to the signal", async ({ page }) => {
+    await useSatellites(page);
+    await page.goto("/en");
+    const film = page.getByRole("region", { name: "From a rooftop to the satellites" });
+    await expect(film.locator("canvas")).toBeVisible({ timeout: 20_000 });
+    await film.getByRole("button", { name: "Pause" }).click();
+    await expect(film.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+    await film.getByRole("button", { name: "Signal", exact: true }).click();
+    await expect(film.getByRole("button", { name: "Pause" })).toBeVisible();
+    await expect(film.getByRole("button", { name: "Signal", exact: true })).toHaveAttribute("aria-current", "step", {
+      timeout: 20_000,
+    });
+  });
+});

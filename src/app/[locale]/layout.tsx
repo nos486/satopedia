@@ -27,7 +27,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
 
   return (
     <html lang={locale} dir={direction[locale]} className={vazirmatn.variable}>
-      <body className="flex min-h-dvh flex-col font-sans leading-relaxed antialiased">
+      <body className="flex min-h-dvh flex-col overflow-x-clip font-sans leading-relaxed antialiased">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-10 focus:bg-signal focus:px-4 focus:py-2 focus:text-night"
