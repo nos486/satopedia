@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { skyOrbits } from "@/db/schema";
+import { skyOrbits, spacecraft } from "@/db/schema";
 import type { StationPath } from "@/lib/sky/passers";
+import { skyData } from "@/server/sky";
 import { catchUpSources, dailySources, runSync } from "@/server/sync/run";
 import { SourceError } from "@/server/sync/source-error";
-import { GPS_URL, SATNOGS_URL, STATION_URL, VISUAL_URL } from "@/server/sync/sky";
+import { GPS_URL, readSatnogs, SATNOGS_URL, STATION_URL, VISUAL_URL } from "@/server/sync/sky";
 import { setUpTestDb } from "./test-db";
 
 const ctx = setUpTestDb();
@@ -62,4 +63,30 @@ test("a short answer from SatNOGS or the Coast Guard does not replace anything",
   expect(await runSync(ctx.db, "user", "gps", undefined, async (url) => (asked.push(url), "maintenance"))).toEqual({ ok: false, error: "tooFew:0" });
   expect(asked).toEqual([SATNOGS_URL, GPS_URL]);
   expect(await saved("satnogs")).toBeUndefined();
+});
+
+test("the browser gets a share of every sort of satellite, with its page and kinds", async () => {
+  vi.setSystemTime(new Date("2026-12-28T12:00:00Z"));
+  const [noaa] = readSatnogs(readFileSync("tests/fixtures/satnogs.json", "utf8")).filter(({ id }) => id === 43013);
+  const row = { operator: "Op", orbit: "LLEO/S" };
+  await ctx.db.insert(spacecraft).values([
+    { ...row, slug: "noaa-20", noradId: 43013, name: "JPSS-1", purpose: "weather" },
+    { ...row, slug: "starlink", noradId: null, name: "Starlink", purpose: "communications", members: 9000 },
+  ]);
+  const members = Array.from({ length: 90 }, (_, i) => ({ ...noaa!, id: 50_000 + i, name: `STARLINK-${i}` }));
+  const old = { ...members[0]!, id: 60_000, line1: noaa!.line1.replace("26361", "26261") };
+  const orbit = { prn: 7, at: Date.now(), weekSeconds: 0, eccentricity: 0, inclination: 1, nodeRate: 0, rootOfAxis: 5153, node: 0, perigee: 0, anomaly: 0 };
+  await ctx.db.insert(skyOrbits).values([
+    { source: "satnogs", data: [noaa, ...members, old, { ...noaa!, id: 61_000, name: "OBJECT F" }] },
+    { source: "gps", data: [orbit] },
+  ]);
+
+  const sky = await skyData(ctx.db);
+  expect(sky.faint).toHaveLength(31);
+  expect(sky.faint[0]!.name).toBe("JPSS-1");
+  expect(sky.faint.at(-1)!.id).toBe(50_087);
+  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest" });
+  expect(sky.pages[50_000]).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"] });
+  expect(sky.pages[-7]).toMatchObject({ slug: null, kinds: ["navigation"], layer: "medium" });
+  expect(sky.pages[60_000] ?? sky.pages[61_000]).toBeUndefined();
 });

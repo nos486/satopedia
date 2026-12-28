@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { photoAddress } from "@/components/article";
 import { Notice, PageIntro, styles } from "@/components/ui";
-import { PURPOSES } from "@/db/options";
 import { Link } from "@/i18n/navigation";
 import { ownerName } from "@/lib/country";
-import { orbitGroupOf, orbitGroups } from "@/lib/spacecraft";
+import { KINDS, LAYERS } from "@/lib/kinds";
 import { EVERY_PAGE_SIZE, readEverySatellite, type EveryFilter } from "@/server/public";
 
 export const dynamic = "force-dynamic";
@@ -16,15 +15,21 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function EverySatellitePage({ searchParams }: PageProps<"/[locale]/satellites/all">) {
-  const [t, purposeName, orbitName, locale, params] = await Promise.all([
+  const [t, kindName, layerName, layerNote, locale, params] = await Promise.all([
     getTranslations("allSatellites"),
-    getTranslations("purpose"),
-    getTranslations("orbitGroup"),
+    getTranslations("kind"),
+    getTranslations("layer"),
+    getTranslations("layerNote"),
     getLocale(),
     searchParams,
   ]);
   const text = (key: string) => (typeof params[key] === "string" ? params[key].slice(0, 100) : "");
-  const filter: EveryFilter = { q: text("q"), purpose: text("purpose"), orbit: text("orbit"), country: text("country") };
+  const filter: EveryFilter = {
+    q: text("q"),
+    kind: KINDS.find((kind) => kind === text("kind")) ?? null,
+    layer: LAYERS.find((layer) => layer === text("layer")) ?? null,
+    country: text("country"),
+  };
   const page = Math.min(10_000, Math.max(1, Math.floor(Number(text("page"))) || 1));
   const found = await readEverySatellite(filter, page);
   if (!found) {
@@ -39,14 +44,14 @@ export default async function EverySatellitePage({ searchParams }: PageProps<"/[
   const countries = found.countries
     .map((code) => ({ value: code, label: ownerName(code, locale) }))
     .sort((a, b) => a.label.localeCompare(b.label, locale));
-  const selects = [
-    { name: "purpose", options: PURPOSES.map((value) => ({ value, label: purposeName(value) })) },
-    { name: "orbit", options: orbitGroups.map((value) => ({ value, label: orbitName(value) })) },
-    { name: "country", options: countries },
+  const choices = [
+    { name: "kind", options: KINDS.map((value) => ({ value, label: kindName(value) })) },
+    { name: "layer", options: LAYERS.map((value) => ({ value, label: layerName(value) })) },
   ] as const;
   const pages = Math.max(1, Math.ceil(found.total / EVERY_PAGE_SIZE));
-  const address = (to: number) => {
-    const search = new URLSearchParams(Object.entries(filter).filter(([, value]) => value));
+  const address = (changes: Partial<EveryFilter> & { page?: number }) => {
+    const { page: to = 1, ...next } = { ...filter, ...changes };
+    const search = new URLSearchParams(Object.entries(next).flatMap(([key, value]) => (value ? [[key, value]] : [])));
     if (to > 1) search.set("page", String(to));
     return `/satellites/all${search.size > 0 ? `?${search}` : ""}`;
   };
@@ -60,24 +65,45 @@ export default async function EverySatellitePage({ searchParams }: PageProps<"/[
         </Link>
       </p>
       {!found.hasOthers && <Notice>{t("notLoaded")}</Notice>}
+      {choices.map(({ name, options }) => (
+        <nav key={name} aria-label={t(`filters.${name}`)} className="mt-6">
+          <h2 className={styles.label}>{t(`filters.${name}`)}</h2>
+          <ul className="flex flex-wrap gap-2">
+            {[{ value: null, label: t("filters.all") }, ...options].map(({ value, label }) => (
+              <li key={label}>
+                <Link
+                  href={address({ [name]: value })}
+                  scroll={false}
+                  prefetch={false}
+                  aria-current={filter[name] === value ? "true" : undefined}
+                  className="block border border-line px-3 py-2 hover:border-signal aria-[current]:border-signal aria-[current]:bg-panel aria-[current]:font-bold"
+                >
+                  {label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))}
+      {filter.layer && <p className="mt-3 text-muted">{layerNote(filter.layer)}</p>}
       <form role="search" className="mt-6 flex flex-wrap items-end gap-4">
         <label className="block min-w-0 grow-[2] basis-full lg:basis-56">
           <span className={styles.label}>{t("filters.q")}</span>
           <input type="search" name="q" dir="auto" defaultValue={filter.q} className={styles.field} />
         </label>
-        {selects.map(({ name, options }) => (
-          <label key={name} className="block min-w-0 grow basis-36">
-            <span className={styles.label}>{t(`filters.${name}`)}</span>
-            <select name={name} defaultValue={filter[name]} className={styles.field}>
-              <option value="">{t("filters.all")}</option>
-              {options.map(({ value, label }) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        <label className="block min-w-0 grow basis-36">
+          <span className={styles.label}>{t("filters.country")}</span>
+          <select name="country" defaultValue={filter.country} className={styles.field}>
+            <option value="">{t("filters.all")}</option>
+            {countries.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {filter.kind && <input type="hidden" name="kind" value={filter.kind} />}
+        {filter.layer && <input type="hidden" name="layer" value={filter.layer} />}
         <button className={`${styles.primary} max-sm:grow`}>{t("filters.submit")}</button>
       </form>
 
@@ -90,8 +116,7 @@ export default async function EverySatellitePage({ searchParams }: PageProps<"/[
         <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {found.rows.map((row) => {
             const name = (locale === "fa" && row.nameFa) || row.name;
-            const group = orbitGroupOf(row.orbit);
-            const facts = [row.purpose && purposeName(row.purpose), group && orbitName(group)].filter(Boolean);
+            const facts = [...row.kinds.map((kind) => kindName(kind)), row.layer && layerName(row.layer)].filter(Boolean);
             return (
               <li key={row.slug}>
                 <Link href={`/satellites/${row.slug}`} prefetch={false} className="group block h-full bg-panel">
@@ -117,13 +142,13 @@ export default async function EverySatellitePage({ searchParams }: PageProps<"/[
       {pages > 1 && (
         <nav className="mt-8 flex flex-wrap items-center gap-6">
           {page > 1 && (
-            <Link href={address(page - 1)} className={styles.secondary}>
+            <Link href={address({ page: page - 1 })} className={styles.secondary}>
               {t("previous")}
             </Link>
           )}
           <span className="text-muted">{t("page", { page: String(page), pages: String(pages) })}</span>
           {page < pages && (
-            <Link href={address(page + 1)} className={styles.secondary}>
+            <Link href={address({ page: page + 1 })} className={styles.secondary}>
               {t("next")}
             </Link>
           )}

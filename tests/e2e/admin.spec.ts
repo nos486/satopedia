@@ -253,13 +253,12 @@ test("satellites of other orbits have a list and pages of their own", async ({ b
   await visitor.goto("/fa/satellites");
   await visitor.getByRole("link", { name: "همه نوع ماهواره، در همه مدارها" }).click();
   await expect(visitor.getByRole("link", { name: /Starlink/ })).toContainText("100 ماهواره");
-  await visitor.getByRole("combobox", { name: "کاربرد" }).selectOption("science");
-  await visitor.getByRole("combobox", { name: "مدار", exact: true }).selectOption("low");
-  await visitor.getByRole("button", { name: "نمایش" }).click();
+  await visitor.getByRole("navigation", { name: "نوع" }).getByRole("link", { name: "علمی" }).click();
+  await visitor.getByRole("navigation", { name: "لایه مدار" }).getByRole("link", { name: "لایه پایین", exact: true }).click();
   await expect(visitor.getByText("1 مورد", { exact: true })).toBeVisible();
   await visitor.getByRole("link", { name: /Test Telescope/ }).click();
   await expect(visitor.getByRole("heading", { level: 1, name: "Test Telescope" })).toBeVisible();
-  await expect(visitor.getByText("مدار پایین زمین")).toBeVisible();
+  await expect(visitor.getByText("لایه پایین")).toBeVisible();
   await visitor.goto("/en/satellites/starlink-fleet");
   await expect(visitor.getByText("A fleet of 100 working satellites")).toBeVisible();
   expect((await visitor.goto("/en/satellites/no-such-satellite"))!.status()).toBe(404);

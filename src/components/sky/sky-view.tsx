@@ -135,7 +135,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
       positions,
       tracks: shownTracks,
       drawn: !onlyEyes,
-      layers: { belt: layer === null || layer === "geostationary", passers: true, stars: true, names: true },
+      layers: { belt: positions.length > 0 || (kind === null && layer === null), passers: true, stars: true, names: true },
       target,
       still,
       card: isWide ? "right" : "bottom",
@@ -162,7 +162,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, layer, target, still, isWide, groups, shownGroups, tracks, pages, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, kind, layer, target, still, isWide, groups, shownGroups, tracks, pages, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -248,7 +248,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
         )}
       </div>
 
-      <div className="absolute bottom-4 left-3 z-20 flex max-w-[calc(100%-1.500rem)] flex-col items-start gap-2 sm:left-4">
+      <div className="absolute bottom-4 left-3 z-20 flex max-w-[calc(100%-1.500rem)] flex-col items-start gap-2 sm:left-4 rtl:items-end">
         {open === "time" && (
           <Panel title={t("time.label")} onClose={() => setOpen(null)}>
             <Slider
@@ -444,7 +444,7 @@ function Seen({ target, place, at, tracks, passes, name, onClose }: { target: Ta
           <p className="text-muted">
             {tWind(windOf(where.azimuth))}
             {DOT}
-            {t("passHighest", { height: isolate(formatAngle(where.elevation, 0)) })}
+            {t("aboveHorizon", { height: isolate(formatAngle(where.elevation, 0)) })}
           </p>
         )}
       </div>

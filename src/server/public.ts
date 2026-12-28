@@ -1,16 +1,18 @@
 import "server-only";
-import { and, asc, eq, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
-import { getDb } from "@/db";
-import { articles, content, coverage, orbits, photos, satellites, skyOrbits, spacecraft } from "@/db/schema";
+import { getDb, type Db } from "@/db";
+import { articles, content, coverage, orbits, photos, satellites, spacecraft } from "@/db/schema";
 import { isAtPosition } from "@/lib/coverage";
-import { ORBIT_GROUPS, orbitGroupOf, orbitGroups, type OrbitGroup } from "@/lib/spacecraft";
+import { kindsOf, layerOf, type Kind, type Layer } from "@/lib/kinds";
+import type { SpacecraftSummary } from "@/lib/spacecraft";
 import type { SatelliteSummary } from "@/lib/satellites";
-import { gpsId, STATION_ID, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
+import type { SkyData } from "@/lib/sky/passers";
 import type { CoverageSummary } from "@/lib/suggest";
 import { isOneOf, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
+import { skyData } from "./sky";
 
 /**
  * Reads for the public pages. They go to the database on every request, so a change in the admin panel
@@ -26,24 +28,37 @@ async function read<T>(query: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/** Where television is broadcast from: every row of `coverage` is about that. */
+const tvPositions = (db: Db) => db.select({ positions: coverage.positions }).from(coverage).where(eq(coverage.visible, true));
+
+const ringKinds = (
+  row: { nameEn: string; operator: string; purpose: Satellite["purpose"]; orbitalPosition: number },
+  covered: { positions: number[] }[],
+) => kindsOf({ ...row, name: row.nameEn }, covered.some(({ positions }) => isAtPosition(positions, row.orbitalPosition)));
+
 export const readSatellites = cache(() =>
-  read<SatelliteSummary[]>(() =>
-    getDb()
-      .select({
-        slug: satellites.slug,
-        nameEn: satellites.nameEn,
-        nameFa: satellites.nameFa,
-        operator: satellites.operator,
-        orbitalPosition: satellites.orbitalPosition,
-        launchDate: satellites.launchDate,
-        bands: satellites.bands,
-        status: satellites.status,
-        polSkewOffsetDeg: satellites.polSkewOffsetDeg,
-        purpose: satellites.purpose,
-      })
-      .from(satellites)
-      .orderBy(asc(satellites.orbitalPosition), asc(satellites.nameEn)),
-  ),
+  read<SatelliteSummary[]>(async () => {
+    const db = getDb();
+    const [rows, covered] = await db.batch([
+      db
+        .select({
+          slug: satellites.slug,
+          nameEn: satellites.nameEn,
+          nameFa: satellites.nameFa,
+          operator: satellites.operator,
+          orbitalPosition: satellites.orbitalPosition,
+          launchDate: satellites.launchDate,
+          bands: satellites.bands,
+          status: satellites.status,
+          polSkewOffsetDeg: satellites.polSkewOffsetDeg,
+          purpose: satellites.purpose,
+        })
+        .from(satellites)
+        .orderBy(asc(satellites.orbitalPosition), asc(satellites.nameEn)),
+      tvPositions(db),
+    ]);
+    return rows.map((row) => ({ ...row, kinds: ringKinds(row, covered), layer: "geostationary" as const }));
+  }),
 );
 
 /** The satellite, "missing" when there is none, or null when the database could not be read. */
@@ -119,6 +134,38 @@ export const readContent = cache((slug: string) =>
   read(async () => (await getDb().select().from(content).where(eq(content.slug, slug)))[0] ?? null),
 );
 
+export const readSpacecraftSummaries = () =>
+  read<SpacecraftSummary[]>(async () => {
+    const rows = await getDb()
+      .select({
+        slug: spacecraft.slug,
+        name: spacecraft.name,
+        members: spacecraft.members,
+        operator: spacecraft.operator,
+        purpose: spacecraft.purpose,
+        orbit: spacecraft.orbit,
+        perigeeKm: spacecraft.perigeeKm,
+        apogeeKm: spacecraft.apogeeKm,
+        inclination: spacecraft.inclination,
+        inclinations: spacecraft.inclinations,
+        // A fleet's article can be about its owner.
+        nameFa: sql<string | null>`coalesce(${content.nameFa}, CASE WHEN ${spacecraft.members} IS NULL THEN ${articles.titleFa} END)`,
+      })
+      .from(spacecraft)
+      .leftJoin(content, eq(content.slug, spacecraft.slug))
+      .leftJoin(articles, eq(articles.subject, sql`'norad:' || ${spacecraft.noradId}`));
+    return rows.map(({ purpose, orbit, ...row }) => ({
+      ...row,
+      kinds: kindsOf({ ...row, purpose }),
+      layer: layerOf(orbit),
+    }));
+  });
+
+/** What a satellite of the ring is for, with what is known about its position. */
+export const readKinds = cache((satellite: Satellite) =>
+  read(async () => ringKinds(satellite, await tvPositions(getDb()))),
+);
+
 /** The article about a satellite, and its picture once the site has its own copy. */
 export const readArticle = cache((subject: string) =>
   read(async () => {
@@ -134,13 +181,45 @@ export const readArticle = cache((subject: string) =>
 export const readPhoto = (name: string) =>
   read(async () => (await getDb().select().from(photos).where(eq(photos.name, name)))[0] ?? null);
 
-export type EveryFilter = { q: string; purpose: string; orbit: string; country: string };
+export type EveryFilter = { q: string; kind: Kind | null; layer: Layer | null; country: string };
 export const EVERY_PAGE_SIZE = 24;
+
+/** The satellites of a kind and layer. Kinds follow from names and positions, which SQL cannot tell. */
+async function slugsOf(db: Db, { kind, layer }: EveryFilter): Promise<string[]> {
+  const [ring, others, covered] = await db.batch([
+    db
+      .select({
+        slug: satellites.slug,
+        nameEn: satellites.nameEn,
+        operator: satellites.operator,
+        purpose: satellites.purpose,
+        orbitalPosition: satellites.orbitalPosition,
+      })
+      .from(satellites),
+    db
+      .select({
+        slug: spacecraft.slug,
+        name: spacecraft.name,
+        operator: spacecraft.operator,
+        purpose: spacecraft.purpose,
+        orbit: spacecraft.orbit,
+      })
+      .from(spacecraft),
+    tvPositions(db),
+  ]);
+  return [
+    ...(layer && layer !== "geostationary"
+      ? []
+      : ring.filter((row) => !kind || ringKinds(row, covered).includes(kind))),
+    ...others.filter((row) => (!layer || layerOf(row.orbit) === layer) && (!kind || kindsOf(row).includes(kind))),
+  ].map((row) => row.slug);
+}
 
 /** Satellites of every orbit in one list. Computed columns have names of their own, because SQL sees them without a table. Those with a picture or an article come first, then by name. */
 export const readEverySatellite = (filter: EveryFilter, page: number) =>
   read(async () => {
     const db = getDb();
+    const matching = filter.kind || filter.layer ? await slugsOf(db, filter) : null;
     const listed = db
       .select({
         slug: satellites.slug,
@@ -151,6 +230,7 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
         purpose: satellites.purpose,
         orbit: sql<string>`'GEO'`.as("listed_orbit"),
         members: sql<number | null>`NULL`.as("listed_members"),
+        position: sql<number | null>`${satellites.orbitalPosition}`.as("listed_position"),
         subject: sql<string>`'norad:' || ${satellites.noradId}`.as("listed_subject"),
       })
       .from(satellites)
@@ -165,6 +245,7 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
             purpose: spacecraft.purpose,
             orbit: sql<string>`${spacecraft.orbit}`.as("listed_orbit"),
             members: sql<number | null>`${spacecraft.members}`.as("listed_members"),
+            position: sql<number | null>`NULL`.as("listed_position"),
             subject: sql<string>`CASE WHEN ${spacecraft.noradId} IS NULL THEN 'fleet:' || ${spacecraft.name} ELSE 'norad:' || ${spacecraft.noradId} END`.as("listed_subject"),
           })
           .from(spacecraft),
@@ -174,16 +255,14 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
     const pattern = likePattern(filter.q);
     const has = (column: typeof listed.name | typeof listed.nameFa | typeof content.nameFa | typeof articles.titleFa | typeof articles.titleEn | typeof listed.operator) =>
       sql`${column} LIKE ${pattern} ESCAPE '\\'`;
-    const group = orbitGroups.find((known) => known === filter.orbit) as OrbitGroup | undefined;
     const where = and(
       filter.q.trim()
         ? or(has(listed.name), has(listed.nameFa), has(listed.operator), has(content.nameFa), has(articles.titleFa), has(articles.titleEn))
         : undefined,
-      filter.purpose ? sql`${listed.purpose} = ${filter.purpose}` : undefined,
+      matching ? isOneOf(listed.slug, matching) : undefined,
       filter.country ? sql`${listed.country} = ${filter.country}` : undefined,
-      group ? or(...ORBIT_GROUPS[group].map((code) => like(listed.orbit, `${code}%`))) : undefined,
     );
-    const [rows, totals, countries, others] = await db.batch([
+    const [rows, totals, countries, others, covered] = await db.batch([
       db
         .select({
           slug: listed.slug,
@@ -193,6 +272,7 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
           operator: listed.operator,
           purpose: listed.purpose,
           orbit: listed.orbit,
+          position: listed.position,
           members: listed.members,
           photo: sql<string | null>`CASE WHEN ${photos.type} IS NOT NULL THEN ${photos.name} END`,
         })
@@ -219,9 +299,17 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
         .where(where),
       db.selectDistinct({ country: listed.country }).from(listed).where(sql`${listed.country} IS NOT NULL`),
       db.select({ count: sql<number>`count(*)` }).from(spacecraft),
+      tvPositions(db),
     ]);
     return {
-      rows,
+      rows: rows.map((row) => ({
+        ...row,
+        kinds:
+          row.position === null
+            ? kindsOf(row)
+            : ringKinds({ ...row, nameEn: row.name, orbitalPosition: row.position }, covered),
+        layer: layerOf(row.orbit),
+      })),
       total: totals[0]!.total,
       countries: countries.map((row) => row.country!),
       hasOthers: others[0]!.count > 0,
@@ -229,54 +317,4 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
   });
 
 /** The orbits of the satellites that cross the sky, with their pages on this site. */
-export const readSky = () =>
-  read<SkyData>(async () => {
-    const db = getDb();
-    const saved = new Map((await db.select().from(skyOrbits)).map(({ source, data }) => [source, data]));
-    const list = <T>(source: (typeof skyOrbits.$inferSelect)["source"]) => (saved.get(source) as T[] | undefined) ?? [];
-    const others = list<SkyData["others"][number]>("visual");
-    const known = new Set([STATION_ID, ...others.map((elements) => Number(elements.NORAD_CAT_ID))]);
-    const listed = list<Listed>("satnogs").filter(({ id }) => !known.has(id));
-
-    const columns = { noradId: spacecraft.noradId, slug: spacecraft.slug, name: spacecraft.name, purpose: spacecraft.purpose, orbit: spacecraft.orbit };
-    const [rows, fleets] = await db.batch([
-      db.select(columns).from(spacecraft).where(isOneOf(spacecraft.noradId, [...known, ...listed.map(({ id }) => id)])),
-      db.select(columns).from(spacecraft).where(isNull(spacecraft.noradId)),
-    ]);
-    const byId = new Map(rows.map((row) => [row.noradId!, row]));
-    // The members of a fleet, such as Starlink-1234, share its page.
-    const rowOf = ({ id, name }: Listed) =>
-      byId.get(id) ?? fleets.find((fleet) => name.toLowerCase().startsWith(fleet.name.toLowerCase()));
-
-    const faint = spreadOut(
-      listed.flatMap((one) => {
-        const row = rowOf(one);
-        if (!row) return [];
-        return [{ group: `${kindsOf(row).join(" ")} ${layerOf(row.orbit)}`, row, one: row.noradId === null ? one : { ...one, name: row.name } }];
-      }),
-    );
-    const page = (row: (typeof rows)[number]) => ({ slug: row.slug, purpose: row.purpose, kinds: kindsOf(row), layer: layerOf(row.orbit) });
-    const gps = list<GpsOrbit>("gps");
-    const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium" };
-    return {
-      station: (saved.get("station") as StationPath | undefined) ?? null,
-      others,
-      faint: faint.map(({ one }) => one),
-      gps,
-      pages: Object.fromEntries([
-        ...rows.filter((row) => known.has(row.noradId!)).map((row) => [row.noradId, page(row)]),
-        ...faint.map(({ one, row }) => [one.id, page(row)]),
-        ...gps.map(({ prn }) => [gpsId(prn), gpsPage]),
-      ]),
-    };
-  });
-
-/** A phone can move a few hundred satellites at once, so every sort is represented by this many at most. */
-const EACH_SORT = 30;
-/** Takes them evenly from the whole list of their sort, not only the oldest. */
-function spreadOut<T extends { group: string }>(all: T[]): T[] {
-  return [...Map.groupBy(all, ({ group }) => group).values()].flatMap((group) => {
-    const count = Math.min(EACH_SORT, group.length);
-    return Array.from({ length: count }, (_, i) => group[Math.floor((i * group.length) / count)]!);
-  });
-}
+export const readSky = () => read<SkyData>(() => skyData(getDb()));

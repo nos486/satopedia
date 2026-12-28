@@ -18,8 +18,8 @@ async function openSky(page: Page, { at = "2026-12-30T02:39:00Z", stopped = fals
   await page.route("/api/satellites", (route) =>
     route.fulfill({
       json: [
-        { slug: "south-sat", nameEn: "South Sat", nameFa: null, operator: "Tester", orbitalPosition: 42, launchDate: null, bands: [], status: "active", polSkewOffsetDeg: null, purpose: "communications" },
-        { slug: "west-sat", nameEn: "West Sat", nameFa: null, operator: "Tester", orbitalPosition: -100, launchDate: null, bands: [], status: "active", polSkewOffsetDeg: null, purpose: "communications" },
+        { slug: "south-sat", nameEn: "South Sat", nameFa: null, operator: "Tester", orbitalPosition: 42, launchDate: null, bands: [], status: "active", polSkewOffsetDeg: null, purpose: "communications", kinds: ["telecom"], layer: "geostationary" },
+        { slug: "west-sat", nameEn: "West Sat", nameFa: null, operator: "Tester", orbitalPosition: -100, launchDate: null, bands: [], status: "active", polSkewOffsetDeg: null, purpose: "communications", kinds: ["telecom"], layer: "geostationary" },
       ],
     }),
   );
