@@ -227,4 +227,21 @@ week:                        403
     const later = gpsPosition(orbits[0]!, orbits[0]!.at + 86_164_090);
     expect(Math.hypot(later.x - first!.x, later.y - first!.y, later.z - first!.z)).toBeLessThan(60);
   });
+
+  it("puts GPS satellites where the elements of the US Space Force put them", () => {
+    // USA 180 sends signal 2 and USA 192 signal 12. Both sources as the site read them on 28 December 2026.
+    const faint = [
+      { id: 28474, name: "USA 180", line1: "1 28474U 04045A   26361.49817686 -.00000078  00000-0  00000+0 0  9990", line2: "2 28474  55.0105 317.0873 0176099 322.5664 212.9595  2.00563933162308" },
+      { id: 29601, name: "USA 192", line1: "1 29601U 06052A   26361.35826282  .00000056  00000-0  00000+0 0  9995", line2: "2 29601  54.9058 206.3541 0088643  91.6324 269.4397  2.00553142147280" },
+    ];
+    const made = { at: 1798649070000, weekSeconds: 319488 };
+    const gps = [
+      { ...made, prn: 2, eccentricity: 0.01750612259, inclination: 0.9601605199, nodeRate: -8.011762293e-9, rootOfAxis: 5153.619629, node: -2.416891219, perigee: -0.640473681, anomaly: 0.04138190311 },
+      { ...made, prn: 12, eccentricity: 0.009100914001, inclination: 0.9578955014, nodeRate: -7.828897534e-9, rootOfAxis: 5153.70752, node: 1.934018335, perigee: 1.598376522, anomaly: 2.801154904 },
+    ];
+    const [a, b, c, d] = placesAboveEarth(tracksFrom({ station: null, others: [], faint, gps }), Date.parse("2026-12-28T13:00:00Z"));
+    for (const [one, other] of [[a!, c!], [b!, d!]] as const) {
+      expect(Math.hypot(...one.map((value, i) => value - other[i]!))).toBeLessThan(5);
+    }
+  });
 });
