@@ -6,6 +6,7 @@ import { formatAngle, isolate, withUnit } from "@/lib/format";
 import { orbitGroupOf, subjectOf } from "@/lib/spacecraft";
 import { readArticle, readContent, type Spacecraft } from "@/server/public";
 import { ArticlePhoto, ArticleText, OwnText } from "./article";
+import { SatelliteModel } from "./models/satellite-model";
 import { Ltr, styles } from "./ui";
 
 const GCAT_CREDIT = "GCAT (J. McDowell, planet4589.org/space/gcat)";
@@ -96,6 +97,7 @@ export async function SpacecraftPage({ spacecraft: s }: { spacecraft: Spacecraft
         </div>
         <div className="space-y-6 max-lg:order-first">
           <ArticlePhoto article={article} content={content} name={name} />
+          <SatelliteModel satellite={{ ...s, nameEn: s.name, model: content?.model }} />
         </div>
       </div>
     </>
