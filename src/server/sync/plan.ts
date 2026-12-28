@@ -1,5 +1,5 @@
 import { changedFields, type Change, type Satellite } from "../changes";
-import type { GcatSatellite } from "./gcat";
+import { DRIFTING_DEG_PER_DAY, type GcatSatellite } from "./gcat";
 import { compare, distance, identityOf, type Identity } from "./identity";
 
 export const GCAT_NAME = "GCAT (J. McDowell, planet4589.org/space/gcat)";
@@ -9,8 +9,6 @@ export const GCAT_PAGE = "https://planet4589.org/space/gcat/";
 const MOVED_DEG = 0.3;
 /** Satellites at nearly the same place are shown as one position. */
 const SAME_POSITION_DEG = 0.15;
-/** Faster than this, a satellite is on its way and has no position of its own yet. */
-const DRIFTING_DEG_PER_DAY = 0.25;
 
 export type MatchReview = { id: string; kind: "match"; data: { source: GcatSatellite; candidates: string[] } };
 export type InactiveReview = { id: string; kind: "inactive"; data: { slug: string } };

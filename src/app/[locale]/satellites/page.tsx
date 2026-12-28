@@ -30,7 +30,7 @@ export default async function SatellitesPage({ searchParams }: PageProps<"/[loca
       ) : satellites.length === 0 ? (
         <Notice>{t("satellites.empty")}</Notice>
       ) : (
-        <ClientMessages of={["satellites", "satelliteStatus", "purpose"]}>
+        <ClientMessages of={["satellites", "satelliteStatus", "kind"]}>
           <SatelliteBrowser
             satellites={satellites}
             initial={{
@@ -39,7 +39,7 @@ export default async function SatellitesPage({ searchParams }: PageProps<"/[loca
               operator: text("operator"),
               position: text("position"),
               status: text("status"),
-              purpose: text("purpose"),
+              kind: text("kind"),
             }}
           />
         </ClientMessages>

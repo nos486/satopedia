@@ -1,20 +1,21 @@
-import { getLocale, getTranslations } from "next-intl/server";
+import { useLocale, useTranslations } from "next-intl";
 import { countryName } from "@/lib/country";
 import { isolate } from "@/lib/format";
-import type { Coverage } from "@/server/changes";
+import type { SatelliteDetails } from "@/lib/satellites";
 import { Ltr, styles } from "./ui";
 
 const FIGURES = ["tvChannels", "hdChannels", "radioStations", "homesMillions", "viewersMillions"] as const;
 
 /** Channels, countries and audience of a satellite's position, each group with the source that published it. */
-export async function Broadcasts({ rows, position }: { rows: Coverage[]; position: string }) {
-  const [t, locale] = await Promise.all([getTranslations("satellite.broadcasts"), getLocale()]);
+export function Broadcasts({ rows, position }: { rows: NonNullable<SatelliteDetails["coverage"]>; position: string }) {
+  const t = useTranslations("satellite.broadcasts");
+  const locale = useLocale();
   const number = new Intl.NumberFormat("en");
   const list = new Intl.ListFormat(locale, { type: "conjunction" });
 
   return (
-    <section className="mt-10 first:mt-0">
-      <h2 className="text-2xl font-bold">{t("title", { position: isolate(position) })}</h2>
+    <section className="mt-8">
+      <h2 className="text-xl font-bold">{t("title", { position: isolate(position) })}</h2>
       {rows.length === 0 ? (
         <p className="mt-2 max-w-prose text-muted">{t("none")}</p>
       ) : (

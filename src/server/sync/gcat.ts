@@ -121,6 +121,23 @@ export function organizationNames(orgs: string): (codes: string) => string | nul
   };
 }
 
+type Row<K extends keyof GcatFiles> = Record<(typeof COLUMNS)[K][number], string>;
+
+/** A satellite that moves faster than this along the ring has no position of its own. */
+export const DRIFTING_DEG_PER_DAY = 0.25;
+
+/**
+ * Whether a satellite belongs to the geostationary ring. The active list can still give the orbit of its first
+ * weeks, on the way up, so a satellite that geotab has at a steady longitude counts as well.
+ */
+export function isInRing(row: Row<"active">, orbit: Row<"geotab"> | undefined): boolean {
+  // "*" means that the object has not left the geosynchronous region.
+  if (orbit && (orbit.TF !== "P" || orbit.TDate !== "*")) return false;
+  if (row.OpOrbit.startsWith("GEO")) return true;
+  const drift = eastPositive(orbit?.DriftRate ?? "");
+  return drift !== null && Math.abs(drift) <= DRIFTING_DEG_PER_DAY;
+}
+
 /** The working payloads in geosynchronous orbit. */
 export function readGcat(files: GcatFiles): GcatSatellite[] {
   const orbits = new Map([...readTable("geotab", files.geotab)].map((row) => [row.JCAT, row]));
@@ -129,10 +146,9 @@ export function readGcat(files: GcatFiles): GcatSatellite[] {
   for (const row of readTable("active", files.active)) {
     // S is the US catalogue, whose number is the NORAD ID. Other letters have no NORAD ID.
     const number = /^S(\d+)$/.exec(row.JCAT)?.[1];
-    if (!number || !row.Name || !row.OpOrbit.startsWith("GEO")) continue;
+    if (!number || !row.Name) continue;
     const orbit = orbits.get(row.JCAT);
-    // "*" means that the object has not left the geosynchronous region.
-    if (orbit && (orbit.TF !== "P" || orbit.TDate !== "*")) continue;
+    if (!isInRing(row, orbit)) continue;
     const position = eastPositive(orbit?.Longitude ?? "") ?? eastPositive(row.GeoLong);
     if (position === null) continue;
     const measuredAt = gcatDate(orbit?.ODate ?? "");

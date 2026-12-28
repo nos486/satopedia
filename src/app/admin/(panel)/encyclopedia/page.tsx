@@ -12,7 +12,7 @@ export default async function EncyclopediaPage({ searchParams }: { searchParams:
   const params = await searchParams;
   const { q = "" } = keepParams(params, ["q"]);
   const page = readPage(params);
-  const found = await readEverySatellite({ q, purpose: "", orbit: "", country: "" }, page);
+  const found = await readEverySatellite({ q, kind: null, layer: null, country: "" }, page);
   return (
     <>
       <PageTitle>{text.content.title}</PageTitle>

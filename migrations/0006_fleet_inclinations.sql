@@ -1,0 +1,1 @@
+ALTER TABLE `spacecraft` ADD `inclinations` text;

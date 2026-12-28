@@ -203,7 +203,7 @@
       "operator": "Operator",
       "status": "Status",
       "all": "All",
-      "purpose": "Purpose"
+      "kind": "Kind"
     },
     "allLink": "Every kind of satellite, in every orbit"
   },
@@ -228,12 +228,13 @@
       "norad": "NORAD number",
       "skewOffset": "Polarization offset",
       "source": "Source",
-      "purpose": "Purpose",
       "manufacturer": "Manufacturer",
       "mass": "Launch mass",
       "cospar": "COSPAR ID",
       "measured": "Measured position",
-      "country": "Owner's country"
+      "country": "Owner's country",
+      "kind": "Kind",
+      "layer": "Orbit layer"
     },
     "confidence": {
       "official": "Official source",
@@ -414,28 +415,16 @@
     "rowsTitle": "Sources of the satellite entries",
     "rowsIntro": "The source of each satellite is also given on its own page."
   },
-  "purpose": {
-    "communications": "Communications and television",
-    "weather": "Weather",
-    "navigation": "Navigation",
-    "earth": "Earth observation",
-    "surveillance": "Surveillance",
-    "science": "Science",
-    "technology": "Technology test",
-    "crewed": "Crewed and space stations",
-    "probe": "Space probes",
-    "education": "Education"
-  },
   "allSatellites": {
     "title": "Every kind of satellite",
     "intro": "Working satellites in every orbit: communications, navigation, weather, science, space stations and more. Large fleets such as Starlink share one page.",
     "filters": {
       "q": "Search",
-      "purpose": "Purpose",
-      "orbit": "Orbit",
       "country": "Owner's country",
       "all": "All",
-      "submit": "Show"
+      "submit": "Show",
+      "kind": "Kind",
+      "layer": "Orbit layer"
     },
     "count": "{count} entries",
     "empty": "Nothing matches these filters.",
@@ -446,18 +435,10 @@
     "page": "Page {page} of {pages}",
     "dishList": "TV satellites by position"
   },
-  "orbitGroup": {
-    "low": "Low Earth orbit",
-    "medium": "Medium Earth orbit",
-    "geostationary": "Geostationary",
-    "high": "Elongated or very high orbit",
-    "beyond": "Beyond Earth orbit"
-  },
   "spacecraft": {
     "metaDescription": "{name}, operated by {operator}: purpose, orbit, owner's country and details.",
     "fleet": "A fleet of {count} working satellites",
     "facts": {
-      "orbit": "Orbit",
       "height": "Height above the Earth",
       "usualHeight": "Usual height",
       "inclination": "Angle to the equator",
@@ -465,7 +446,7 @@
       "lastLaunch": "Latest launch"
     },
     "heightRange": "{low} to {high}",
-    "source": "List and details:"
+    "atInclination": "{count} satellites at {degrees}"
   },
   "article": {
     "title": "About {name}",
@@ -682,5 +663,36 @@
       "family": "Model of the {name} family, which this satellite belongs to or resembles. Its own details differ.",
       "general": "General model: {name}. It is not the exact shape of this one."
     }
+  },
+  "kind": {
+    "tv": "TV",
+    "telecom": "Telecom",
+    "internet": "Internet",
+    "weather": "Weather",
+    "navigation": "Navigation (GPS)",
+    "earth": "Earth observation",
+    "surveillance": "Surveillance",
+    "science": "Science",
+    "technology": "Technology test",
+    "crewed": "Crewed and space stations",
+    "probe": "Space probes",
+    "education": "Education",
+    "none": "No source says what kind it is"
+  },
+  "layer": {
+    "lowest": "Lowest layer",
+    "low": "Low layer",
+    "medium": "Middle layer",
+    "geostationary": "Geostationary",
+    "high": "Elongated or very high",
+    "beyond": "Beyond Earth orbit"
+  },
+  "layerNote": {
+    "lowest": "up to about 600 km: Starlink, the space station",
+    "low": "600 to 2,000 km",
+    "medium": "2,000 to 35,786 km: GPS",
+    "geostationary": "35,786 km: most TV satellites",
+    "high": "its height changes greatly on every turn",
+    "beyond": "around the Moon, the Sun and planets"
   }
 }

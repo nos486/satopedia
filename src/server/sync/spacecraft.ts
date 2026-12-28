@@ -1,9 +1,9 @@
 import type { spacecraft } from "@/db/schema";
 import { slugFor } from "./plan";
-import { gcatDate, organizationNames, PURPOSE_OF, readTable, type GcatFiles } from "./gcat";
+import { gcatDate, isInRing, organizationNames, PURPOSE_OF, readTable, type GcatFiles } from "./gcat";
 
 export type Spacecraft = typeof spacecraft.$inferSelect;
-type Member = Omit<Spacecraft, "slug" | "members" | "lastLaunchDate">;
+type Member = Omit<Spacecraft, "slug" | "members" | "lastLaunchDate" | "inclinations">;
 
 /** Families this large get one page. A page for each of ten thousand Starlinks would tell nobody anything. */
 const FLEET_SIZE = 100;
@@ -12,7 +12,7 @@ const NOT_A_FLEET = new Set(["Kosmos", "Yaogan", "USA"]);
 /** Better-known names of families that GCAT writes in its own way. */
 const FLEET_NAMES: Record<string, string> = { "OneWeb SL": "OneWeb", "Qianfan Xingzuo": "Qianfan", WHDW: "Guowang" };
 /** Raise this after a change to what is made of GCAT's files, so that the site reads them again. */
-export const CATALOGUE_VERSION = 2;
+export const CATALOGUE_VERSION = 3;
 /** GCAT lists a station under the name of its first module. */
 const STATIONS: Record<number, string> = {
   25544: "International Space Station",
@@ -39,13 +39,24 @@ function mostCommon<T>(values: T[]): T {
   return [...counts].sort((a, b) => b[1] - a[1])[0]![0];
 }
 
+/** The inclinations that at least one in a hundred members uses, the most common first. */
+function inclinationsOf(members: Member[]): Spacecraft["inclinations"] {
+  const known = members.flatMap((row) => (row.inclination === null ? [] : [Math.round(row.inclination)]));
+  return [...Map.groupBy(known, (degrees) => degrees)]
+    .map(([degrees, same]): [number, number] => [degrees, same.length])
+    .filter(([, count]) => count >= members.length / 100)
+    .sort((a, b) => b[1] - a[1]);
+}
+
 /** Every working satellite outside the geostationary ring, with large fleets as one entry each. */
 export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" | "noradId">[], taken: Set<string>): Spacecraft[] {
   const nameOf = organizationNames(files.orgs);
+  const orbits = new Map([...readTable("geotab", files.geotab)].map((row) => [row.JCAT, row]));
   const found: Member[] = [];
   for (const row of readTable("active", files.active)) {
     const norad = Number(/^S(\d+)$/.exec(row.JCAT)?.[1]);
     if (!norad || !row.Name || !row.OpOrbit || row.OpOrbit.startsWith("GEO")) continue;
+    if (isInRing(row, orbits.get(row.JCAT))) continue;
     const away = AWAY_FROM_EARTH.test(row.OpOrbit);
     found.push({
       noradId: norad,
@@ -80,6 +91,7 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
         slug: slugs.get(row.noradId!) ?? slugFor({ name: row.name, noradId: row.noradId! }, taken),
         members: null,
         lastLaunchDate: null,
+        inclinations: null,
       }));
     }
     const launches = members.flatMap((row) => row.launchDate ?? []).sort();
@@ -102,6 +114,7 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
         perigeeKm: middle(members.map((row) => row.perigeeKm)),
         apogeeKm: middle(members.map((row) => row.apogeeKm)),
         inclination: null, // a fleet flies at several
+        inclinations: inclinationsOf(members),
       },
     ];
   });
