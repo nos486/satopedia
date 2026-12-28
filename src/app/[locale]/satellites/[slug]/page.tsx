@@ -7,7 +7,7 @@ import { Broadcasts } from "@/components/broadcasts";
 import { ClientMessages } from "@/components/client-messages";
 import { LookFromHere } from "@/components/look-from-here";
 import { SpacecraftPage } from "@/components/spacecraft-page";
-import { SatelliteModel } from "@/components/globe/satellite-model";
+import { SatelliteModel } from "@/components/models/satellite-model";
 import { Ltr, Notice, PageIntro, styles } from "@/components/ui";
 import { Link } from "@/i18n/navigation";
 import { ownerName } from "@/lib/country";
@@ -169,8 +169,8 @@ export default async function SatellitePage({ params }: Props) {
 
         <div className="space-y-8 max-lg:order-first">
           <ArticlePhoto article={article} content={content} name={name} />
-          <ClientMessages of={["look", "scene"]}>
-            <SatelliteModel label={t("modelAlt")} caption={t("modelCaption")} />
+          <SatelliteModel satellite={{ ...satellite, model: content?.model }} />
+          <ClientMessages of={["look"]}>
             <LookFromHere position={satellite.orbitalPosition} />
           </ClientMessages>
           <Link href={`/?sat=${satellite.slug}`} className={`w-full ${styles.primary}`}>

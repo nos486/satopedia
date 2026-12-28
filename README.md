@@ -39,6 +39,8 @@ The Earth textures in `public/earth` and the city list in `src/data/cities.json`
 
 The home page is one 3D scene in `src/components/film`. `shots.ts` holds the camera views, and `director.ts` decides between the film, the visitor's own look around the globe and the flights from one to the other. Its still pictures in `public/film` are drawn by `scripts/assets/build-film-stills.mjs`, which has to run again after a change to the film.
 
+The models of satellites and city landmarks are drawn by code in `src/models`, from known shapes and sizes; no model file is downloaded. `catalog.ts` lists the satellites' models and chooses one for a satellite, `landmarks.ts` lists the buildings, and the shapes are in `craft/` and `places/`. To add one, write its function, list it, and name it in `load.ts`. All of them can be seen at `/models`.
+
 The lessons are MDX files in `content/lessons`, one for each language.
 
 ## Database

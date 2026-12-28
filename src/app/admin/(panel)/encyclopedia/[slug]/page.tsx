@@ -6,6 +6,7 @@ import { buttonClass, Ltr, PageTitle } from "@/admin/ui";
 import { photoAddress } from "@/components/article";
 import { getDb } from "@/db";
 import { subjectOf } from "@/lib/spacecraft";
+import { MODELS } from "@/models/catalog";
 import { findSubject, getContent } from "@/server/content";
 import { readArticle } from "@/server/public";
 import { requireAdmin } from "@/server/session";
@@ -41,8 +42,7 @@ export default async function EditContentPage({ params }: { params: Promise<{ sl
         </p>
       ) : null}
       <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-        {/* No models are offered until the list of 3D models is part of the site. */}
-        <ContentForm slug={slug} row={row} withTexts={!subject.geostationary} models={[]} />
+        <ContentForm slug={slug} row={row} withTexts={!subject.geostationary} models={MODELS} />
         <aside className="space-y-4 text-sm text-muted">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- the site's own copy, already small
