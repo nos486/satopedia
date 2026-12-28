@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import type { SYNC_SOURCES } from "@/db/options";
+import { SYNC_SOURCES } from "@/db/options";
 import { orbits, reviewItems, satellites, syncRuns, transponders } from "@/db/schema";
 import { COVERAGE_VERSION } from "@/data/coverage";
 import { syncCoverage } from "../coverage";
@@ -138,15 +138,24 @@ async function syncCelestrak(db: Db, text: string) {
   return { read: rows.length };
 }
 
-/** What the daily cron run has to do. A new site gets its first list without waiting for the weekly run. */
+const isLoaded = (run: SyncRun) => run.counts?.version === COVERAGE_VERSION;
+
+/** What the daily cron run has to do. A first list that failed to load is tried again, up to three times. */
 export async function dailySources(db: Db): Promise<SyncSource[]> {
   const [published, gcat] = await Promise.all([lastRuns(db, "published", 5), lastRuns(db, "gcat", 5)]);
-  const loaded = published.some((run) => run.counts?.version === COVERAGE_VERSION);
   return [
-    ...(loaded ? [] : (["published"] as const)),
+    ...(published.some(isLoaded) ? [] : (["published"] as const)),
     ...(gcat.some((run) => run.status === "ok") ? [] : (["gcat"] as const)),
     "celestrak",
   ];
+}
+
+/** What a fresh deploy still lacks: the rows that come with it, and sources that were never asked. */
+export async function catchUpSources(db: Db): Promise<SyncSource[]> {
+  const runs = await Promise.all(SYNC_SOURCES.map(async (source) => ({ source, runs: await lastRuns(db, source, 5) })));
+  return runs
+    .filter(({ source, runs }) => (source === "published" ? !runs.some(isLoaded) : runs.length === 0))
+    .map(({ source }) => source);
 }
 
 /** For the cron trigger. After three failures in a row it waits for an admin to look. */

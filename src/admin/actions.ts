@@ -113,7 +113,7 @@ export async function saveSatelliteAction(_state: FormState, form: FormData): Pr
 export async function saveCoverageAction(_state: FormState, form: FormData): Promise<FormState> {
   const { userId } = await requireAdmin();
   const values = typedValues(form);
-  const fields = coverageFields.safeParse(Object.fromEntries(form));
+  const fields = coverageFields.safeParse({ ...Object.fromEntries(form), regions: form.getAll("regions") });
   const id = slugSchema.safeParse(form.get("id"));
   if (!fields.success || !id.success) {
     const invalid = [...(id.success ? [] : ["id"]), ...(fields.success ? [] : invalidFields(fields.error))];

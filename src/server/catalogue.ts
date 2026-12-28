@@ -11,7 +11,7 @@ import { compare, distance, identityOf } from "./sync/identity";
 export const GAP_FIELDS = ["nameFa", "bands", "launchDate", "noradId", "purpose", "manufacturer", "launchMassKg"] as const;
 export type GapField = (typeof GAP_FIELDS)[number];
 
-const COVERAGE_GAP_COLUMNS = ["area_en", "area_fa", "countries", "tv_channels", "hd_channels", "homes_millions", "networks", "platforms", "source", "source_url", "as_of"];
+const COVERAGE_GAP_COLUMNS = ["area_en", "area_fa", "countries", "regions", "tv_channels", "hd_channels", "homes_millions", "networks", "platforms", "source", "source_url", "as_of"];
 
 const isEmpty = (value: unknown) => value === null || (Array.isArray(value) && value.length === 0);
 

@@ -1,0 +1,1 @@
+ALTER TABLE `coverage` ADD `regions` text DEFAULT '[]' NOT NULL;
