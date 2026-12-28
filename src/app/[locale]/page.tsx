@@ -18,9 +18,13 @@ export default function HomePage() {
           {t("home.sectionsTitle")}
         </h2>
         <ul className="mt-4 divide-y divide-line border-y border-line">
-          {sections.map(({ key, href }) => (
+          {sections.map(({ key, href, isLarge }) => (
             <li key={key}>
-              <Link href={href} className="group grid gap-1 py-5 sm:grid-cols-[14rem_1fr] sm:gap-6">
+              <Link
+                href={href}
+                prefetch={isLarge ? false : undefined}
+                className="group grid gap-1 py-5 sm:grid-cols-[14rem_1fr] sm:gap-6"
+              >
                 <span className="text-lg font-bold group-hover:text-signal">{t(`sections.${key}.title`)}</span>
                 <span className="text-muted">{t(`sections.${key}.description`)}</span>
               </Link>
