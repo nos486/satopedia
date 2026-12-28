@@ -202,7 +202,8 @@ export function planCatalogue(
       (s) => !taken.has(s.slug) && identitiesOfSource(source).some((identity) => compare(identityOf(s), identity) !== "different"),
     );
     const id = `match:${source.noradId}`;
-    if (candidates.length > 0 || dismissed.has(id)) {
+    // An answer not to ask again ends the question. Once no saved satellite can be the same one, there is none.
+    if (candidates.length > 0) {
       review({ id, kind: "match", data: { source, candidates: candidates.map((s) => s.slug) } });
     } else if (isDrifting(source)) plan.counts.drifting++;
     else change(null, satelliteFrom(source, slugFor(source, slugs), positions));

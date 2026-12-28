@@ -20,6 +20,8 @@ const CREDITS = [
   { key: "cldr", name: "Unicode CLDR", url: "https://cldr.unicode.org", license: "Unicode License v3", licenseUrl: "https://www.unicode.org/license.txt" },
   { key: "naturalEarth", name: "Natural Earth", url: "https://www.naturalearthdata.com", license: null, licenseUrl: null },
   { key: "nasa", name: "NASA Visible Earth", url: "https://visibleearth.nasa.gov", license: null, licenseUrl: null },
+  { key: "sentinel", name: "Sentinel-2 cloudless 2016 (EOX IT Services GmbH)", url: "https://s2maps.eu", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" },
+  { key: "terrain", name: "Terrain Tiles (Mapzen, AWS Open Data)", url: "https://registry.opendata.aws/terrain-tiles", license: "Attribution", licenseUrl: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md" },
   { key: "iss", name: "NASA ISS trajectory data", url: "https://nasa-public-data.s3.amazonaws.com/iss-coords/current/ISS_OEM/ISS.OEM_J2K_EPH.txt", license: null, licenseUrl: null },
   { key: "satnogs", name: "SatNOGS DB (Libre Space Foundation)", url: "https://db.satnogs.org/", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/" },
   { key: "gps", name: "US Coast Guard Navigation Center", url: "https://navcen.uscg.gov/gps-nanus-almanacs-opsadvisories-sof", license: null, licenseUrl: null },

@@ -9,7 +9,7 @@ import { auditLog } from "@/db/schema";
 import { changePassword, login, logout } from "@/server/auth";
 import { revertEntries } from "@/server/changes";
 import { planImport, runImport, type ImportKind, type ImportPlan, type PlanResult } from "@/server/csv";
-import { clearData, type ClearScope } from "@/server/catalogue";
+import { clearData } from "@/server/catalogue";
 import { findSubject, getContent, saveContent, savePhoto } from "@/server/content";
 import { createCoverage, updateCoverage } from "@/server/coverage";
 import { createSatellite, deleteSatellite, updateSatellite } from "@/server/satellites";
@@ -18,15 +18,7 @@ import { gcatFileKind, type GcatFiles } from "@/server/sync/gcat";
 import { decide, type Decision } from "@/server/sync/review";
 import { runSync, type SyncResult } from "@/server/sync/run";
 import { isLinesFile, isVisualFile } from "@/server/sync/sky";
-import {
-  findNearDuplicates,
-  parseFilter,
-  patchTransponders,
-  saveTransponder,
-  type BulkPatch,
-  type Selection,
-} from "@/server/transponders";
-import { channelList, contentFields, coverageFields, invalidFields, satelliteFields, slugSchema, transponderFields } from "@/server/validation";
+import { contentFields, coverageFields, invalidFields, satelliteFields, slugSchema } from "@/server/validation";
 import { text } from "./text";
 
 export type FormState = {
@@ -36,7 +28,6 @@ export type FormState = {
   error?: string;
   invalid?: string[];
   values?: Record<string, string | string[]>;
-  duplicates?: string[];
 } | null;
 
 const answer = (state: Omit<NonNullable<FormState>, "id">): FormState => ({ id: crypto.randomUUID(), ...state });
@@ -55,7 +46,6 @@ function typedValues(form: FormData): Record<string, string | string[]> {
 /** Makes public pages show the saved data on their next request. */
 function refreshPublicPages() {
   updateTag("satellites");
-  updateTag("transponders");
 }
 
 export async function loginAction(_state: FormState, form: FormData): Promise<FormState> {
@@ -160,85 +150,8 @@ export async function saveContentAction(_state: FormState, form: FormData): Prom
   }
   const result = await saveContent(db, userId, slug, fields.data, photo);
   if (result === "saved") refreshPublicPages();
-  revalidatePath(`/admin/encyclopedia/${slug}`);
+  revalidatePath(`/admin/satellites/${slug}`);
   return answer({ ok: result === "saved" ? text.common.saved : text.common.nothingChanged });
-}
-
-export async function saveTransponderAction(_state: FormState, form: FormData): Promise<FormState> {
-  const { userId } = await requireAdmin();
-  const db = getDb();
-  const values = typedValues(form);
-  const id = String(form.get("id") ?? "") || null;
-  const fields = transponderFields.safeParse(Object.fromEntries(form));
-  if (!fields.success) {
-    const invalid = invalidFields(fields.error);
-    return answer({ error: text.common.invalid(invalid), invalid, values });
-  }
-  const channels = channelList.safeParse(parseJson(form.get("channels")));
-  if (!channels.success) return answer({ error: text.transponders.channelsInvalid, values });
-
-  if (form.get("confirmed") !== "yes" && fields.data.status !== "archived") {
-    const similar = await findNearDuplicates(db, fields.data, id ?? undefined);
-    if (similar.length > 0) {
-      const duplicates = similar.map((t) => `${t.frequencyMHz} ${t.polarization} ${t.symbolRateKs} ${t.beam ?? ""}`);
-      return answer({ duplicates, values });
-    }
-  }
-
-  const result = await saveTransponder(db, userId, id, fields.data, channels.data);
-  if (!result.ok) {
-    return answer({ error: result.reason === "satellite" ? text.common.noSatellite : text.common.missing, values });
-  }
-  if (result.changed) refreshPublicPages();
-  if (!id) redirect(`/admin/transponders/${result.id}?saved=1`);
-  return answer({ ok: result.changed ? text.common.saved : text.common.nothingChanged });
-}
-
-function parseJson(value: FormDataEntryValue | null): unknown {
-  try {
-    return JSON.parse(String(value));
-  } catch {
-    return undefined;
-  }
-}
-
-const BULK_FIELDS = ["status", "satelliteSlug", "beam", "sourceName", "sourceUrl", "verifiedAt"] as const;
-
-export async function bulkAction(_state: FormState, form: FormData): Promise<FormState> {
-  const { userId } = await requireAdmin();
-  const everything = form.get("allMatching") === "yes";
-  const ids = form.getAll("ids").map(String);
-  if (!everything && ids.length === 0) return answer({ error: text.transponders.noneSelected });
-  const selection: Selection = everything
-    ? { filter: parseFilter(Object.fromEntries(new URLSearchParams(String(form.get("filter") ?? "")))) }
-    : { ids };
-
-  let patch: BulkPatch;
-  const operation = form.get("operation");
-  if (operation === "publish") patch = { status: "published" };
-  else if (operation === "archive") patch = { status: "archived" };
-  else {
-    const chosen = BULK_FIELDS.filter((field) => form.get(`set-${field}`) === "yes");
-    if (chosen.length === 0) return answer({ error: text.transponders.bulkNothing });
-    const shape = transponderFields.pick({
-      status: true,
-      satelliteSlug: true,
-      beam: true,
-      sourceName: true,
-      sourceUrl: true,
-      verifiedAt: true,
-    });
-    const parsed = shape
-      .partial()
-      .safeParse(Object.fromEntries(chosen.map((field) => [field, form.get(`value-${field}`)])));
-    if (!parsed.success) return answer({ error: text.common.invalid(invalidFields(parsed.error)) });
-    patch = Object.fromEntries(chosen.map((field) => [field, parsed.data[field]])) as BulkPatch;
-  }
-
-  const result = await patchTransponders(getDb(), userId, selection, patch);
-  if (!result.ok) return answer({ error: text.common.noSatellite });
-  if (result.count > 0) refreshPublicPages();
-  return answer({ ok: text.transponders.bulkDone(result.count) });
 }
 
 export async function revertAction(_state: FormState, form: FormData): Promise<FormState> {
@@ -259,7 +172,7 @@ export type ImportState =
   | { step: "choose"; error?: string; done?: string }
   | { step: "preview"; kind: ImportKind; file: string; plan: ImportPlan; error?: string };
 
-const IMPORT_KINDS: ImportKind[] = ["satellites", "transponders", "coverage"];
+const IMPORT_KINDS: ImportKind[] = ["satellites", "coverage"];
 const MAX_FILE_CHARACTERS = 2 * 1024 * 1024;
 
 const importError = (result: PlanResult & { ok: false }): string => {
@@ -270,7 +183,7 @@ const importError = (result: PlanResult & { ok: false }): string => {
 export async function importAction(_state: ImportState, form: FormData): Promise<ImportState> {
   const { userId } = await requireAdmin();
   const db = getDb();
-  const kind = IMPORT_KINDS.find((known) => known === form.get("kind")) ?? "transponders";
+  const kind = IMPORT_KINDS.find((known) => known === form.get("kind")) ?? "satellites";
   const upload = form.get("file");
   const file = upload instanceof File ? await upload.text() : String(upload ?? "");
   if (!file || file.length > MAX_FILE_CHARACTERS) return { step: "choose", error: text.import.noFile };
@@ -370,12 +283,10 @@ export async function reviewAction(_state: FormState, form: FormData): Promise<F
 
 export async function clearAction(_state: FormState, form: FormData): Promise<FormState> {
   const { userId } = await requireAdmin();
-  const scope = form.get("scope");
-  if (scope !== "transponders" && scope !== "everything") return answer({ error: text.clear.noScope });
   const typed = String(form.get("confirm") ?? "").trim().replace(/\s+/g, " ").replace(/ك/g, "ک");
-  if (typed !== text.clear.word) return answer({ error: text.clear.wrongWord, invalid: ["confirm"], values: { scope } });
-  const count = await clearData(getDb(), userId, scope satisfies ClearScope);
+  if (typed !== text.clear.word) return answer({ error: text.clear.wrongWord, invalid: ["confirm"] });
+  const count = await clearData(getDb(), userId);
   refreshPublicPages();
-  revalidatePath("/admin/clear");
+  revalidatePath("/admin/tools");
   return answer({ ok: count > 0 ? text.clear.done(count) : text.clear.empty });
 }

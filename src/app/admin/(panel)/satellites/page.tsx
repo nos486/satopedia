@@ -1,17 +1,22 @@
 import Link from "next/link";
-import type { SearchParams } from "@/admin/pagination";
-import { fieldName, optionName, text } from "@/admin/text";
-import { Button, buttonClass, Empty, Ltr, PageTitle, Table, TextField } from "@/admin/ui";
-import { getDb } from "@/db";
-import { listSatellites } from "@/server/satellites";
+import { keepParams, Pagination, readPage, type SearchParams } from "@/admin/pagination";
+import { fieldName, kindOptions, layerOptions, text } from "@/admin/text";
+import { Button, buttonClass, Empty, Ltr, Notice, PageTitle, Select, Table, TextField } from "@/admin/ui";
+import { KINDS, LAYERS } from "@/lib/kinds";
+import { EVERY_PAGE_SIZE, readEverySatellite } from "@/server/public";
 import { requireAdmin } from "@/server/session";
 
+const COLUMNS = ["name", "nameFa", "operator", "kind", "layer", "text", "photo"];
+
+/** Every satellite and fleet that the scene can show, with the scene's own filters. */
 export default async function SatellitesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireAdmin();
-  const { q } = await searchParams;
-  const search = typeof q === "string" ? q : "";
-  const satellites = await listSatellites(getDb(), search);
-
+  const params = await searchParams;
+  const kept = keepParams(params, ["q", "kind", "layer"]);
+  const kind = KINDS.find((known) => known === kept.kind) ?? null;
+  const layer = LAYERS.find((known) => known === kept.layer) ?? null;
+  const page = readPage(params);
+  const found = await readEverySatellite({ q: kept.q ?? "", kind, layer, country: "" }, page);
   return (
     <>
       <PageTitle
@@ -23,39 +28,33 @@ export default async function SatellitesPage({ searchParams }: { searchParams: P
       >
         {text.satellites.title}
       </PageTitle>
-      <form className="mb-4 flex max-w-md items-end gap-3">
-        <div className="grow">
-          <TextField name="q" label={text.satellites.searchHint} defaultValue={search} dir="auto" />
-        </div>
+      <p className="mb-4 max-w-3xl text-muted">{text.satellites.intro}</p>
+      <form className="mb-4 grid max-w-3xl items-end gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
+        <TextField name="q" label={text.satellites.searchHint} defaultValue={kept.q} dir="auto" />
+        <Select name="kind" options={kindOptions} blank={text.common.any} defaultValue={kind ?? ""} />
+        <Select name="layer" options={layerOptions} blank={text.common.any} defaultValue={layer ?? ""} />
         <Button>{text.common.search}</Button>
       </form>
-      <p className="mb-3 text-muted">{text.common.results(satellites.length)}</p>
-      {satellites.length === 0 ? (
+      {found ? <p className="mb-3 text-muted">{text.common.results(found.total)}</p> : <Notice kind="error">{text.common.error}</Notice>}
+      {!found || found.rows.length === 0 ? (
         <Empty />
       ) : (
-        <Table
-          head={[...["orbitalPosition", "nameEn", "nameFa", "operator", "purpose", "bands", "status", "confidence"].map(fieldName), ""]}
-        >
-          {satellites.map((s) => (
-            <tr key={s.slug}>
+        <Table head={[...COLUMNS.map(fieldName), ""]}>
+          {found.rows.map((row) => (
+            <tr key={row.slug}>
               <td>
-                <Ltr>{s.orbitalPosition}</Ltr>
+                <Ltr>{row.name}</Ltr>
               </td>
+              <td>{row.nameFa}</td>
               <td>
-                <Ltr>{s.nameEn}</Ltr>
+                <Ltr>{row.operator}</Ltr>
               </td>
-              <td>{s.nameFa}</td>
+              <td>{row.kinds.map((one) => kindOptions.find(({ value }) => value === one)?.label).join("، ")}</td>
+              <td>{layerOptions.find(({ value }) => value === row.layer)?.label}</td>
+              <td>{row.hasText ? text.common.yes : text.common.no}</td>
+              <td>{row.photo ? text.common.yes : text.common.no}</td>
               <td>
-                <Ltr>{s.operator}</Ltr>
-              </td>
-              <td>{s.purpose ? optionName(s.purpose) : null}</td>
-              <td>
-                <Ltr>{s.bands.join(", ")}</Ltr>
-              </td>
-              <td>{optionName(s.status)}</td>
-              <td>{optionName(s.confidence)}</td>
-              <td>
-                <Link href={`/admin/satellites/${s.slug}`} className="text-signal underline underline-offset-4">
+                <Link href={`/admin/satellites/${row.slug}`} className="text-signal underline underline-offset-4">
                   {text.common.edit}
                 </Link>
               </td>
@@ -63,6 +62,7 @@ export default async function SatellitesPage({ searchParams }: { searchParams: P
           ))}
         </Table>
       )}
+      <Pagination path="/admin/satellites" params={kept} page={page} total={found?.total ?? 0} pageSize={EVERY_PAGE_SIZE} />
     </>
   );
 }

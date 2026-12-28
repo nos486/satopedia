@@ -42,7 +42,7 @@
   },
   "footer": {
     "sources": "Sources and licences",
-    "privacy": "Your city stays in this browser and is never sent to the server."
+    "privacy": "Your city stays in this browser and is never sent to our server. Pictures of the ground come from other servers, which see the region that you look at."
   },
   "scene": {
     "loading": "Loading the 3D scene…",
@@ -146,7 +146,6 @@
       "launch": "Launch date",
       "bands": "Bands",
       "norad": "NORAD number",
-      "skewOffset": "Polarization offset",
       "source": "Source",
       "manufacturer": "Manufacturer",
       "mass": "Launch mass",
@@ -337,6 +336,8 @@
       "iranCities": "Persian names of cities in Iran.",
       "cldr": "Persian names of major world cities.",
       "naturalEarth": "Coastlines and borders on the globe, public domain.",
+      "sentinel": "Satellite pictures of the ground, which appear when you zoom in. Contains modified Copernicus Sentinel data 2016 & 2017. They come straight from the server of EOX, which can see the area you zoom to. Around your own city only coarse ones are asked for by themselves.",
+      "terrain": "The heights of the mountains, straight from Amazon's open data server, which can also see the area you zoom to. Made from ArcticDEM, EU-DEM, ETOPO1, SRTM, GMTED2010, 3DEP and the national models of Australia, Austria, Canada, Mexico, New Zealand, Norway and the United Kingdom. Heights courtesy of the U.S. Geological Survey, among others.",
       "nasa": "Elevation map of the Earth, public domain.",
       "vazirmatn": "The typeface of this site.",
       "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
@@ -640,6 +641,8 @@
     "horizontal": "Horizontal wave (H)",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
+    "pictures": "Sentinel-2 cloudless by EOX (contains modified Copernicus Sentinel data 2016 & 2017)",
+    "heights": "Terrain Tiles",
     "note": "The heights and tilts of the lines are real, and each line stands for several satellites. The satellites are drawn far larger than they are.",
     "notHere": "The height and tilt of this orbit are real, but the place of the satellite on it is an example, not where it is right now.",
     "rightNow": "where it is right now",
