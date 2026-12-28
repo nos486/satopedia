@@ -47,7 +47,7 @@ export function SkyMap({
     const position = track.seenAt(frame, place);
     if (!position || position[1] <= 0) return [];
     const { isLit } = sight(track, position, sun);
-    if (!drawn && !(isLit && isDark)) return [];
+    if (!drawn && !(isLit && isDark && track.isBright)) return [];
     const famous = famousName(track.id);
     return [{ id: track.id, at: flat(position), isLit, text: famous ? t(`famous.${famous}`) : null }];
   });

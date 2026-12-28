@@ -46,13 +46,13 @@ function satellitesOver(tracks: readonly Track[], place: Place, at: number): { s
   const frame = frameAt(place, new Date(at));
   const sun = sunDirection(frame);
   const sunHeight = elevationOf(sun);
-  const order: Visibility[] = ["visible", "low", "inShadow", "brightSky", "below"];
+  const order: Visibility[] = ["visible", "low", "inShadow", "brightSky", "faint", "below"];
   const seen = tracks
     .flatMap((track) => {
       const position = track.seenAt(frame, place);
       if (!position || position[1] <= 0) return [];
       const one = sight(track, position, sun);
-      return [{ ...one, track, visibility: visibilityOf(one, sunHeight) }];
+      return [{ ...one, track, visibility: visibilityOf(track, one, sunHeight) }];
     })
     .sort((a, b) => order.indexOf(a.visibility) - order.indexOf(b.visibility) || b.elevation - a.elevation);
   return { sunHeight, seen };
@@ -708,7 +708,7 @@ function TargetCard({
     if (position) {
       const sun = sunDirection(frame);
       const seen = sight(track, position, sun);
-      const visibility = visibilityOf(seen, elevationOf(sun));
+      const visibility = visibilityOf(track, seen, elevationOf(sun));
       status = t(`status.${visibility}`);
       ({ elevation, rangeKm, magnitude } = seen);
       azimuth = azimuthOf(position);

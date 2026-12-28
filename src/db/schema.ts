@@ -231,7 +231,7 @@ export const photos = sqliteTable("photos", {
 
 /** What the sky page needs of one source, as the source last gave it: the space station's path, or orbital elements. */
 export const skyOrbits = sqliteTable("sky_orbits", {
-  source: text("source", { enum: ["station", "visual"] }).primaryKey(),
+  source: text("source", { enum: ["station", "visual", "satnogs", "gps"] }).primaryKey(),
   data: text("data", { mode: "json" }).$type<unknown>().notNull(),
 });
 

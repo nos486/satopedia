@@ -409,6 +409,8 @@
       "vazirmatn": "The typeface of this site.",
       "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
       "iss": "The path of the International Space Station, public domain.",
+      "satnogs": "The orbits of passing satellites, such as those for weather and Earth observation.",
+      "gps": "The almanac of the GPS satellites, public domain.",
       "stars": "The places of the stars and the lines of the constellations, from the XHIP catalogue."
     },
     "rowsTitle": "Sources of the satellite entries",
@@ -543,6 +545,7 @@
       "low": "It is bright enough, but so close to the horizon that buildings hide it.",
       "inShadow": "The eye cannot see it: it is in the Earth's shadow, where no sunlight reaches it.",
       "brightSky": "The eye cannot see it: the sky is still too bright.",
+      "faint": "Do not expect to see it with your eyes: it is small or far away, or nobody has published how bright it is. Its place in the sky is real.",
       "below": "It is below the horizon now.",
       "worldVisible": "You can see it with your eyes now if the sky is clear.",
       "worldDay": "It is above the horizon, but lost in the bright sky.",
@@ -561,6 +564,7 @@
       "low": "Near the horizon",
       "inShadow": "In the Earth's shadow",
       "brightSky": "Sky too bright",
+      "faint": "Too faint for the eye",
       "below": "Below the horizon"
     },
     "passesTitle": "When should I look up?",

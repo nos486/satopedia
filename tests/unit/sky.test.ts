@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { angleBetween, azimuthOf, elevationOf, lengthOf, toward, type Vec } from "@/lib/sky/directions";
 import { frameAt, heavensAt, starVector, turnToSky } from "@/lib/sky/heavens";
-import { sight, stationAt, tracksFrom, visibilityOf, visiblePasses, type Track } from "@/lib/sky/passers";
+import { gpsPosition, placesAboveEarth, sight, stationAt, tracksFrom, visibilityOf, visiblePasses, type Track } from "@/lib/sky/passers";
 import { atSpeed, isLive, startAt, timeOf } from "@/components/sky/clock";
 import { phoneDirection } from "@/lib/sky/phone";
-import { isVisualFile, readStation, readVisual } from "@/server/sync/sky";
+import { isVisualFile, readGps, readSatnogs, readStation, readVisual } from "@/server/sync/sky";
 
 const TEHRAN = { lat: 35.6892, lon: 51.389 };
 const oem = readFileSync("tests/fixtures/iss-oem.txt", "utf8");
@@ -104,16 +104,16 @@ describe("satellites from orbital elements", () => {
 });
 
 describe("what the eye can see", () => {
-  const iss = { standardMagnitude: -1.8 };
+  const iss = { isBright: true, standardMagnitude: -1.8 };
   const overhead: Vec = [0, 420, 0];
 
   it("sees a satellite in sunlight from a dark city, and loses it in the Earth's shadow", () => {
     const evening = toward(270, -12);
     const midnight = toward(0, -60);
-    expect(visibilityOf(sight(iss, overhead, evening), -12)).toBe("visible");
-    expect(visibilityOf(sight(iss, overhead, midnight), -60)).toBe("inShadow");
-    expect(visibilityOf(sight(iss, overhead, toward(180, 30)), 30)).toBe("brightSky");
-    expect(visibilityOf(sight(iss, [0, -10, -900], evening), -12)).toBe("below");
+    expect(visibilityOf(iss, sight(iss, overhead, evening), -12)).toBe("visible");
+    expect(visibilityOf(iss, sight(iss, overhead, midnight), -60)).toBe("inShadow");
+    expect(visibilityOf(iss, sight(iss, overhead, toward(180, 30)), 30)).toBe("brightSky");
+    expect(visibilityOf(iss, sight(iss, [0, -10, -900], evening), -12)).toBe("below");
   });
 
   it("makes the station about as bright as observers see it", () => {
@@ -161,5 +161,70 @@ describe("the clock", () => {
     expect(timeOf(fast, 500)).toBe(1500);
     expect(timeOf(fast, 1500)).toBe(61_500);
     expect(isLive(fast, 1500)).toBe(false);
+  });
+});
+
+describe("satellites that the eye cannot see", () => {
+  const text = readFileSync("tests/fixtures/satnogs.json", "utf8");
+  const at = Date.parse("2026-12-28T12:00:00Z");
+
+  it("puts SatNOGS's satellites where Skyfield puts them", () => {
+    const tracks = tracksFrom({ station: null, others: [], faint: readSatnogs(text) });
+    expect(tracks.map(({ name }) => name)).toEqual(["VIGORIDE 5", "COSMOS 2484", "NOAA 20"]);
+    const expected: Vec[] = [[2256.6, 311.9, 6180.4], [7708.9, 755.9, -1509.3], [-5501.3, -2958.3, 3587.3]];
+    placesAboveEarth(tracks, at).forEach((place, i) => {
+      expect(Math.hypot(...expected[i]!.map((value, k) => value - place![k]!))).toBeLessThan(2);
+    });
+  });
+
+  it("leaves out damaged rows, and orbits that are too old", () => {
+    const rows = JSON.parse(text) as Record<string, unknown>[];
+    rows[0]!.tle1 = String(rows[0]!.tle1).replace("97", "79").replace("55056", "55065");
+    expect(readSatnogs(JSON.stringify([...rows, null, { norad_cat_id: 5 }]))).toHaveLength(2);
+    expect(() => readSatnogs("<html>")).toThrow();
+    const tracks = tracksFrom({ station: null, others: [], faint: readSatnogs(text) });
+    expect(placesAboveEarth(tracks, at + 20 * 86_400_000)).toEqual([null, null, null]);
+  });
+
+  it("never says that the eye can see one of them", () => {
+    const track = tracksFrom({ station: null, others: [], faint: readSatnogs(text) })[2]!;
+    expect(visibilityOf(track, { elevation: 60, isLit: true, position: [0, 1, 0], rangeKm: 900, magnitude: null }, -20)).toBe("faint");
+  });
+
+  // The layout of a YUMA almanac as the Coast Guard documents it, with round numbers.
+  const block = (prn: number, health = "000", anomaly = 0) => `******** Week 403 almanac for PRN-${prn} ********
+ID:                         ${prn}
+Health:                     ${health}
+Eccentricity:               0.0000000000E+000
+Time of Applicability(s):  405504.0000
+Orbital Inclination(rad):   0.9599310886
+Rate of Right Ascen(r/s):   0.0000000000E+000
+SQRT(A)  (m 1/2):           5153.636230
+Right Ascen at Week(rad):   0.1000000000E+001
+Argument of Perigee(rad):   0.000000000
+Mean Anom(rad):             ${anomaly.toFixed(10)}
+Af0(s):                     0.0000000000E+000
+Af1(s/s):                   0.0000000000E+000
+week:                        403
+
+`;
+
+  it("reads the GPS almanac, without the satellites that are switched off", () => {
+    const orbits = readGps(block(1) + block(2, "063") + block(3, "000", Math.PI / 2), at);
+    expect(orbits.map(({ prn }) => prn)).toEqual([1, 3]);
+    // Week 403 counted from 2019 on, less the 18 leap seconds.
+    expect(new Date(orbits[0]!.at).toISOString()).toBe("2026-12-31T16:38:06.000Z");
+
+    // At its node a satellite is over the equator; a quarter of a turn later it is as far north as its orbit leans.
+    const [first, third] = orbits.map((orbit) => gpsPosition(orbit, orbit.at));
+    expect(Math.hypot(first!.x, first!.y, first!.z)).toBeCloseTo(26_559.97, 1);
+    expect(first!.z).toBeCloseTo(0, 6);
+    const longitude = 1 - 7.2921151467e-5 * 405_504;
+    expect(Math.cos(Math.atan2(first!.y, first!.x) - longitude)).toBeCloseTo(1, 9);
+    expect((Math.asin(third!.z / 26_559.97) * 180) / Math.PI).toBeCloseTo(55, 3);
+
+    // GPS satellites come back over the same place after a sidereal day.
+    const later = gpsPosition(orbits[0]!, orbits[0]!.at + 86_164_090);
+    expect(Math.hypot(later.x - first!.x, later.y - first!.y, later.z - first!.z)).toBeLessThan(60);
   });
 });

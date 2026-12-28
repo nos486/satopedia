@@ -417,7 +417,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       let trail = 0;
       for (const { track, now, sight: seen, trail: line } of moving) {
         if (!now || !seen) continue;
-        const state = visibilityOf(seen, height);
+        const state = visibilityOf(track, seen, height);
         const canSee = state === "visible" || state === "low";
         const share = Math.max(canSee && (seen.magnitude ?? 3) < eyeLimit + 0.5 ? 1 : 0, drawnShare * (layers.passers ? 1 : 0));
         if (share < 0.01) continue;
