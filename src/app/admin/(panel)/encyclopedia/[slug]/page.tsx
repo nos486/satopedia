@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ContentForm } from "@/admin/content-form";
 import { text } from "@/admin/text";
 import { buttonClass, Ltr, PageTitle } from "@/admin/ui";
-import { photoAddress } from "@/components/article";
+import { photoAddress } from "@/lib/satellites";
 import { getDb } from "@/db";
 import { subjectOf } from "@/lib/spacecraft";
 import { MODELS } from "@/models/catalog";

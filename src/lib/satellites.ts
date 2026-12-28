@@ -1,7 +1,7 @@
 import { formatPosition } from "./format";
 import type { Kind, Layer } from "./kinds";
 import { normalize } from "./search";
-import type { coverage, satellites } from "@/db/schema";
+import type { coverage, satellites, spacecraft } from "@/db/schema";
 
 type Row = typeof satellites.$inferSelect;
 
@@ -15,29 +15,63 @@ export type SatelliteSummary = Pick<
   layer: Layer;
 };
 
-/** What the scene on the home page adds to the list once a satellite is chosen. */
+/** Everything the site knows about one satellite or fleet, of the ring or of another orbit. */
 export type SatelliteDetails = Pick<
   Row,
-  "country" | "manufacturer" | "launchMassKg" | "descriptionEn" | "descriptionFa" | "sourceName" | "sourceUrl"
-> & {
-  /** What sources say about its position, or null when that could not be read. */
-  coverage:
-    | Pick<
-        typeof coverage.$inferSelect,
-        | "id"
-        | "areaEn"
-        | "areaFa"
-        | "countries"
-        | "tvChannels"
-        | "hdChannels"
-        | "radioStations"
-        | "networks"
-        | "sourceName"
-        | "sourceUrl"
-        | "asOf"
-      >[]
-    | null;
+  | "slug"
+  | "nameEn"
+  | "nameFa"
+  | "operator"
+  | "purpose"
+  | "country"
+  | "launchDate"
+  | "bands"
+  | "noradId"
+  | "cosparId"
+  | "manufacturer"
+  | "launchMassKg"
+  | "polSkewOffsetDeg"
+  | "verifiedAt"
+  | "note"
+  | "sourceName"
+  | "sourceUrl"
+> &
+  Pick<
+    typeof spacecraft.$inferSelect,
+    "members" | "lastLaunchDate" | "perigeeKm" | "apogeeKm" | "inclination" | "inclinations"
+  > & {
+    kinds: Kind[];
+    layer: Layer | null;
+    /** The position, status and confidence of a satellite of the ring; null for the others. */
+    orbitalPosition: number | null;
+    status: Row["status"] | null;
+    confidence: Row["confidence"] | null;
+    /** Where it was last measured to be, if CelesTrak has it. */
+    measured: { longitude: number; inclination: number; date: string } | null;
+    /** The site's own words, which need no credit. */
+    descriptionEn: string | null;
+    descriptionFa: string | null;
+    /** From Wikipedia, to be shown with a link to the article and its licence. */
+    articleEn: WikipediaText | null;
+    articleFa: WikipediaText | null;
+    photo: Photo | null;
+    /** The 3D model that an admin chose. */
+    model: string | null;
+    /** What sources say about its position, or null when that could not be read. */
+    coverage: Omit<typeof coverage.$inferSelect, "positions" | "regions" | "visible">[] | null;
+  };
+
+export type WikipediaText = { title: string; text: string };
+export type Photo = {
+  url: string;
+  credit: string | null;
+  licence: string | null;
+  licenceUrl: string | null;
+  page: string | null;
+  /** From an admin and not from Wikimedia Commons. */
+  isUpload: boolean;
 };
+export const photoAddress = (name: string) => `/api/photos/${encodeURIComponent(name)}`;
 
 /**
  * What the lists show at first. A satellite whose purpose is not known yet stays in, so that nobody misses

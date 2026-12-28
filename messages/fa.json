@@ -446,7 +446,7 @@
       "lastLaunch": "آخرین پرتاب"
     },
     "heightRange": "از {low} تا {high}",
-    "source": "فهرست و مشخصات:"
+    "atInclination": "{count} ماهواره در {degrees}"
   },
   "article": {
     "title": "درباره {name}",
