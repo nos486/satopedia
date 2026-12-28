@@ -62,6 +62,7 @@ export default function Finder(props: Props) {
 function Filters({ filter, onFilter, found, satellites, spacecraft, message, overhead, onSelect }: Props) {
   const t = useTranslations("explorer");
   const tPicker = useTranslations("satellitePicker");
+  const statusName = useTranslations("satelliteStatus");
   const locale = useLocale();
   const place = useSavedPlace();
   const available = useMemo(() => availableKinds(satellites, spacecraft), [satellites, spacecraft]);
@@ -69,7 +70,7 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, ove
   // Another filter starts with a short list again.
   const [more, setMore] = useState<{ filter: Filter; rows: number }>({ filter, rows: FIRST });
   const rows = more.filter === filter ? more.rows : FIRST;
-  const total = found.others.length + found.groups.reduce((sum, group) => sum + group.satellites.length, 0);
+  const total = found.others.length + found.retired.length + found.groups.reduce((sum, group) => sum + group.satellites.length, 0);
 
   const others = found.others.map((s) => ({
     slug: s.slug,
@@ -91,6 +92,7 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, ove
       })),
     ),
     ...others.filter((s) => !s.aside),
+    ...found.retired.map((s) => ({ slug: s.slug, name: localName(s, locale), layer: s.layer, aside: statusName("retired"), isDim: true })),
   ];
 
   return (

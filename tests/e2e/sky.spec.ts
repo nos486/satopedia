@@ -174,6 +174,16 @@ test.describe("on a phone", () => {
     await expect(sky(page).getByText(/^\d\d°$/)).toBeVisible();
   });
 
+  test("the way back up closes the camera", async ({ page }) => {
+    await phone(page);
+    await openSky(page);
+    await sky(page).getByRole("button", { name: "Show it over my camera" }).click();
+    await expect(page.locator("video")).toHaveCount(1);
+    await page.getByRole("button", { name: "Back up" }).click();
+    await expect(page.locator("video")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { cameraTrack: MediaStreamTrack }).cameraTrack.readyState)).toBe("ended");
+  });
+
   test("a refused camera is explained", async ({ page }) => {
     await phone(page, false);
     await openSky(page);

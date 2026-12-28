@@ -1,17 +1,18 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { MathUtils, Vector3 } from "three";
 import type { ModelId } from "@/models/catalog";
 import type { Swarm } from "@/lib/sky/swarm";
 import { LAYER_COLORS } from "../layer-colors";
+import { landmarkAzimuth } from "../sky/town";
 import { Stage } from "../scene/stage";
 import type { Chapter } from "./chapters";
 import { createDirector, type Director } from "./director";
 import { createFilm, type Film, type Labels, type Picked } from "./film";
 import type { Ring } from "./rings";
-import { setStage, spotAt, spotOnBelt } from "./shots";
+import { setStage, spotAt, spotOnBelt, type Look } from "./shots";
 import { toGlobe } from "./dots";
 import type { Line } from "./layers";
 import { groundTrack, motionAt, orbitOf, type Motion } from "./paths";
@@ -22,10 +23,10 @@ export type Command =
   | {
       view: "film";
       chapter: Chapter;
-      /** Stays at the start of the chapter instead of playing on. */
-      isHeld?: boolean;
     }
-  | { view: "explore" };
+  | { view: "explore" }
+  /** On the roof of the visitor, with the eyes on the sky. */
+  | { view: "eye" };
 export type SceneHandle = {
   zoom: (factor: number) => void;
   /** Follows a point of the scene, for the short information beside it. */
@@ -68,6 +69,10 @@ type Props = {
   /** Whether changes happen at once instead of in motion. */
   isInstant: boolean;
   onReady: () => void;
+  /** Where the view from the roof looks: the camera ends there, and starts from there on the way back. */
+  look: RefObject<Look>;
+  /** The way onto the roof and back, after every picture of it, and once null after its end. */
+  onLanding: (landing: Director["landing"]) => void;
   /** Called after every picture, with what the labels on it need. */
   onTick: (time: number, labels: Labels) => void;
   onPick: (picked: Picked) => void;
@@ -120,7 +125,7 @@ type PlayerProps = Omit<Props, "ref"> & { handle: Ref<SceneHandle> };
 
 function Player(props: PlayerProps) {
   const { handle, place, berths, spot, swarm, shown, hasOrbits, speed, isUp, rings, isBeltShown, reach, craft, command, offset, isPlaying, isInstant } = props;
-  const { onReady, onTick, onPick, onHover, onOpen, onGrab } = props;
+  const { look, onLanding, onReady, onTick, onPick, onHover, onOpen, onGrab } = props;
   const renderer = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
   const setDpr = useThree((state) => state.setDpr);
@@ -154,6 +159,7 @@ function Player(props: PlayerProps) {
   const asked = useRef(-Infinity);
   const drawnFor = useRef({ from: Infinity, to: 0 });
   const linesAt = useRef(-Infinity);
+  const isLanding = useRef(false);
   const member = spot?.member ?? null;
 
   useLayoutEffect(() => {
@@ -221,7 +227,7 @@ function Player(props: PlayerProps) {
     );
     const setUp = () => {
       film.setFleet(berths);
-      film.aim(stage, command.view === "explore" ? target : null, place !== null);
+      film.aim(stage, command.view !== "film" ? target : null, place !== null);
       invalidate();
     };
     const isOtherCity = director.stage.place.lat !== stage.place.lat || director.stage.place.lon !== stage.place.lon;
@@ -230,7 +236,17 @@ function Player(props: PlayerProps) {
       invalidate();
       return;
     }
-    if (command.view === "explore") {
+    if (command.view === "eye") {
+      if (carriedOut.current !== command) {
+        // While the city is still too far away to be seen.
+        film.face(landmarkAzimuth(stage.place.lat < 0 ? 0 : 180, renderer.domElement.width < renderer.domElement.height));
+        void import("@/lib/sky/heavens").then(({ frameAt, sunDirection }) => {
+          if (carriedOut.current === command) film.setSun(new Vector3(...sunDirection(frameAt(stage.place, new Date()))));
+        });
+        director.land(look.current, isInstant || isFirst);
+      }
+    } else if (command.view === "explore") {
+      if (carriedOut.current?.view === "eye") director.leave(look.current);
       director.explore({ place, satellite: target, isClose: spot !== null, reach, isUp, isBeltShown, rings, offset }, isInstant || isFirst);
     } else if (carriedOut.current !== command && !(isFirst && command.chapter === "home")) {
       director.open(command.chapter, isInstant || isFirst);
@@ -238,7 +254,7 @@ function Player(props: PlayerProps) {
     carriedOut.current = command;
     director.restage(stage);
     setUp();
-  }, [film, director, place, berths, spot, swarm, isUp, rings, isBeltShown, reach, command, offset, isInstant, invalidate]);
+  }, [film, director, place, berths, spot, swarm, isUp, rings, isBeltShown, reach, command, look, offset, isInstant, renderer, invalidate]);
 
   // In the film the large satellite is a general one.
   const model = command.view === "explore" ? craft : null;
@@ -277,7 +293,7 @@ function Player(props: PlayerProps) {
       if (isPlaying || clock.current === 0) clock.current = Date.now();
     } else if (isPlaying) clock.current += Math.min(delta, 0.25) * 1000 * speed;
     const moment = clock.current;
-    if (swarm && command.view === "explore") {
+    if (swarm && command.view !== "film") {
       askAhead(film, swarm, moment);
       if (Math.abs(moment - linesAt.current) > LINES_LAST * Math.min(speed, 10)) drawLines(film, swarm, moment);
       const flown = flownSpot(swarm, member, moment);
@@ -288,12 +304,19 @@ function Player(props: PlayerProps) {
     }
     const { frame, isMoving } = director.advance(
       seconds,
-      isPlaying && !isInstant && !(command.view === "film" && command.isHeld),
+      isPlaying && !isInstant,
       state.size.width / state.size.height,
       isInstant,
     );
     // Drawing here instead of by the canvas itself, because the film is several scenes on top of each other.
     onTick(director.time, film.draw(renderer, frame, motion.current, moment));
+    const { landing } = director;
+    if (landing || isLanding.current) onLanding(landing);
+    if (!landing && isLanding.current) {
+      film.face(null);
+      film.setSun(null);
+    }
+    isLanding.current = landing !== null;
     if (isMoving) invalidate();
   }, 1);
 

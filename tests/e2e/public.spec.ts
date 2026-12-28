@@ -169,6 +169,16 @@ test("GPS alone can be chosen, and one of its satellites followed", async ({ pag
   const point = file(page).locator("dd").last();
   const before = await point.textContent();
   await expect(point).not.toHaveText(before!, { timeout: 60_000 });
+
+  // The same choice from the roof: what a phone hears, one after the other.
+  await file(page).getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Through my eyes" }).click();
+  await page.getByRole("button", { name: "See them one by one" }).click({ timeout: 20_000 });
+  const sky = page.getByRole("region", { name: "The sky through your eyes" });
+  await expect(sky).toContainText("Its signal comes from");
+  const first = await sky.getByText(/^GPS PRN \d+$/).first().textContent();
+  await sky.getByRole("button", { name: "Next" }).click();
+  await expect(sky.getByText(first!, { exact: true })).toHaveCount(0);
 });
 
 test("an address with a filter opens the scene with it", async ({ page }) => {

@@ -60,6 +60,10 @@ export type SkyViewProps = {
   lookRef?: RefObject<Look | null>;
   /** Called with the first picture. */
   onReady?: () => void;
+  /** The panels of the page that lie over the view on a wide screen. */
+  panels?: { left: boolean; right: boolean };
+  /** Where the part that they leave free has its middle, from -1 to 1. */
+  middle?: number;
   /** Opens like an eye. Leave it out where something else leads into the view. */
   intro?: boolean;
 };
@@ -68,7 +72,7 @@ export type SkyViewProps = {
  * The sky as the visitor sees it from the roofs of their city, to be mounted inside another scene's page. It fills its
  * parent. Its controls stand in the bottom left corner, and what it says about the chosen satellite under the top bar.
  */
-export default function SkyView({ place, selected, member = null, onSelect, kind, layer, group = null, drive, lookRef, onReady, intro = false }: SkyViewProps) {
+export default function SkyView({ place, selected, member = null, onSelect, kind, layer, group = null, drive, lookRef, onReady, panels, middle = 0, intro = false }: SkyViewProps) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const tScene = useTranslations("scene");
@@ -176,7 +180,8 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       hasSignals: isNavigating,
       picture,
       still,
-      card: isWide ? "right" : "bottom",
+      card: isWide ? "top" : "bottom",
+      middle,
       loadModel: (chosen) => {
         if (chosen.kind === "world") return null;
         if (chosen.kind === "belt") {
@@ -201,7 +206,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, picture, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, picture, still, isWide, middle, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -277,6 +282,11 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     setIsReady(true);
     onReady?.();
   };
+  const fail = () => {
+    setHasFailed(true);
+    // The flat map takes its place, which is as good as a picture for who waits for one.
+    onReady?.();
+  };
   const isEmpty = isFiltered && sky.state !== "loading" && positions.length === 0 && over !== null && allCount === 0;
 
   return (
@@ -284,7 +294,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       {canDraw ? (
         <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && !camera.stream && setPhone("off")}>
           {camera.stream && <CameraPicture stream={camera.stream} videoRef={videoRef} onSize={setPictureSize} />}
-          <SceneErrorBoundary fallback={null} onFail={() => setHasFailed(true)}>
+          <SceneErrorBoundary fallback={null} onFail={fail}>
             <Suspense fallback={null}>
               {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} videoRef={videoRef} driveRef={drive} lookRef={lookRef} onReady={showReady} />}
             </Suspense>
@@ -301,7 +311,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         )
       )}
 
-      <div className={`pointer-events-none absolute inset-x-3 top-18 z-10 flex justify-center max-md:top-34 ${target ? "md:right-[26.250rem]" : ""}`}>
+      <div className={`pointer-events-none absolute inset-x-3 top-18 z-10 flex justify-center max-md:top-34 ${panels?.left ? "lg:left-95" : ""} ${panels?.right ? "lg:right-108" : ""}`}>
         {target ? (
           <Seen
             target={target}
@@ -340,7 +350,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         )}
       </div>
 
-      <div className="absolute bottom-4 left-3 z-20 flex max-w-[calc(100%-1.500rem)] flex-col items-start gap-2 sm:left-4 rtl:items-end">
+      <div className={`absolute bottom-4 left-3 z-20 flex max-w-[calc(100%-1.500rem)] flex-col items-start gap-2 sm:left-4 rtl:items-end ${panels?.left ? "lg:left-96" : ""}`}>
         {open === "time" && (
           <Panel title={t("time.label")} onClose={() => setOpen(null)}>
             <Slider

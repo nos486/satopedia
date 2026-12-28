@@ -13,3 +13,9 @@ export function chapterAt(time: number): Chapter {
   if (time < TIMES.zoomOut + 1.6) return "home";
   return time < TIMES.dive + 1.6 ? "orbit" : "signal";
 }
+
+/**
+ * Seconds of the way from space onto the roof of the visitor, and those in it at which the view from there begins
+ * and ends to cover the scene, while the camera is still tilting up. The way back is the same, the other way around.
+ */
+export const LANDING = { seconds: 7, fadeFrom: 5.2, fadeTo: 6.4 };

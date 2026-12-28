@@ -384,6 +384,12 @@ export function createNeighbourhood() {
   const lampsAt = new Map([floorGlow, bulbs, ...beams, ...garland].map(({ material }) => [material, material.color.clone()]));
   const car = new Object3D();
   let night = 1;
+  const colored = [dusk.color, fill.color, air.color, air.groundColor, panes.material.color, ground.material.color, ...[...lampsAt.keys()].map(({ color }) => color)];
+  const atDusk = {
+    colors: colored.map((color) => color.clone()),
+    sun: dusk.position.clone(),
+    strengths: [dusk.intensity, fill.intensity, air.intensity, walls.emissiveIntensity] as const,
+  };
 
   return {
     group,
@@ -418,6 +424,13 @@ export function createNeighbourhood() {
       panes.material.color.setScalar(0.1 + 0.9 * night);
       ground.material.color.setScalar(1 + 5 * day);
       for (const [material, color] of lampsAt) material.color.copy(color).multiplyScalar(night);
+    },
+    /** Back to the dusk of the film. */
+    toDusk() {
+      night = 1;
+      colored.forEach((color, i) => color.copy(atDusk.colors[i]!));
+      dusk.position.copy(atDusk.sun);
+      [dusk.intensity, fill.intensity, air.intensity, walls.emissiveIntensity] = atDusk.strengths;
     },
     move(seconds: number) {
       cars.forEach(({ z, speed, start }, i) => {

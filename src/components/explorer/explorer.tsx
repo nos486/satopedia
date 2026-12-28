@@ -14,7 +14,8 @@ import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { useSpacecraft } from "@/state/spacecraft";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
-import { TIMES } from "../film/chapters";
+import { LANDING, TIMES } from "../film/chapters";
+import type { Director } from "../film/director";
 import type { Labels, Picked } from "../film/film";
 import type { Command, SceneHandle } from "../film/film-scene";
 import { faint, onRing, outermost, ringsOf } from "../film/rings";
@@ -52,20 +53,22 @@ const PATIENCE = 2500;
 /** The height in pixels of the bar at the top. */
 const BAR = 64;
 const HINTED = 3;
-/** Milliseconds: the way down to the roof, and the change between the roof and the sky. */
-const LANDING = 3300;
-const FADING = 600;
+/** Where the camera looks when it lands, until the view from the roof knows better. */
+const FIRST_LOOK = { azimuth: 180, elevation: 25.8, fov: 76 };
+const FIRST_LOOK_UPRIGHT = { azimuth: 180, elevation: 31.5, fov: 84 };
 /** Milliseconds in which the mouse can get from a satellite to the words beside it. */
 const REACHABLE = 350;
 
 const INTRO: Command = { view: "film", chapter: "home" };
 const SPACE: Command = { view: "explore" };
-const ROOF: Command = { view: "film", chapter: "home", isHeld: true };
-const SIGNAL: Command = { view: "film", chapter: "signal", isHeld: false };
+const ROOF: Command = { view: "eye" };
+const SIGNAL: Command = { view: "film", chapter: "signal" };
 /** How many times faster the satellites can move, so that a turn around the Earth takes a minute and a half. */
 const FAST = 60;
 const NONE = new Uint8Array();
 const CENTRED = { x: 0, y: 0 };
+
+type Landing = Director["landing"];
 
 const never = () => () => {};
 const savesData = () => (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
@@ -246,11 +249,15 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const [tab, setTab] = useState<"filter" | "suggestions">("filter");
   const [hinted, setHinted] = useState<Hinted | null>(null);
   const [needsCity, setNeedsCity] = useState(start === "eye");
-  /** The sky from the roof lies over the scene once the camera has landed. */
-  const [skyIs, setSkyIs] = useState<"away" | "shown" | "fading" | null>(null);
+  /** The view from the roof covers the scene while the camera looks up, and is alone once it has landed. */
+  const [skyIs, setSkyIs] = useState<"away" | "landing" | "shown" | "leaving" | null>(null);
   const skyNow = skyIs ?? (isOnRoof ? "shown" : "away");
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  /** Where the view from the roof looks now, and where it has to look while the scene leads the camera. */
+  const gaze = useRef(FIRST_LOOK);
+  const drive = useRef<typeof FIRST_LOOK | null>(null);
+  const cover = useRef<HTMLDivElement>(null);
+  /** Whether the view from the roof has drawn its first picture. Before that, there is nothing to cover the scene with. */
+  const isSkyDrawn = useRef(false);
 
   const scene = useRef<SceneHandle>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -331,7 +338,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     setChosenId(isMember ? nextId : null);
     setEmptyPosition(null);
     if (next === null && nextId === null) setIsFast(false);
-    if (now.view === "film" && !isOnRoof) setCommand(SPACE);
+    if (now.view === "film") setCommand(SPACE);
     if ((next !== null || nextId !== null) && isNarrow()) setIsFinderOpen(false);
     write(next, filter, isMember ? nextId : null);
   }
@@ -410,22 +417,43 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     }
     hint(null);
     setNeedsCity(false);
+    setIsFast(false);
     if (isNarrow()) setIsFinderOpen(false);
+    // In the south, the ring of the TV satellites is in the north.
+    const { width, height } = root.current!.getBoundingClientRect();
+    gaze.current = { ...(width < height ? FIRST_LOOK_UPRIGHT : FIRST_LOOK), azimuth: place.lat < 0 ? 0 : 180 };
     setCommand(ROOF);
+    if (canFly) drive.current = { ...gaze.current };
+    setSkyIs(canFly ? "landing" : "shown");
     window.history.replaceState(null, "", getPathname({ locale, href: "/sky" }));
-    timers.current.forEach(clearTimeout);
-    setSkyIs("away");
-    timers.current = [setTimeout(() => setSkyIs("shown"), canFly ? LANDING : 0)];
-    // Downloaded on the way down.
-    void import("../sky/sky-view");
   }
   function goUp() {
-    timers.current.forEach(clearTimeout);
-    setSkyIs("fading");
-    timers.current = [setTimeout(() => setSkyIs("away"), FADING)];
+    // The camera of the scene takes over where the visitor looks now.
+    if (canFly) drive.current = { ...gaze.current };
+    if (!canFly) isSkyDrawn.current = false;
+    setSkyIs(canFly ? "leaving" : "away");
     setCommand(SPACE);
     write(slug, filter, id);
   }
+  /** While the camera is under way, the view from the roof looks where it looks, and covers it bit by bit. */
+  const onLanding = useCallback((landing: Landing) => {
+    if (!landing) {
+      drive.current = null;
+      isSkyDrawn.current = false;
+      return setSkyIs("away");
+    }
+    const { passed, isLeaving } = landing;
+    const hasLanded = !isLeaving && passed >= LANDING.seconds;
+    drive.current = hasLanded ? null : landing.look;
+    const share = Math.min(1, Math.max(0, (passed - LANDING.fadeFrom) / (LANDING.fadeTo - LANDING.fadeFrom)));
+    if (cover.current) cover.current.style.opacity = String(isSkyDrawn.current ? share : 0);
+    if (hasLanded && isSkyDrawn.current) setSkyIs("shown");
+  }, []);
+  /** Where the network is slow, the camera is on the roof before the sky is ready, and waits there for it. */
+  const onSkyDrawn = useCallback(() => {
+    isSkyDrawn.current = true;
+    if (command === ROOF && drive.current === null) setSkyIs((before) => (before === "landing" ? "shown" : before));
+  }, [command]);
 
   const message = list.state === "loading" || others.state === "loading" ? t("loading") : list.state === "failed" || others.state === "failed" ? t("failed") : null;
   const isMember = member !== null && (id !== null || !slug);
@@ -468,6 +496,8 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
                 isPlaying={!isPaused && skyNow !== "shown"}
                 isInstant={reducedMotion}
                 onReady={() => setIsReady(true)}
+                look={gaze}
+                onLanding={onLanding}
                 onTick={tick}
                 swarm={swarm}
                 shown={shown}
@@ -509,9 +539,22 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
         </div>
       )}
       {place && skyNow !== "away" && (
-        <div className={`absolute inset-0 transition-opacity duration-600 ${skyNow === "fading" ? "opacity-0" : "starting:opacity-0"}`} inert={skyNow === "fading"}>
+        <div ref={cover} className={`absolute inset-0 ${skyNow === "shown" ? "opacity-100! transition-opacity duration-500" : skyNow === "landing" ? "opacity-0" : ""}`} inert={skyNow !== "shown"}>
           <Suspense fallback={null}>
-            <SkyView place={place} selected={slug} onSelect={select} kind={filter.kind} layer={filter.layer} group={filter.group} />
+            <SkyView
+              place={place}
+              selected={slug}
+              member={id}
+              onSelect={select}
+              kind={filter.kind}
+              layer={filter.layer}
+              group={filter.group}
+              drive={drive}
+              lookRef={gaze}
+              onReady={onSkyDrawn}
+              panels={{ left: isFinderOpen, right: isFileOpen }}
+              middle={offset.x}
+            />
           </Suspense>
         </div>
       )}
@@ -619,7 +662,9 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
               </Suspense>
             </div>
           )}
-          {craft && !fleet && member === null && isLive && isInSpace && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t("notHere")}</p>}
+          {craft && full && !fleet && member === null && isLive && isInSpace && (
+            <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t(full.trust.orbit === "measured" || full.trust.orbit === "published" ? "notHere" : "notHereNow")}</p>
+          )}
           <div className="mt-5">
             {!slug ? null : full ? (
               <Suspense fallback={<p className="text-muted">{t("loading")}</p>}>

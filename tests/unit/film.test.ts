@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CHAPTER_START, chapterAt, CHAPTERS, TIMES } from "@/components/film/chapters";
+import { CHAPTER_START, chapterAt, CHAPTERS, LANDING, TIMES } from "@/components/film/chapters";
 import { createDirector, type Exploring } from "@/components/film/director";
-import { altitudeKm, filmSatellite, METRE, placeLandmark, setStage, spotOnBelt, viewAt, type View } from "@/components/film/shots";
+import { altitudeKm, filmSatellite, landingAt, METRE, placeLandmark, setStage, spotOnBelt, toward, viewAt, type View } from "@/components/film/shots";
 import { formatAltitude } from "@/lib/format";
 import { look, ORBIT_RADIUS } from "@/lib/look";
 
@@ -211,5 +211,59 @@ describe("the building behind the roofs", () => {
       const { at } = placeLandmark(stage, { height: 100, width: 100 });
       expect(focus.clone().sub(eye).setY(0).angleTo(at.clone().setY(0))).toBeLessThan(0.15);
     }
+  });
+});
+
+describe("the way onto the roof", () => {
+  const look = { azimuth: 180, elevation: 26, fov: 76 };
+  const goal: Exploring = { place: places.Tehran, satellite: null, isClose: false, isUp: false, reach: null, isBeltShown: true, rings: [], offset: { x: 0, y: 0 } };
+
+  it("ends where someone on the roof looks", () => {
+    const { view, height } = landingAt(LANDING.seconds, look);
+    expect(height * 1000).toBeCloseTo(7.85, 6);
+    expect(view.fov).toBeCloseTo(76, 6);
+    expect(view.focus.clone().sub(view.eye).angleTo(toward(180, 26))).toBeLessThan(1e-3);
+  });
+
+  it.each([0.5, 1.8])("is one shot down and back up, on a screen of shape %s", (aspect) => {
+    const director = createDirector();
+    let before: View | null = null;
+    const watch = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        const { view } = director.advance(1 / 60, true, aspect).frame;
+        expect(altitudeKm(view.eye) * 1000).toBeGreaterThan(7.8);
+        if (before) {
+          const distance = Math.min(view.eye.distanceTo(view.focus), before.eye.distanceTo(before.focus));
+          expect(view.eye.distanceTo(before.eye) / distance).toBeLessThan(0.3);
+          const [now, then] = [view, before].map(({ eye, focus }) => focus.clone().sub(eye));
+          expect(now!.angleTo(then!)).toBeLessThan(0.06);
+          expect(view.up.angleTo(before.up)).toBeLessThan(0.08);
+        }
+        before = view;
+      }
+    };
+    director.explore(goal, true);
+    director.restage(setStage(places.Tehran, positions));
+    watch(1);
+    director.land(look);
+    watch(LANDING.seconds + 1);
+    expect(director.landing).toMatchObject({ passed: LANDING.seconds, look });
+    // The visitor has turned around on the roof.
+    before = null;
+    director.leave({ azimuth: 60, elevation: 70, fov: 40 });
+    director.explore({ ...goal, offset: { x: 0.1, y: 0 } });
+    watch(LANDING.seconds + 1);
+    expect(director.landing).toBeNull();
+    expect(altitudeKm(before!.eye)).toBeGreaterThan(20_000);
+  });
+
+  it("happens at once for those who prefer no motion", () => {
+    const director = createDirector();
+    director.explore(goal, true);
+    director.restage(setStage(places.Tehran, positions));
+    director.land(look, true);
+    const { frame, isMoving } = director.advance(0, false, 1.5, true);
+    expect(altitudeKm(frame.view.eye) * 1000).toBeCloseTo(7.85, 6);
+    expect(isMoving).toBe(false);
   });
 });

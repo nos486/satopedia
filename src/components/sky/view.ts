@@ -60,7 +60,9 @@ export type Settings = {
   /** No movement that the visitor did not ask for. */
   still: boolean;
   /** Where the details card is, so that the model stands beside it. */
-  card: "left" | "right" | "bottom";
+  card: "top" | "bottom";
+  /** Where the part of the picture that no panel covers has its middle, from -1 on the left to 1. */
+  middle: number;
   loadModel: (target: Target) => Promise<Group> | null;
   text: {
     wind: (azimuth: number) => string;
@@ -418,7 +420,9 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       renderer.getSize(screen);
       renderer.getDrawingBufferSize(drawing);
       const pixel = drawing.y / screen.y;
-      const { place, layers, target, picture, still, text } = settings;
+      const { place, layers, target, still, text } = settings;
+      // On the way to another camera the drawn sky and town take the place of the phone's picture.
+      const picture = drive ? null : settings.picture;
 
       const frame = frameAt(place, new Date(at));
       const back = (v: Vec): Vec => {
@@ -455,22 +459,24 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         [eye.yaw, eye.pitch, eye.fov] = [drive.azimuth, drive.elevation, drive.fov];
         // From here on it goes by itself, to the usual height unless it follows something.
         [aim.yaw, aim.pitch, aim.fov] = [drive.azimuth, restingPitch(), wideView()];
-        [eye.shiftX, eye.shiftY] = [0, 0];
         age = 5;
       }
       eye.yaw += drive ? 0 : turnBetween(eye.yaw, aim.yaw) * jump;
       eye.pitch += drive ? 0 : (aim.pitch - eye.pitch) * jump;
       eye.fov += drive ? 0 : (aim.fov - eye.fov) * jump;
-      if (held) {
+      const isHeld = held !== null && !drive;
+      if (held && !drive) {
         const wantedTurn = spin.setFromAxisAngle(UP, -corrected * MathUtils.DEG2RAD).multiply(held);
         heldNow.slerp(wantedTurn, closer(delta, HELD_PACE));
         const [x, y, z] = point.set(0, 0, -1).applyQuaternion(heldNow).toArray();
         [eye.yaw, eye.pitch] = [azimuthOf([x, y, z]), elevationOf([x, y, z])];
       }
       if (picture) eye.fov = pictureFov(picture, { width: screen.x, height: screen.y }, closeness);
-      const [shiftX, shiftY] = !target || picture ? [0, 0] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
-      eye.shiftX += drive ? 0 : (shiftX - eye.shiftX) * jump;
-      eye.shiftY += drive ? 0 : (shiftY - eye.shiftY) * jump;
+      // The other camera looks straight ahead. It takes over before the picture of this one has faded.
+      const [shiftX, shiftY] = drive || picture ? [0, 0] : [settings.middle, !target ? 0 : settings.card === "bottom" ? 0.12 : -0.1];
+      const slide = drive && !still ? closer(delta, 9) : jump;
+      eye.shiftX += (shiftX - eye.shiftX) * slide;
+      eye.shiftY += (shiftY - eye.shiftY) * slide;
       const shift = (one: PerspectiveCamera) => {
         one.aspect = screen.x / screen.y;
         one.updateProjectionMatrix();
@@ -479,7 +485,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         one.projectionMatrixInverse.copy(one.projectionMatrix).invert();
       };
       camera.fov = eye.fov;
-      if (held) camera.quaternion.copy(heldNow);
+      if (isHeld) camera.quaternion.copy(heldNow);
       else camera.rotation.set(eye.pitch * MathUtils.DEG2RAD, -eye.yaw * MathUtils.DEG2RAD, 0);
       camera.position.set(0, 0, 0);
       [camera.near, camera.far] = [1, 400];
@@ -753,7 +759,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       if (settings.target) setTarget(settings.target);
     },
     setTarget,
-    look: (): Look => ({ azimuth: MathUtils.euclideanModulo(eye.yaw, 360), elevation: eye.pitch, fov: eye.fov }),
+    look: (): Look => ({ azimuth: MathUtils.euclideanModulo(eye.yaw, 360), elevation: Math.max(-28, eye.pitch), fov: eye.fov }),
     setLandmark(model_: Group | null, height = 0, width = 0) {
       city.clearLandmark();
       if (model_) city.place(model_, height, width, settings.place, landmarkAzimuth(azimuthOf(middleOfBelt(settings.place)), isTall()));

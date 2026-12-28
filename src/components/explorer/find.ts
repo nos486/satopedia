@@ -23,6 +23,8 @@ type Place = { lat: number; lon: number } | null;
 export type Found = {
   groups: Group[];
   others: SpacecraftSummary[];
+  /** Those out of service among what the words or the constellation name. The scene leaves them out. */
+  retired: SatelliteSummary[];
   /** Satellites in each layer, with the members of the fleets, whatever layer is chosen. */
   counts: Partial<Record<Layer, number>>;
 };
@@ -44,10 +46,11 @@ export function find(satellites: readonly SatelliteSummary[], spacecraft: readon
   const search = <T,>(items: T[], keys: (item: T) => string[]) =>
     filter.query.trim() ? searchItems(items, keys, filter.query, items.length) : items;
 
-  const onBelt = search(
-    satellites.filter((s) => s.status !== "retired" && passes(s, anywhere) && (!filter.onlyUp || isUp(s.orbitalPosition))),
+  const named = search(
+    satellites.filter((s) => passes(s, anywhere) && (!filter.onlyUp || (s.status !== "retired" && isUp(s.orbitalPosition)))),
     satelliteKeys,
   );
+  const onBelt = named.filter((s) => s.status !== "retired");
   const elsewhere = search(spacecraft.filter((s) => passes(s, anywhere) && (!filter.onlyUp || above.has(s.slug))), (s) => [normalize(s.name), normalize(s.nameFa ?? ""), normalize(s.operator)].filter(Boolean));
   const counts: Found["counts"] = {};
   const count = (layer: Layer | null, by: number) => {
@@ -61,6 +64,7 @@ export function find(satellites: readonly SatelliteSummary[], spacecraft: readon
     groups: groupByPosition(onBelt.filter(isLayer)).map((group) => ({ ...group, isUp: isUp(group.position) })),
     // Fleets first: they are what most people look for.
     others: elsewhere.filter(isLayer).sort((a, b) => (b.members ?? 0) - (a.members ?? 0)),
+    retired: filter.query.trim() || filter.group ? named.filter((s) => s.status === "retired" && isLayer(s)) : [],
     counts,
   };
 }
