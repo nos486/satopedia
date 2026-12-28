@@ -19,7 +19,6 @@ const CREDITS = [
   { key: "cldr", name: "Unicode CLDR", url: "https://cldr.unicode.org", license: "Unicode License v3", licenseUrl: "https://www.unicode.org/license.txt" },
   { key: "naturalEarth", name: "Natural Earth", url: "https://www.naturalearthdata.com", license: null, licenseUrl: null },
   { key: "nasa", name: "NASA Visible Earth", url: "https://visibleearth.nasa.gov", license: null, licenseUrl: null },
-  { key: "wmm", name: "World Magnetic Model (NOAA)", url: "https://www.ncei.noaa.gov/products/world-magnetic-model", license: null, licenseUrl: null },
   { key: "vazirmatn", name: "Vazirmatn", url: "https://github.com/rastikerdar/vazirmatn", license: "SIL OFL 1.1", licenseUrl: "https://openfontlicense.org" },
 ] as const;
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const paths = ["", "/satellites", "/align", "/lab/polarization", "/learn", "/learn/lnb", "/sources"];
+const paths = ["", "/satellites", "/lab/polarization", "/learn", "/learn/lnb", "/sources"];
 
 for (const [locale, dir] of [["fa", "rtl"], ["en", "ltr"]] as const) {
   for (const path of paths) {
@@ -60,7 +60,7 @@ test("no page asks another host for anything", async ({ page, baseURL }) => {
   page.on("request", (request) => {
     if (!request.url().startsWith(baseURL!) && !request.url().startsWith("data:")) foreign.push(request.url());
   });
-  for (const path of ["/fa", "/fa/align", "/fa/lab/polarization"]) {
+  for (const path of ["/fa", "/fa/lab/polarization"]) {
     await page.goto(path);
     await page.locator("h1").waitFor();
     await page.waitForLoadState("networkidle");
