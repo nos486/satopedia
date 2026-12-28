@@ -9,6 +9,9 @@ const FARTHEST = 14;
 /** From this eccentricity on, the ends of an orbit are clearly at different heights. */
 const ELONGATED = 0.05;
 
+/** Below this many degrees, orbits of the same height lie on top of each other. */
+const FLAT = 2;
+
 /** Those that can be drawn. The belt has a line of its own, and what left the Earth has no height. */
 export type RingLayer = Exclude<Layer, "geostationary" | "beyond">;
 /** Lines for each layer. More would only become a grey ball, and slow down a phone. */
@@ -73,7 +76,8 @@ export function ringsOf(orbiters: readonly Orbiter[]): Ring[] {
     const total = here.reduce((sum, bundle) => sum + bundle.count, 0);
     // By the root of their number, or ten thousand Starlinks would leave no line for anything else.
     for (let line = 0; line < Math.min(budget, total); line++) {
-      const open = here.filter((bundle) => bundle.lines < bundle.count);
+      const open = here.filter((bundle) => bundle.lines < (bundle.inclination < FLAT ? 1 : bundle.count));
+      if (open.length === 0) break;
       const next = open.reduce((best, bundle) =>
         Math.sqrt(bundle.count) / (bundle.lines + 1) > Math.sqrt(best.count) / (best.lines + 1) ? bundle : best,
       );

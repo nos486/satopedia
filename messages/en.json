@@ -726,27 +726,12 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "note": "The heights and tilts of the orbits are real, and each line stands for several satellites. The lines do not show where the satellites are right now, and everything is drawn far larger than it is.",
-    "notHere": "The height and tilt of this orbit are real, but the place of the satellite on it is an example, not where it is right now.",
-    "height": {
-      "lowest": "up to 600 km",
-      "low": "600 to 2,000 km",
-      "medium": "2,000 to 35,000 km",
-      "geostationary": "35,786 km",
-      "high": "elongated or very high"
-    }
+    "notHere": "The height and tilt of this orbit are real, but the place of the satellite on it is an example, not where it is right now."
   },
   "layers": {
     "kind": "Kind of satellite",
     "everyKind": "All kinds",
     "layer": "Layer of orbits, from the top down",
-    "everyLayer": "All layers",
-    "about": {
-      "lowest": "up to 600 km, such as Starlink and the space station",
-      "low": "600 to 2,000 km",
-      "medium": "2,000 to 35,000 km, such as GPS",
-      "geostationary": "35,786 km, television satellites",
-      "high": "elongated, or above the belt",
-      "beyond": "away from the Earth, outside this picture"
-    }
+    "everyLayer": "All layers"
   }
 }

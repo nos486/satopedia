@@ -34,8 +34,13 @@ const CENTRE = new Vector3(0, 1, 0);
 /** Pieces of an orbit that a tap is compared with. */
 const PICKED_STEPS = 72;
 
-/** Where around the Earth the name of a layer stands, in degrees from the right of the picture. */
-const NAMES_AT: Record<RingLayer, number> = { lowest: 238, low: 122, medium: 62, high: 96 };
+/** Where around the Earth the name of a layer can stand, in degrees from the right of the picture, the best place first. */
+const NAMES_AT: Record<RingLayer, readonly number[]> = {
+  lowest: [270],
+  low: [90],
+  medium: [35, 145, 60, 120, 325, 215],
+  high: [110, 70, 150, 30, 250, 290],
+};
 
 /** Everything that decides one picture. */
 export type Frame = {
@@ -235,17 +240,26 @@ export function createFilm(onChange: () => void = () => {}) {
       renderer.render(far, camera);
     }
 
+    // The middle of what no panel covers, and how far from it a name is still easy to read.
+    const middle = new Vector2(((1 + offset.x) / 2) * screen.x, ((1 - offset.y) / 2) * screen.y);
+    const roomy = (at: Vector2 | null) =>
+      at && Math.abs(at.x - middle.x) < (screen.x / 2) * (1 - Math.abs(offset.x)) - 64 && at.y > 130 && at.y < screen.y * (1 - offset.y) - 100 ? at : null;
     const [right, above] = [new Vector3(), new Vector3()];
     camera.matrixWorld.extractBasis(right, above, new Vector3());
     const nameAt = (layer: RingLayer) => {
       const radius = reach[layer];
       if (!isFar || show.layers < 0.5 || radius === undefined) return null;
-      const angle = MathUtils.degToRad(NAMES_AT[layer]);
-      const out = right.clone().multiplyScalar(Math.cos(angle)).addScaledVector(above, Math.sin(angle));
-      return place(out.multiplyScalar(radius).sub(CENTRE));
+      for (const degrees of NAMES_AT[layer]) {
+        const angle = MathUtils.degToRad(degrees);
+        const out = right.clone().multiplyScalar(Math.cos(angle)).addScaledVector(above, Math.sin(angle));
+        const at = roomy(place(out.multiplyScalar(radius).sub(CENTRE)));
+        if (at) return at;
+      }
+      return null;
     };
     // The belt is a flat ring, so its name goes where it reaches farthest to the side.
     const aside = right.clone().addScaledVector(stage!.north, -right.dot(stage!.north)).setLength(ORBIT_RADIUS);
+    const nearest = right.clone().cross(stage!.north).negate().setLength(ORBIT_RADIUS);
     const isHomeHidden = isBehindEarth(eyeOnGlobe, CENTRE.clone().applyMatrix4(stage!.back).multiplyScalar(1.01));
     return {
       altitudeKm: height,
@@ -254,7 +268,9 @@ export function createFilm(onChange: () => void = () => {}) {
         low: nameAt("low"),
         medium: nameAt("medium"),
         high: nameAt("high"),
-        geostationary: isFar && show.layers > 0.5 && show.belt > 0.5 ? place(aside.sub(CENTRE)) : null,
+        geostationary: isFar && show.layers > 0.5 && show.belt > 0.5
+            ? (roomy(place(aside.clone().sub(CENTRE))) ?? roomy(place(aside.clone().negate().sub(CENTRE))) ?? roomy(place(nearest.sub(CENTRE))))
+            : null,
       },
       vertical: isFar && show.swing > SWING * 0.8 ? place(space.crest("vertical", 1.75, SWING * 1.12)) : null,
       horizontal: isFar && show.horizontal > 3 ? place(space.crest("horizontal", 1.2, SWING * 1.05)) : null,

@@ -248,17 +248,20 @@ export function exploreView(stage: Stage, aspect: number, { place, satellite, is
     const outward = at.clone().normalize();
     const east = new Vector3(0, 1, 0).cross(outward).normalize();
     focus = at.clone().addScaledVector(outward, -0.12 * size);
-    direction = outward.clone().multiplyScalar(1.05).addScaledVector(east, 0.6 * side).addScaledVector(outward.clone().cross(east), 0.24 * above).normalize();
+    // Low over the Earth the camera looks along the ground, so that its edge stays in the picture.
+    const lift = MathUtils.lerp(0.3, 1.05, MathUtils.smoothstep(at.length(), 1.1, 2.5));
+    direction = outward.clone().multiplyScalar(lift).addScaledVector(east, 0.6 * side).addScaledVector(outward.clone().cross(east), 0.24 * above).normalize();
     distance = 2.3 * size * widen ** 0.5;
     floor = Math.min(floor, 1 + (at.length() - 1) * 0.6);
   } else if (reach !== null || (satellite && satellite.position === null)) {
     focus = new Vector3();
     direction = onGlobe(24 * above, (place?.lon ?? 51) + 24);
     distance = Math.min(MAX_DISTANCE, 3.5 * (reach ?? satellite!.at.length()) * widen);
-  } else if (!place && satellite === null) {
+  } else if (satellite === null) {
+    // Every orbit, with the city on the side of the viewer.
     focus = new Vector3();
-    direction = onGlobe(24, 80);
-    distance = 14 * widen;
+    direction = onGlobe(24 * above, (place?.lon ?? 51) + 29);
+    distance = 15.5 * widen ** 0.6;
   } else {
     // From beside the line between the city and the satellite, so that it is not seen end on.
     const position = satellite?.position ?? null;

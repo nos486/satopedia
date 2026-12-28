@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 import { KINDS, LAYERS, type Kind, type Layer } from "@/lib/kinds";
+import { isolate } from "@/lib/format";
 import { LAYER_COLORS } from "./layer-colors";
 
 const choice =
@@ -47,6 +48,7 @@ export function LayerChoice(props: {
 }) {
   const t = useTranslations("layers");
   const layerName = useTranslations("layer");
+  const layerNote = useTranslations("layerNote");
   const name = useId();
   return (
     <fieldset>
@@ -60,7 +62,7 @@ export function LayerChoice(props: {
             <span aria-hidden className="h-7 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: LAYER_COLORS[layer] }} />
             <span className="min-w-0 grow py-1.5 leading-snug">
               {layerName(layer)}
-              <span className="block text-sm font-normal text-muted">{t(`about.${layer}`)}</span>
+              <span className="block text-sm font-normal text-muted">{layerNote(layer).replace(/[\d,]+ km/g, isolate)}</span>
             </span>
             {props.counts && (
               <span className="text-sm font-normal text-muted">{(props.counts[layer] ?? 0).toLocaleString("en")}</span>

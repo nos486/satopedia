@@ -4,8 +4,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Vector3 } from "three";
 import { Link, usePathname } from "@/i18n/navigation";
-import { formatAltitude, formatPosition, localName } from "@/lib/format";
-import { KINDS, LAYERS, type Layer } from "@/lib/kinds";
+import { formatAltitude, formatPosition, isolate, localName } from "@/lib/format";
+import { KINDS, LAYER_KM, LAYERS, type Layer } from "@/lib/kinds";
 import { look } from "@/lib/look";
 import { groupByPosition, wrapLongitude } from "@/lib/satellites";
 import { modelFor } from "@/models/catalog";
@@ -16,7 +16,7 @@ import { CityPicker, placeAt, usePlaceName } from "../city-picker";
 import { TIMES } from "../film/chapters";
 import type { Labels, Picked } from "../film/film";
 import type { Command, SceneHandle } from "../film/film-scene";
-import { faint, layerReach, onRing, ringsOf, type Ring } from "../film/rings";
+import { faint, layerReach, onRing, ringsOf } from "../film/rings";
 import type { Berth } from "../film/space";
 import { FlatBelt } from "../globe/flat-belt";
 import { LAYER_COLORS } from "../layer-colors";
@@ -29,6 +29,14 @@ import { Hint, type HintItem } from "./hint";
 const Scene = lazy(() => import("../film/film-scene"));
 const Finder = lazy(() => import("./finder"));
 
+const kilometres = (km: number) => km.toLocaleString("en");
+/** The heights of the layers that lie between two of them, or at one. */
+const HEIGHTS = Object.fromEntries(
+  LAYERS.map((layer) => {
+    const [low, high] = LAYER_KM[layer] ?? [0, 0];
+    return [layer, high === 0 ? null : `${low === high ? "" : `${kilometres(low)} – `}${kilometres(high)} km`];
+  }),
+);
 const NAMED_LAYERS = ["lowest", "low", "medium", "geostationary", "high"] as const;
 /** How long the film waits for the list of satellites before it starts without them. */
 const PATIENCE = 2500;
@@ -190,7 +198,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   const isIntro = now === INTRO;
   const tick = useCallback(
     (time: number, labels: Labels) => {
-      for (const layer of NAMED_LAYERS) follow(names.current[layer] ?? null, isInSpace ? labels.layers[layer] : null);
+      for (const layer of NAMED_LAYERS) follow(names.current[layer] ?? null, isInSpace ? labels.layers[layer] : null, layer === "lowest");
       follow(names.current.home ?? null, isInSpace ? labels.home : null, true);
       follow(names.current.landmark ?? null, isInSpace ? null : labels.landmark);
       follow(names.current.vertical ?? null, isInSpace ? null : labels.vertical);
@@ -199,7 +207,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
         const { marked } = labels;
         // Beside the edge of the picture it would be cut off.
         const width = root.current!.clientWidth;
-        const isLow = marked !== null && marked.y < 260;
+        const isLow = marked !== null && marked.y < hintBox.current.offsetHeight + BAR;
         follow(hintBox.current, marked && { x: Math.min(width - 128, Math.max(128, marked.x)), y: marked.y }, isLow);
       }
       if (altitude.current) {
@@ -225,17 +233,14 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
     if (!hinted?.isPinned) hiding.current = setTimeout(() => hint(null), REACHABLE);
   };
 
-  const select = useCallback(
-    (next: string | null) => {
+  function select(next: string | null) {
       hint(null);
       setChosen(next);
       setEmptyPosition(null);
       setCommand(SPACE);
       if (next && isNarrow()) setIsFinderOpen(false);
       write(next, filter);
-    },
-    [filter, hint, write],
-  );
+  }
 
   function changeFilter(change: Partial<Filter>) {
     const next = { ...filter, ...change };
@@ -277,11 +282,11 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   const about = (one: string): HintItem[] => {
     const onBelt = satellites.find((s) => s.slug === one);
     if (onBelt) {
-      return [{ slug: one, name: localName(onBelt, locale), about: [formatPosition(wrapLongitude(onBelt.orbitalPosition)), ...onBelt.kinds.map((kind) => kindName(kind))].join(" · ") }];
+      return [{ slug: one, name: localName(onBelt, locale), about: [isolate(formatPosition(wrapLongitude(onBelt.orbitalPosition))), ...onBelt.kinds.map((kind) => kindName(kind))].join(" · ") }];
     }
     const other = spacecraft.find((s) => s.slug === one);
     if (!other) return [];
-    const height = other.perigeeKm === null ? [] : [formatAltitude(other.perigeeKm)];
+    const height = other.perigeeKm === null ? [] : [isolate(formatAltitude(other.perigeeKm))];
     const members = other.members === null ? [] : [t("members", { count: other.members.toLocaleString("en") })];
     return [{ slug: one, name: (locale === "fa" && other.nameFa) || other.name, about: [...members, ...height, ...other.kinds.map((kind) => kindName(kind))].join(" · ") }];
   };
@@ -301,9 +306,6 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   const active = [filter.kind && kindName(filter.kind), filter.layer && layerName(filter.layer)].filter(Boolean).join("، ");
   const label = "pointer-events-none absolute top-0 left-0 rounded-sm bg-night/80 px-2 text-sm font-bold whitespace-nowrap opacity-0";
   const still = isInSpace ? "orbit" : now.view === "film" && now.chapter === "signal" ? "signal" : "home";
-  const named = (name: keyof typeof names.current) => (element: HTMLElement | null) => {
-    names.current[name] = element;
-  };
 
   return (
     <div ref={root} className="fixed inset-0 overflow-hidden bg-night print:hidden">
@@ -351,7 +353,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
           {NAMED_LAYERS.map((layer) => (
             <button
               key={layer}
-              ref={named(layer)}
+              ref={(element) => void (names.current[layer] = element)}
               type="button"
               tabIndex={-1}
               onClick={() => showLayer(layer)}
@@ -359,16 +361,16 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
               style={{ borderColor: LAYER_COLORS[layer] }}
             >
               {layerName(layer)}
-              <span className="block text-xs font-normal text-muted">{t(`height.${layer}`)}</span>
+              <span dir="ltr" className="block text-xs font-normal text-muted">{HEIGHTS[layer]}</span>
             </button>
           ))}
-          <p ref={named("home")} className={label}>
+          <p ref={(element) => void (names.current.home = element)} className={label}>
             <bdi>{place && placeName(place)}</bdi>
           </p>
-          <p ref={named("vertical")} className={`${label} text-signal`}>
+          <p ref={(element) => void (names.current.vertical = element)} className={`${label} text-signal`}>
             {t("vertical")}
           </p>
-          <p ref={named("horizontal")} className={`${label} text-[#7cc7e4]`}>
+          <p ref={(element) => void (names.current.horizontal = element)} className={`${label} text-[#7cc7e4]`}>
             {t("horizontal")}
           </p>
         </div>

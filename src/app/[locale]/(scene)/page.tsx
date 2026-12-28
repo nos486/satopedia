@@ -7,7 +7,7 @@ export default function HomePage() {
   const t = useTranslations("home");
   return (
     <main id="main" tabIndex={-1} className="outline-none">
-      <ClientMessages of={["explorer", "layers", "kind", "layer", "place", "satellitePicker", "suggestions"]}>
+      <ClientMessages of={["explorer", "layers", "kind", "layer", "layerNote", "place", "satellitePicker", "suggestions"]}>
         <Explorer title={t("title")} menu={<SceneMenu />} />
       </ClientMessages>
     </main>
