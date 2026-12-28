@@ -436,6 +436,7 @@
     "nextPass": "Next pass you can see with your eyes: {time}",
     "nowTitle": "Over {place} now",
     "nowEmpty": "None of the satellites whose orbits we have is above the horizon now.",
+    "overNow": "{shown} of the {all} satellites in this choice, all with real orbits, are above you now.",
     "filterEmpty": "No satellite of this choice has a known place in this sky.",
     "noPlace": "We do not have this satellite's place in the sky.",
     "nowNote": "These are the space station, GPS satellites and a selection of the others whose orbits are published, not every satellite that passes over you.",

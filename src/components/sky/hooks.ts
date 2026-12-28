@@ -4,6 +4,7 @@ import { frameAt, sunDirection } from "@/lib/sky/heavens";
 import { famousName } from "@/lib/sky/names";
 import { sight, visibilityOf, visiblePasses, type Pass, type Sighting, type Track, type Visibility } from "@/lib/sky/passers";
 import { phoneDirection } from "@/lib/sky/phone";
+import { above, STEP_MS, type Swarm } from "@/lib/sky/swarm";
 import type { Place } from "@/state/observer";
 import { isLive, liveClock, startAt, timeOf, type Clock } from "./clock";
 import type { SkyView } from "./view";
@@ -27,6 +28,30 @@ export function satellitesOver(tracks: readonly Track[], place: Place, at: numbe
     })
     .sort((a, b) => order.indexOf(a.visibility) - order.indexOf(b.visibility) || b.elevation - a.elevation);
   return { sunHeight, seen };
+}
+
+/** Low satellites climb about 2 degrees in the half minute between two looks, and the clock can run fast. */
+const SOON_UP = -8;
+
+type Over = { swarm: Swarm; place: Place; /** The swarm's indexes of what is up or about to rise. */ near: readonly number[]; /** The highest first. */ up: readonly number[] };
+
+/** Which of thousands of satellites are over a place, looked up again every half minute of the time shown. */
+export function useOver(swarm: Swarm | null, place: Place, now: number | null): Over | null {
+  const [over, setOver] = useState<Over | null>(null);
+  const moment = now === null ? null : Math.floor(now / STEP_MS) * STEP_MS;
+  useEffect(() => {
+    if (!swarm || moment === null) return;
+    let isGone = false;
+    void swarm.step(moment).then(({ from }) => {
+      if (isGone) return;
+      const found = above(from, place, SOON_UP);
+      setOver({ swarm, place, near: found.map(({ index }) => index), up: found.filter(({ elevation }) => elevation > 0).map(({ index }) => index) });
+    });
+    return () => {
+      isGone = true;
+    };
+  }, [swarm, place, moment]);
+  return over && over.swarm === swarm && over.place === place ? over : null;
 }
 
 const HOUR = 3_600_000;

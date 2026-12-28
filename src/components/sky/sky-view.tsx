@@ -10,17 +10,18 @@ import { groupByPosition } from "@/lib/satellites";
 import { azimuthOf, elevationOf } from "@/lib/sky/directions";
 import { frameAt, heavensAt, sunDirection } from "@/lib/sky/heavens";
 import { famousName } from "@/lib/sky/names";
-import { sight, tracksFrom, visibilityOf, type Pass, type Track } from "@/lib/sky/passers";
+import { sight, visibilityOf, type Pass, type Track } from "@/lib/sky/passers";
 import type { modelFor } from "@/models/catalog";
 import type { Place } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { useSkyData } from "@/state/sky";
+import { useSwarm } from "@/state/swarm";
 import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
 import { Slider } from "../ui";
 import { atSpeed, liveClock, startAt, timeOf } from "./clock";
 import { Eyelids } from "./eyelids";
-import { mayFollowPhone, nextNight, satellitesOver, usePasses, usePhone, useSkyClock } from "./hooks";
+import { mayFollowPhone, nextNight, satellitesOver, useOver, usePasses, usePhone, useSkyClock } from "./hooks";
 import { EyeIcon, Icon } from "./icons";
 import { SkyMap } from "./sky-map";
 import { SceneSurface } from "./surface";
@@ -40,9 +41,11 @@ const isOf = (one: { kinds: readonly Kind[]; layer: OrbitLayer | null }, kind: K
 
 export type SkyViewProps = {
   place: Place;
-  /** The slug of the chosen satellite. */
+  /** The slug of the chosen satellite, or of its fleet. */
   selected: string | null;
-  onSelect: (slug: string | null) => void;
+  /** Which member of a fleet is chosen, by catalogue number. */
+  member?: number | null;
+  onSelect: (slug: string | null, member?: number | null) => void;
   /** Show only satellites of this kind or in this layer. Null shows all. */
   kind: Kind | null;
   layer: OrbitLayer | null;
@@ -54,7 +57,7 @@ export type SkyViewProps = {
  * The sky as the visitor sees it from the roofs of their city, to be mounted inside another scene's page. It fills its
  * parent. Its controls stand in the bottom left corner, and what it says about the chosen satellite under the top bar.
  */
-export default function SkyView({ place, selected, onSelect, kind, layer, intro = false }: SkyViewProps) {
+export default function SkyView({ place, selected, member = null, onSelect, kind, layer, intro = false }: SkyViewProps) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const tScene = useTranslations("scene");
@@ -71,7 +74,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
   const [phone, setPhone] = useState<"off" | "on" | "failed">("off");
   const [isWide, setIsWide] = useState(true);
   /** What the visitor tapped. A page can stand for many satellites, and the Moon has none. */
-  const [picked, setPicked] = useState<{ target: Target; slug: string | null } | null>(null);
+  const [picked, setPicked] = useState<{ target: Target; slug: string | null; member: number | null } | null>(null);
   const viewRef = useRef<Engine | null>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const { clockRef, now, ahead, live, speed, setClock } = useSkyClock();
@@ -84,21 +87,23 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
     return () => media.removeEventListener("change", follow);
   }, []);
 
-  const tracks = useMemo(() => (sky.state === "ready" ? tracksFrom(sky.data) : []), [sky]);
-  const pages = sky.state === "ready" ? sky.data.pages : null;
+  const swarm = useSwarm();
+  const over = useOver(swarm, place, now);
   const groups = useMemo(
     () => (list.state === "ready" ? groupByPosition(list.satellites.filter((s) => s.status !== "retired")) : []),
     [list],
   );
 
   const target = useMemo<Target | null>(() => {
-    if (picked && picked.slug === selected) return picked.target;
+    if (picked && picked.slug === selected && (member === null || picked.member === member)) return picked.target;
+    if (member !== null) return { kind: "passer", id: member };
     if (!selected) return null;
     const position = groups.find(({ satellites }) => satellites.some(({ slug }) => slug === selected))?.position;
     if (position !== undefined) return { kind: "belt", position };
-    const id = pages && Object.entries(pages).find(([, page]) => page.slug === selected)?.[0];
-    return id ? { kind: "passer", id: Number(id) } : null;
-  }, [picked, selected, groups, pages]);
+    // Of a fleet no single one is meant.
+    const index = swarm?.slugs.indexOf(selected) ?? -1;
+    return swarm && index >= 0 && swarm.slugs.indexOf(selected, index + 1) < 0 ? { kind: "passer", id: swarm.ids[index]! } : null;
+  }, [picked, selected, member, groups, swarm]);
 
   const shownGroups = useMemo(
     () =>
@@ -110,16 +115,24 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
     [groups, kind, layer, target],
   );
   const positions = useMemo(() => shownGroups.map(({ position, satellites }) => ({ position, count: satellites.length })), [shownGroups]);
-  const shownTracks = useMemo(
-    () =>
-      tracks.filter(({ id }) => {
-        if (target?.kind === "passer" && target.id === id) return true;
-        const page = pages?.[id];
-        // Without a page nobody has said what it is for or where it belongs.
-        return page ? isOf(page, kind, layer) : kind === null && layer === null;
-      }),
-    [tracks, pages, kind, layer, target],
+  /** A chosen fleet, such as Starlink, stands alone in the sky. */
+  const fleet = selected && !target && swarm?.slugs.includes(selected) ? selected : null;
+  const fits = useCallback(
+    (index: number) => {
+      const { slugs, kinds, layers } = swarm!;
+      if (fleet) return slugs[index] === fleet;
+      return isOf({ kinds: kinds[index]!, layer: layers[index]! }, kind, layer);
+    },
+    [swarm, fleet, kind, layer],
   );
+  const chosenIndex = useMemo(() => (target?.kind === "passer" && swarm ? swarm.indexOf(target.id) : -1), [target, swarm]);
+  // The same satellites as half a minute ago are the same list, so that the scene keeps what it knows of them.
+  const nearby = over ? [...new Set([...over.near.filter(fits), ...(chosenIndex < 0 ? [] : [chosenIndex])])].sort((a, b) => a - b).join() : "";
+  const shownTracks = useMemo(() => (nearby && swarm ? nearby.split(",").map((index) => swarm.orbit(Number(index))) : []), [nearby, swarm]);
+  const chosenTrack = useMemo(() => (chosenIndex < 0 || !swarm ? null : swarm.orbit(chosenIndex)), [chosenIndex, swarm]);
+  const famous = useMemo(() => (swarm ? swarm.ids.flatMap((id, index) => (famousName(id) ? [swarm.orbit(index)] : [])) : []), [swarm]);
+  const upCount = over?.up.filter(fits).length ?? 0;
+  const allCount = useMemo(() => (swarm ? swarm.ids.filter((_, index) => fits(index)).length : 0), [swarm, fits]);
 
   const passerName = useCallback(
     (track: Pick<Track, "id" | "name">) => {
@@ -146,8 +159,8 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
           const one = here?.find(({ slug }) => slug === selected) ?? here?.[0];
           return one ? craftModel({ nameEn: one.nameEn, purpose: one.purpose }) : null;
         }
-        const track = tracks.find(({ id }) => id === chosen.id);
-        return track ? craftModel({ nameEn: track.name, noradId: track.id, purpose: pages?.[track.id]?.purpose ?? null }) : null;
+        const index = swarm?.indexOf(chosen.id) ?? -1;
+        return swarm && index >= 0 ? craftModel({ nameEn: swarm.names[index]!, noradId: chosen.id, purpose: swarm.purposes[index]! }) : null;
       },
       text: {
         wind: (azimuth) => tWind(windOf(azimuth)),
@@ -162,23 +175,27 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, kind, layer, target, still, isWide, groups, shownGroups, tracks, pages, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, kind, layer, target, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
   const pace = speed === 1 ? 5000 : 30_000;
   const moment = now === null ? null : Math.floor(now / pace) * pace;
-  const over = useMemo(() => (moment === null || !onlyEyes ? null : satellitesOver(shownTracks, place, moment)), [shownTracks, place, moment, onlyEyes]);
-  const passes = usePasses(tracks, place);
+  const seen = useMemo(() => (moment === null || !onlyEyes ? null : satellitesOver(shownTracks, place, moment)), [shownTracks, place, moment, onlyEyes]);
+  const passes = usePasses(famous, place);
 
   function choose(next: Target | null) {
     if (phone === "on") setPhone("off");
     setOpen(null);
     let slug: string | null = null;
     if (next?.kind === "belt") slug = shownGroups.find(({ position }) => position === next.position)?.satellites[0]?.slug ?? null;
-    if (next?.kind === "passer") slug = pages?.[next.id]?.slug ?? null;
-    setPicked(next && { target: next, slug });
-    if (slug !== selected) onSelect(slug);
+    let number: number | null = null;
+    if (next?.kind === "passer" && swarm) {
+      slug = swarm.slugs[swarm.indexOf(next.id)] ?? null;
+      if (slug && swarm.slugs.indexOf(slug) !== swarm.slugs.lastIndexOf(slug)) number = next.id;
+    }
+    setPicked(next && { target: next, slug, member: number });
+    if (slug !== selected || number !== member) onSelect(slug, number);
   }
 
   function watch(pass: Pass) {
@@ -199,9 +216,9 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
     [locale],
   );
   const sunHeight = useMemo(() => (moment === null ? null : elevationOf(sunDirection(frameAt(place, new Date(moment))))), [place, moment]);
-  const visibleCount = over?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
+  const visibleCount = seen?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
   const canDraw = webGl === true && !hasFailed;
-  const isEmpty = (kind !== null || layer !== null) && sky.state !== "loading" && positions.length === 0 && shownTracks.length === 0;
+  const isEmpty = (kind !== null || layer !== null) && sky.state !== "loading" && positions.length === 0 && over !== null && allCount === 0;
 
   return (
     <div role="region" aria-label={t("title")} className="absolute inset-0 overflow-hidden bg-night">
@@ -230,10 +247,10 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
             target={target}
             place={place}
             at={now}
-            tracks={tracks}
+            track={chosenTrack}
             passes={passes}
-            name={target.kind === "passer" && !selected ? passerName(tracks.find(({ id }) => id === target.id) ?? { id: target.id, name: "" }) : null}
-            onClose={selected ? null : () => choose(null)}
+            name={chosenTrack && (!selected || (picked?.member ?? member) !== null) ? passerName(chosenTrack) : null}
+            onClose={selected && !chosenTrack ? null : () => choose(null)}
           />
         ) : (
           <p role="status" className="max-w-md rounded-sm bg-night/75 px-3 py-1 text-center text-sm empty:hidden">
@@ -241,6 +258,8 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
               ? t("filterEmpty")
               : onlyEyes && sunHeight !== null
                 ? `${t(`eyeNote.${sunHeight > -1 ? "day" : sunHeight > -12 ? "twilight" : "night"}`)} ${sky.state === "ready" ? t("eyeNote.satellites", { count: visibleCount, shown: String(visibleCount) }) : ""}`
+                : fleet || kind !== null || layer !== null
+                  ? over && allCount > 0 ? t("overNow", { shown: upCount.toLocaleString("en"), all: allCount.toLocaleString("en") }) : null
                 : selected && list.state !== "loading" && sky.state !== "loading"
                   ? t("noPlace")
                   : null}
@@ -290,7 +309,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
           <Panel title={t("passesTitle")} onClose={() => setOpen(null)}>
             {sky.state === "loading" || (sky.state === "ready" && passes === null) ? (
               <p className="text-muted">{t("passesLoading")}</p>
-            ) : sky.state === "failed" || tracks.length === 0 ? (
+            ) : sky.state === "failed" || famous.length === 0 ? (
               <p className="text-muted">{t("failed")}</p>
             ) : passes!.length === 0 ? (
               <p>{t("passesNone")}</p>
@@ -395,7 +414,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 /** Whether the visitor can see the chosen thing with their own eyes, and where to look. `name` is for what has no page. */
-function Seen({ target, place, at, tracks, passes, name, onClose }: { target: Target; place: Place; at: number | null; tracks: readonly Track[]; passes: Pass[] | null; name: string | null; onClose: (() => void) | null }) {
+function Seen({ target, place, at, track, passes, name, onClose }: { target: Target; place: Place; at: number | null; track: Track | null; passes: Pass[] | null; name: string | null; onClose: (() => void) | null }) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const locale = useLocale();
@@ -410,7 +429,6 @@ function Seen({ target, place, at, tracks, passes, name, onClose }: { target: Ta
     where = look(place.lat, place.lon, target.position);
     status = where.elevation > 0 ? t("status.belt") : t("status.below");
   } else if (target.kind === "passer") {
-    const track = tracks.find(({ id }) => id === target.id);
     const position = track?.seenAt(frame, place);
     if (!track || !position) status = t("noPlace");
     else {

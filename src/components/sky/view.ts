@@ -89,7 +89,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   camera.rotation.order = "YXZ";
   const dome = createDome();
   const moon = createMoon();
-  const glints = createGlints(700);
+  const glints = createGlints(3000);
   const belt = createRibbon(200, "#f0b23e", "belt");
   const path = createRibbon(260, "#ffe3a3", "path");
   const trails = Array.from({ length: TRAILS }, () => createRibbon(16, "#bfe6ff", "trail"));
@@ -163,9 +163,16 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       if (elevation > -1) beltLine.push(toward(azimuth, elevation));
     }
     belt.set(beltLine);
-    moving = settings.tracks.map((track) => ({ track, from: NaN, to: NaN, a: null, b: null, now: null, sight: null, trail: [], trailAt: NaN }));
+    moving = [];
+    setTracks();
     pathFor = "";
     heavensAtTime = NaN;
+  }
+
+  /** Satellites that were there before keep what is known of them. */
+  function setTracks() {
+    const before = new Map(moving.map((one) => [one.track, one]));
+    moving = settings.tracks.map((track) => before.get(track) ?? ({ track, from: NaN, to: NaN, a: null, b: null, now: null, sight: null, trail: [], trailAt: NaN }));
   }
 
   function setPositions() {
@@ -214,24 +221,37 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   /** Works out where every satellite is, a step ahead, and moves it evenly in between. */
   function moveSatellites(frame: Frame, at: number, speed: number) {
     const { place } = settings;
-    const ahead = MathUtils.clamp(Math.abs(speed) * 300, 1000, 20_000);
+    // In 5 seconds the way of a low satellite is straight to within 100 m.
+    const ahead = MathUtils.clamp(Math.abs(speed) * 300, 5000, 20_000);
+    const frames = new Map<number, Frame>([[at, frame]]);
+    const frameOf = (moment: number) => {
+      const known = frames.get(moment) ?? frameAt(place, new Date(moment));
+      frames.set(moment, known);
+      return known;
+    };
+    let trailed = 0;
     for (const one of moving) {
       if (!(at >= one.from && at <= one.to)) {
         // Different satellites take their turn at different moments, so that no frame has to do them all.
-        const step = Number.isNaN(one.from) ? ahead * Math.random() + 1 : ahead;
-        [one.from, one.to] = [at, at + step];
-        one.a = one.track.seenAt(frame, place);
-        one.b = one.track.seenAt(frameAt(place, new Date(at + step)), place);
+        const isNext = at > one.to && at - one.to < ahead / 2;
+        const from = isNext ? one.to : at;
+        const until = from + (Number.isNaN(one.from) ? Math.ceil(Math.random() * 10) * (ahead / 10) : ahead);
+        one.a = isNext ? one.b : one.track.seenAt(frame, place);
+        one.b = one.track.seenAt(frameOf(until), place);
+        [one.from, one.to] = [from, until];
       }
       const { a, b } = one;
       const share = (at - one.from) / (one.to - one.from);
       one.now = a && b ? [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share] : null;
       one.sight = one.now && one.now[1] > 0 ? sight(one.track, one.now, sun.toArray()) : null;
-      if (one.sight && !(Math.abs(at - one.trailAt) < TRAIL_STEP / 2)) {
+      // Only a few leave a trail, or a sky full of them would be all lines.
+      const hasTrail = one.sight !== null && trailed++ < TRAILS;
+      if (!hasTrail) one.trail = [];
+      if (hasTrail && !(Math.abs(at - one.trailAt) < TRAIL_STEP / 2)) {
         one.trailAt = at;
         one.trail = [];
         for (let k = 12; k >= 1; k--) {
-          const was = one.track.seenAt(frameAt(place, new Date(at - k * TRAIL_STEP)), place);
+          const was = one.track.seenAt(frameOf(at - k * TRAIL_STEP), place);
           if (was && was[1] > 0) one.trail.push(unit(was));
         }
       }
@@ -282,7 +302,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       const before = settings;
       settings = next;
       const moved = before.place.lat !== next.place.lat || before.place.lon !== next.place.lon;
-      if (moved || before.tracks !== next.tracks) setPlace(next.place);
+      if (moved) setPlace(next.place);
+      else if (before.tracks !== next.tracks) setTracks();
       if (moved || before.positions !== next.positions) setPositions();
       if (!sameTarget(before.target, next.target)) setTarget(next.target);
       if (moved && !next.target) {
