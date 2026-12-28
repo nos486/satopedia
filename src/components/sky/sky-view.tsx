@@ -241,7 +241,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         )
       )}
 
-      <div className={`pointer-events-none absolute inset-x-3 top-18 z-10 flex justify-center ${target ? "md:right-[26.250rem]" : ""}`}>
+      <div className={`pointer-events-none absolute inset-x-3 top-18 z-10 flex justify-center max-md:top-34 ${target ? "md:right-[26.250rem]" : ""}`}>
         {target ? (
           <Seen
             target={target}
