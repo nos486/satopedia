@@ -24,7 +24,7 @@ const BOARD = 0.03;
 export default function LnbScene({ vertical, highBand, single, paused, labels }: Props) {
   const oscillator = new Vector3(single ? 0.95 : highBand ? 1.25 : 0.65, 0.12, 0.85);
   return (
-    <Stage animated={!paused} camera={{ position: [-1.6, 3.1, 5.4], fov: 38 }}>
+    <Stage minAspect={1.6} animated={!paused} camera={{ position: [-1.6, 3.1, 5.4], fov: 38 }}>
       <hemisphereLight args={["#ffffff", "#2b373e", 1.7]} />
       <directionalLight position={[-2, 5, 3]} intensity={2.2} />
       <group position={[-0.2, -0.2, 0]}>

@@ -74,12 +74,13 @@ export function DishTrainer({ target }: { target: Pose }) {
 
   return (
     <section aria-labelledby="trainer-title">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 id="trainer-title" className="text-2xl font-bold">
           {t("trainerTitle")}
         </h2>
         <Choice
           legend={t("mode")}
+          hideLegend
           name="mode"
           value={mode}
           options={[
@@ -93,7 +94,7 @@ export function DishTrainer({ target }: { target: Pose }) {
       <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_20rem]">
         <SceneFrame
           label={t("sceneLabel")}
-          fallback={null}
+          fallback={<DishDiagrams pose={pose} target={target} />}
           className="-mx-4 h-96 overflow-hidden bg-panel sm:mx-0 lg:h-[30rem]"
         >
           <Scene
@@ -107,21 +108,29 @@ export function DishTrainer({ target }: { target: Pose }) {
 
         {mode === "show" ? (
           <div>
-            <button type="button" onClick={play} className={styles.primary}>
-              {t("play")}
-            </button>
-            <ol className="mt-6 space-y-4">
-              {STEPS.map((key) => (
+            <ol className="space-y-6">
+              {STEPS.map((key, index) => (
                 <li
                   key={key}
                   aria-current={step === key ? "step" : undefined}
-                  className="border-s-4 border-line ps-4 aria-[current=step]:border-signal"
+                  className="group grid grid-cols-[2.25rem_1fr] gap-x-4"
                 >
-                  <p className="font-bold">{t(`show.${key}.title`)}</p>
-                  <p className="text-sm text-muted">{t(`show.${key}.text`)}</p>
+                  <span
+                    aria-hidden
+                    className="grid size-9 place-items-center rounded-full border border-muted font-bold group-aria-[current=step]:border-signal group-aria-[current=step]:bg-signal group-aria-[current=step]:text-night"
+                  >
+                    {index + 1}
+                  </span>
+                  <div>
+                    <p className="font-bold">{t(`show.${key}.title`)}</p>
+                    <p className="mt-1 text-sm text-muted">{t(`show.${key}.text`)}</p>
+                  </div>
                 </li>
               ))}
             </ol>
+            <button type="button" onClick={play} className={`mt-8 w-full sm:max-lg:w-auto ${styles.primary}`}>
+              {t("play")}
+            </button>
           </div>
         ) : (
           <div className="space-y-4">
@@ -174,10 +183,6 @@ export function DishTrainer({ target }: { target: Pose }) {
             </p>
           </div>
         )}
-      </div>
-
-      <div className="mt-8">
-        <DishDiagrams pose={pose} target={target} />
       </div>
     </section>
   );

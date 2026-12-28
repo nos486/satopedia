@@ -44,6 +44,7 @@ export function Choice<T extends string>({
   value,
   onChange,
   className = "",
+  hideLegend = false,
 }: {
   legend: string;
   name: string;
@@ -51,15 +52,17 @@ export function Choice<T extends string>({
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  /** Leaves the legend to screen readers, where the options speak for themselves. */
+  hideLegend?: boolean;
 }) {
   return (
     <fieldset className={className}>
-      <legend className={styles.label}>{legend}</legend>
+      <legend className={hideLegend ? "sr-only" : styles.label}>{legend}</legend>
       <div className="flex flex-wrap gap-px overflow-hidden rounded-sm border border-muted bg-muted">
         {options.map((option) => (
           <label
             key={option.value}
-            className="flex min-h-12 grow cursor-pointer items-center justify-center bg-panel px-4 py-2 has-checked:bg-signal has-checked:font-bold has-checked:text-night has-focus-visible:-outline-offset-4 has-focus-visible:outline-2 has-focus-visible:outline-ink"
+            className="flex min-h-11.5 grow cursor-pointer items-center justify-center bg-panel px-4 py-2 has-checked:bg-signal has-checked:font-bold has-checked:text-night has-focus-visible:-outline-offset-4 has-focus-visible:outline-2 has-focus-visible:outline-ink"
           >
             <input
               type="radio"
