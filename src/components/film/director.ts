@@ -1,7 +1,7 @@
 import { MathUtils } from "three";
-import { TIMES, type Chapter } from "./chapters";
+import { LANDING, TIMES, type Chapter } from "./chapters";
 import type { Frame } from "./film";
-import { blendViews, exploreView, overview, setStage, viewAt, type Goal, type Spot, type Stage, type Turned, type View } from "./shots";
+import { blendViews, exploreView, landingAt, overview, setStage, viewAt, type Goal, type Look, type Spot, type Stage, type Turned, type View } from "./shots";
 import type { Ring } from "./rings";
 import { SWING, type Show } from "./space";
 
@@ -52,6 +52,13 @@ function exploreShow({ place, satellite, isClose, reach, isBeltShown }: Explorin
   };
 }
 
+/** On the way down the orbits stay behind, and only the satellite on the line to the home remains until space ends. */
+const landingShow = (from: Show): Show => ({ ...from, layers: 0, orbits: 0, trail: 0, belt: 0, scale: 0, rays: 0, hero: 0, vertical: 0, swing: 0 });
+/** Seconds in which the camera gets onto the way down, or leaves the way up for what the visitor looked at. */
+const JOINING = 2.4;
+/** The moment of the landing from which the camera only has to look up. */
+const ON_ROOF = LANDING.seconds * 0.8;
+
 function blendFrames(from: Frame, to: Frame, amount: number): Frame {
   const show = { ...to.show };
   for (const key of Object.keys(show) as (keyof Show)[]) show[key] = mix(from.show[key], to.show[key], amount);
@@ -97,6 +104,8 @@ export function createDirector() {
   let flight: { from: Frame; passed: number; seconds: number } | null = null;
   /** The way up on a move from one city to another. The new one takes over when neither can be seen. */
   let journey: { from: View; to: View; passed: number; next: Stage; onArrive: () => void } | null = null;
+  /** The way onto the roof: `passed` runs to its end, or back to its start when the visitor leaves. */
+  let landing: { look: Look; passed: number; isLeaving: boolean; from: Frame | null; joined: number } | null = null;
   let turned = { ...STILL };
   let wanted = { ...STILL };
 
@@ -138,8 +147,33 @@ export function createDirector() {
       journey = { from: last.view, to: overview(stage, next.place), passed: 0, next, onArrive };
     },
 
+    /** Lands on the roof of the home and looks up to the sky from there. */
+    land(look: Look, isInstant = false) {
+      flight = null;
+      journey = null;
+      landing = {
+        look,
+        // Whoever turns around on the way up falls from where they are, and from a roof there is no way down.
+        passed: isInstant ? LANDING.seconds : (landing?.passed ?? (isNearGround() ? ON_ROOF : 0)),
+        isLeaving: false,
+        joined: landing ? JOINING : 0,
+        from: last && !landing && !isInstant ? { ...last, view: moved(last.view, stage.toGlobe, stage.back) } : null,
+      };
+      exploring = exploring ?? { place: stage.place, satellite: null, isClose: false, reach: null, isUp: false, isBeltShown: true, rings: [], offset: { x: 0, y: 0 } };
+    },
+
+    /** Leaves the roof the way the camera came, beginning with the look that the visitor ended with. */
+    leave(look: Look) {
+      if (landing) landing = { ...landing, look, isLeaving: true };
+    },
+    /** Where the camera of the roof looks now, and how far the way to it has come, in seconds; null anywhere else. */
+    get landing(): { look: Look; passed: number; isLeaving: boolean } | null {
+      return landing && { ...landing, look: landingAt(landing.passed, landing.look).look };
+    },
+
     /** Goes to a part of the film and plays on from there. */
     open(chapter: Chapter, isInstant = false) {
+      landing = null;
       const wasFilm = exploring === null;
       // The way up from the roofs is the best part of the film; it is never skipped.
       const climbs = chapter === "orbit" && wasFilm && time < TIMES.orbit;
@@ -207,6 +241,10 @@ export function createDirector() {
         return { frame: last, isMoving: true };
       }
 
+      if (landing) landing.passed = isInstant ? (landing.isLeaving ? 0 : LANDING.seconds) : MathUtils.clamp(landing.passed + (landing.isLeaving ? -seconds : seconds), 0, LANDING.seconds);
+      if (landing) landing.joined += seconds;
+      if (landing?.isLeaving && landing.passed === 0) landing = null;
+
       const step = isInstant ? 1 : 1 - Math.exp(-9 * seconds);
       let isTurning = false;
       for (const key of ["yaw", "pitch", "zoom"] as const) {
@@ -230,6 +268,15 @@ export function createDirector() {
       if (flight) {
         const from = { ...flight.from, view: moved(flight.from.view, stage.fromGlobe, stage.turn) };
         frame = blendFrames(from, frame, MathUtils.smootherstep(flight.passed / flight.seconds, 0, 1));
+      }
+      if (landing) {
+        const { passed, look, isLeaving, from, joined } = landing;
+        const onWay = isLeaving ? passed : joined;
+        const start = isLeaving || !from ? frame : { ...from, view: moved(from.view, stage.fromGlobe, stage.turn) };
+        const way: Frame = { view: landingAt(passed, look).view, show: landingShow(frame.show), offset: { x: 0, y: 0 } };
+        frame = onWay < JOINING ? blendFrames(start, way, MathUtils.smootherstep(onWay / JOINING, 0, 1)) : way;
+        last = frame;
+        return { frame, isMoving: !isInstant && (isLeaving || passed < LANDING.seconds) };
       }
       last = frame;
       return { frame, isMoving: flight !== null || (isTurning && !isInstant) };

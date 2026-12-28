@@ -2,7 +2,7 @@ import { MathUtils, Matrix4, Vector3 } from "three";
 import { look, ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
 import { landmarkFor } from "@/models/landmarks";
 import { onGlobe } from "../globe/geometry";
-import { TIMES } from "./chapters";
+import { LANDING, TIMES } from "./chapters";
 
 /*
  * The film is one camera move from a rooftop to the satellites and back into the signal. Everything in it
@@ -325,6 +325,36 @@ export function exploreView(stage: Stage, aspect: number, { place, satellite, is
   const eye = onGlobe(lat, lon).multiplyScalar(distance * turned.zoom).add(focus);
   if (eye.length() < floor) eye.setLength(floor);
   return { focus: stage.fromGlobe(focus), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };
+}
+
+/** Where someone looks from the roof: degrees from true north, above the horizon, and from the top to the bottom of the picture. */
+export type Look = { azimuth: number; elevation: number; fov: number };
+/** Eyes of someone who stands on the roof of the home, in metres. */
+const EYE = 7.85;
+/** Where the way down starts, in metres. */
+const HIGH = 1.1e7;
+
+/**
+ * The way from space onto the roof, `passed` seconds after its start: straight down over the city, and then the
+ * camera tilts up to the sky without a stop.
+ */
+export function landingAt(passed: number, look: Look): { view: View; look: Look; height: number } {
+  const share = MathUtils.clamp(passed / LANDING.seconds, 0, 1);
+  // By factors, as all long ways: the ground comes closer at an even pace to the eye, and slows down over the roof.
+  const fallen = mix(Math.min(1, share / 0.92), MathUtils.smoothstep(share, 0, 0.92), 0.6);
+  const height = EYE + HIGH ** (1 - fallen) - fallen;
+  const tilt = MathUtils.smoothstep(share, 0.52, 1);
+  const now: Look = {
+    azimuth: look.azimuth,
+    // Never exactly down, where no direction would be up in the picture.
+    elevation: mix(-89.5, look.elevation, tilt),
+    fov: mix(38, look.fov, tilt),
+  };
+  const eye = new Vector3(0, height * METRE, 0);
+  const direction = toward(now.azimuth, now.elevation);
+  const up = toward(now.azimuth, now.elevation + 90);
+  const focus = eye.clone().addScaledVector(direction, Math.max(height, 60) * METRE);
+  return { view: { eye, focus, up, fov: now.fov }, look: now, height: height / 1000 };
 }
 
 /** Where the camera is at a moment of the film. */
