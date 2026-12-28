@@ -125,7 +125,20 @@ function Facts({ details: s }: { details: SatelliteDetails }) {
       ),
     ],
   ];
-  if (s.orbitalPosition !== null) rows.push([t("facts.position"), latin(formatPosition(wrapLongitude(s.orbitalPosition)))]);
+  const { trust } = s;
+  const withNote = (value: ReactNode, note: ReactNode) => (
+    <>
+      {value}
+      {note && <span className="block text-sm text-muted">{note}</span>}
+    </>
+  );
+  if (s.orbitalPosition !== null) {
+    const date = s.verifiedAt ? isolate(s.verifiedAt.slice(0, 10)) : "";
+    rows.push([
+      t("facts.position"),
+      withNote(latin(formatPosition(wrapLongitude(s.orbitalPosition))), trust.position && t(`positionNote.${trust.position}`, { date })),
+    ]);
+  }
   if (s.measured) {
     const { longitude, inclination, date } = s.measured;
     rows.push([
@@ -141,7 +154,7 @@ function Facts({ details: s }: { details: SatelliteDetails }) {
   if (s.perigeeKm !== null && s.apogeeKm !== null) {
     rows.push([
       other(isFleet ? "facts.usualHeight" : "facts.height"),
-      other("heightRange", { low: km(s.perigeeKm), high: km(s.apogeeKm) }),
+      withNote(other("heightRange", { low: km(s.perigeeKm), high: km(s.apogeeKm) }), trust.orbit && other(`orbitNote.${trust.orbit}`)),
     ]);
   }
   if (s.inclination !== null) rows.push([other("facts.inclination"), latin(formatAngle(s.inclination))]);
@@ -161,7 +174,15 @@ function Facts({ details: s }: { details: SatelliteDetails }) {
     [t("facts.operator"), <bdi key="v">{s.operator}</bdi>],
     [t("facts.country"), s.country ? <bdi key="v">{ownerName(s.country, locale)}</bdi> : unknown],
   );
-  if (s.status) rows.push([t("facts.status"), statusName(s.status)]);
+  if (s.status) {
+    const said = s.service && (
+      <>
+        <bdi>{locale === "fa" ? s.service.fa : s.service.en}</bdi>{" "}
+        <bdi>{t("serviceSource", { source: isolate(s.service.source) })}</bdi>
+      </>
+    );
+    rows.push([t("facts.status"), withNote(statusName(s.status), said ?? (trust.service !== "known" && t(`serviceNote.${trust.service}`)))]);
+  }
   rows.push([isFleet ? other("facts.firstLaunch") : t("facts.launch"), latin(s.launchDate)]);
   if (isFleet) rows.push([other("facts.lastLaunch"), latin(s.lastLaunchDate)]);
   // The catalogues say nothing about these for many satellites, so they are left out where unknown.

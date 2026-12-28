@@ -3,7 +3,7 @@ import { and, desc, eq, getTableColumns, gt, isNotNull, notExists, sql } from "d
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import type { SYNC_SOURCES } from "@/db/options";
-import { articles, orbits, photos, reviewItems, satellites, skyOrbits, spacecraft, syncRuns, transponders } from "@/db/schema";
+import { articles, content, orbits, photos, reviewItems, satellites, skyOrbits, spacecraft, syncRuns, transponders } from "@/db/schema";
 import { packed } from "@/lib/sky/passers";
 import { subjectOf } from "@/lib/spacecraft";
 import { COVERAGE_VERSION } from "@/data/coverage";
@@ -156,13 +156,21 @@ async function fetchGcat(fetcher: Fetcher): Promise<GcatFiles> {
 async function syncGcat(db: Db, userId: string, files: GcatFiles) {
   const sources = readGcat(files);
   if (sources.length < MIN_SATELLITES) throw new SourceError("tooFew", String(sources.length));
-  const [saved, positions, items] = await db.batch([
+  const [saved, positions, items, tuned, written] = await db.batch([
     db.select().from(satellites),
     db.selectDistinct({ position: transponders.orbitalPosition }).from(transponders),
     db.select({ id: reviewItems.id, dismissed: reviewItems.dismissed }).from(reviewItems),
+    db.selectDistinct({ slug: transponders.satelliteSlug }).from(transponders),
+    db.select({ slug: content.slug }).from(content),
   ]);
   const dismissed = new Set(items.filter((item) => item.dismissed).map((item) => item.id));
-  const { changes, reviews, counts } = planCatalogue(saved, sources, positions.map((row) => row.position), dismissed);
+  const { changes, reviews, counts } = planCatalogue(
+    saved,
+    sources,
+    positions.map((row) => row.position),
+    dismissed,
+    new Set([...tuned, ...written].flatMap((row) => row.slug ?? [])),
+  );
   await applyChanges(db, userId, "sync", changes);
 
   const updatedAt = new Date().toISOString();

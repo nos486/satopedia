@@ -1,4 +1,5 @@
 import type { PURPOSES } from "@/db/options";
+import { NAMES, OPERATORS } from "@/data/corrections";
 import { IN_RING } from "@/data/ring";
 import { SourceError } from "./source-error";
 
@@ -124,10 +125,20 @@ export function organizationNames(orgs: string): (codes: string) => string | nul
   };
 }
 
+/** GCAT's name of an owner, or the one name that the site uses for all its branches. */
+export function operatorNames(orgs: string): (codes: string) => string {
+  const nameOf = organizationNames(orgs);
+  return (codes) => {
+    const name = nameOf(codes) ?? "?";
+    return OPERATORS[name] ?? name;
+  };
+}
+
 /** The working payloads in geosynchronous orbit. */
 export function readGcat(files: GcatFiles): GcatSatellite[] {
   const orbits = new Map([...readTable("geotab", files.geotab)].map((row) => [row.JCAT, row]));
   const organization = organizationNames(files.orgs);
+  const operator = operatorNames(files.orgs);
   const found: GcatSatellite[] = [];
   for (const row of readTable("active", files.active)) {
     // S is the US catalogue, whose number is the NORAD ID. Other letters have no NORAD ID.
@@ -144,8 +155,8 @@ export function readGcat(files: GcatFiles): GcatSatellite[] {
     const measuredAt = gcatDate(orbit?.ODate ?? "");
     found.push({
       noradId: Number(number),
-      name: row.Name,
-      operator: organization(row.Owner) ?? "?",
+      name: NAMES[Number(number)]?.name ?? row.Name,
+      operator: operator(row.Owner),
       launchDate: gcatDate(row.LaunchDate),
       cosparId: /^\d{4}-\d{3}[A-Z]{1,3}$/.test(row.Piece) ? row.Piece : null,
       purpose: PURPOSE_OF[row.Category.split("/")[0]!.replace("*", "")] ?? null,

@@ -232,6 +232,7 @@ export const text = {
       version: "نسخه داده",
       updated: "به‌روزشده",
       review: "نیازمند بررسی",
+      merged: "تکراری، یکی شد",
       drifting: "در حال جابه‌جایی، اضافه نشد",
     } as Record<string, string>,
     done: "به‌روزرسانی انجام شد.",

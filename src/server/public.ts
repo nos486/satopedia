@@ -4,12 +4,14 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { getDb, type Db } from "@/db";
 import { articles, content, coverage, orbits, photos, satellites, spacecraft } from "@/db/schema";
+import { serviceOf } from "@/data/corrections";
 import { isAtPosition } from "@/lib/coverage";
 import { groupOf } from "@/lib/groups";
 import { kindsOf, layerOf, type Kind, type Layer } from "@/lib/kinds";
 import { isForCommunications, photoAddress, type Photo, type SatelliteDetails, type SatelliteSummary } from "@/lib/satellites";
 import { subjectOf, type SpacecraftSummary } from "@/lib/spacecraft";
 import type { SkyData } from "@/lib/sky/passers";
+import { orbitTrust, ringTrust } from "@/lib/trust";
 import type { CoverageSummary } from "@/lib/suggest";
 import { isOneOf, type Content, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
@@ -203,6 +205,7 @@ async function readFacts(slug: string) {
     ]);
     return {
       ...ring,
+      trust: { ...ringTrust(ring, Date.now()), orbit: null },
       members: null,
       lastLaunchDate: null,
       perigeeKm: null,
@@ -217,8 +220,10 @@ async function readFacts(slug: string) {
   }
   const other = await readSpacecraft(slug);
   if (!other || other === "missing") return other;
+  const service = other.members === null ? serviceOf(other) : null;
   return {
     ...other,
+    trust: { service: service ? ("known" as const) : ("guess" as const), position: null, orbit: orbitTrust(other) },
     nameEn: other.name,
     nameFa: null,
     descriptionEn: null,
@@ -229,7 +234,7 @@ async function readFacts(slug: string) {
     kinds: kindsOf(other),
     layer: layerOf(other.orbit),
     orbitalPosition: null,
-    status: null,
+    status: other.members === null ? (service?.status ?? ("unknown" as const)) : null,
     confidence: null,
     verifiedAt: null,
     sourceName: GCAT_NAME,
@@ -248,6 +253,8 @@ export const readDetails = cache(async (slug: string): Promise<SatelliteDetails 
     isFleet || facts.noradId ? readArticle(subjectOf({ noradId: facts.noradId, name: facts.nameEn })) : null,
     readContent(slug),
   ]);
+  // An admin who sets another status knows better.
+  const service = isFleet ? null : serviceOf({ noradId: facts.noradId, slug });
   const text = (title: string | null | undefined, body: string | null | undefined) =>
     title && body ? { title, text: body } : null;
   return {
@@ -269,6 +276,8 @@ export const readDetails = cache(async (slug: string): Promise<SatelliteDetails 
     inclination: facts.inclination,
     inclinations: facts.inclinations,
     status: facts.status,
+    trust: facts.trust,
+    service: service && service.status === facts.status ? { en: service.en, fa: service.fa, source: service.source } : null,
     launchDate: facts.launchDate,
     lastLaunchDate: facts.lastLaunchDate,
     bands: facts.bands,

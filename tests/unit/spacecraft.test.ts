@@ -51,6 +51,11 @@ test("other orbits are kept apart from the geostationary list, with large fleets
   expect(starlink!.inclinations![0]![1]).toBe(100);
 });
 
+test("the modules of a station are not satellites of their own", async () => {
+  await sync([{ norad: 25544, name: "Zarya", orbit: "LLEO/I", category: "SS" }, { norad: 26400, name: "Zvezda", orbit: "LLEO/I", category: "SS" }]);
+  expect((await t.db.select().from(spacecraft)).map((row) => row.name)).toEqual(["International Space Station"]);
+});
+
 test("a renamed satellite keeps its address, and one that is gone disappears", async () => {
   await sync();
   await sync([{ norad: 20580, name: "HST", orbit: "LEO/I", category: "AST" }]);
