@@ -4,6 +4,7 @@ import {
   LinearMipmapLinearFilter,
   MathUtils,
   PerspectiveCamera,
+  Quaternion,
   Raycaster,
   Scene,
   Sphere,
@@ -23,7 +24,7 @@ import { inOrbit, isBehindEarth } from "../globe/geometry";
 import { createGround } from "./ground";
 import { createClouds } from "./clouds";
 import { createCities, createStars, createTown } from "./lights";
-import { createNeighbourhood } from "./neighbourhood";
+import { createNeighbourhood, landmarkFromRoof } from "./neighbourhood";
 import { onRing, reachOf, type Ring, type RingLayer } from "./rings";
 import { altitudeKm, METRE, placeLandmark, type Spot, type Stage, type View } from "./shots";
 import { createSky } from "./sky";
@@ -112,6 +113,12 @@ export function createFilm(onChange: () => void = () => {}) {
   const generalCraft = [...space.hero.children];
   /** The direction for which the building stands behind the roofs, when it is not that of the film. */
   let facing: number | null = null;
+  /** Where the Sun of the city is now, on the way onto the roof. The film has a dusk of its own. */
+  let realSun: Vector3 | null = null;
+  let lastSun: Vector3 | null = null;
+  /** How far the light is that of the real Sun. */
+  let real = 0;
+  const sun = new Vector3();
   let craft: ModelId | null = null;
   let heroAt: number | null = null;
   let heroSize = 1;
@@ -152,11 +159,27 @@ export function createFilm(onChange: () => void = () => {}) {
 
   function placeBuilding() {
     if (landmark.children.length === 0) return;
-    const { at, scale } = placeLandmark(facing === null ? stage! : { ...stage!, cameraAzimuth: facing }, building);
+    const { at, scale } = facing === null ? placeLandmark(stage!, building) : landmarkFromRoof(stage!, building, facing);
     landmark.position.copy(at).multiplyScalar(METRE);
     landmark.scale.setScalar(scale * METRE);
     // Its front looks a little past the camera, so that it shows a side too.
     landmark.rotation.y = Math.atan2(-at.x, -at.z) + 0.35;
+  }
+
+  /** Lights the picture from this height in kilometres, and returns how high the Sun stands over the city in degrees. */
+  function lightUp(height: number): number {
+    // The hour of the city takes over while the ground is still far away, bit by bit wherever the camera starts.
+    const wanted = realSun ? 1 - between(Math.log10(Math.max(height, 0.001)), 1.8, 3.4) : 0;
+    const before = real;
+    real += MathUtils.clamp(wanted - real, -0.03, 0.03);
+    sun.copy(stage!.sun);
+    if (real > 0 && lastSun) sun.applyQuaternion(new Quaternion().slerp(new Quaternion().setFromUnitVectors(stage!.sun, lastSun), real));
+    sky.uniforms.uSun.value.copy(sun);
+    cities?.uniforms.uSun.value.copy(sun).applyMatrix4(stage!.back);
+    const sunHeight = Math.asin(MathUtils.clamp(sun.y, -1, 1)) * MathUtils.RAD2DEG;
+    if (real > 0) quarter.light(sun, sunHeight);
+    else if (before > 0) quarter.toDusk();
+    return sunHeight;
   }
 
   /** Puts the building of the city behind its roofs. */
@@ -220,6 +243,7 @@ export function createFilm(onChange: () => void = () => {}) {
     sky.uniforms.uAbove.value = view.eye.lengthSq() + 2 * view.eye.y;
     sky.uniforms.uAltitude.value = altitude;
     sky.uniforms.uDay.value = day;
+    const sunHeight = lightUp(height);
     // The clouds belong to the city, and would hide the ground.
     sky.uniforms.uClouds.value = 1 - show.ground * (1 - show.dusk);
     sky.uniforms.uDrift.value = motion * 0.0012;
@@ -230,7 +254,7 @@ export function createFilm(onChange: () => void = () => {}) {
     renderer.render(backdrop, camera);
 
     const drawTown = () => {
-      const fade = (1 - between(Math.log10(height), 2.3, 3.1)) * (1 - day);
+      const fade = (1 - between(Math.log10(height), 2.3, 3.1)) * (1 - day) * (1 - between(sunHeight, -4, 6));
       if (fade === 0) return;
       lens(distance * 0.02, distance * 60);
       town.uniforms.uScale.value = pixel;
@@ -249,7 +273,7 @@ export function createFilm(onChange: () => void = () => {}) {
       renderer.render(near, camera);
     }
     if (height >= 0.7) drawTown();
-    clouds.show(view.eye, height, show.dusk);
+    clouds.show(view.eye, height, show.dusk, sunHeight);
     if (clouds.group.visible) {
       lens(20 * METRE, 150_000 * METRE);
       renderer.render(air, camera);
@@ -429,9 +453,7 @@ export function createFilm(onChange: () => void = () => {}) {
       stage = next;
       heroAt = spot ? spot.position : next.satellite;
       heroSize = spot?.size ?? 1;
-      sky.uniforms.uSun.value.copy(next.sun);
       sky.uniforms.uToGlobe.value.setFromMatrix4(next.back);
-      cities?.uniforms.uSun.value.copy(next.sun).applyMatrix4(next.back);
       quarter.aim(next);
       town.points.rotation.y = quarter.group.rotation.y;
       space.aim(next, spot, isHomeShown);
@@ -441,10 +463,16 @@ export function createFilm(onChange: () => void = () => {}) {
 
     setCraft,
 
-    /** Puts the building of the city into the picture of someone who looks this way from the roof, or back into that of the film. */
-    face(azimuth: number | null, isUpright: boolean) {
-      facing = azimuth === null ? null : azimuth + (isUpright ? 12 : 27) - 184;
+    /** Puts the building of the city into the picture of someone on the roof, in this direction, or back into that of the film. */
+    face(azimuth: number | null) {
+      facing = azimuth;
       if (stage) placeBuilding();
+    },
+
+    /** Lights the city as it is lit now, by the Sun in this direction, or again as in the film. */
+    setSun(direction: Vector3 | null) {
+      realSun = direction;
+      lastSun = direction ?? lastSun;
     },
 
     /** Prepares every part before it is first shown, so that nothing stutters then. */
@@ -467,7 +495,6 @@ export function createFilm(onChange: () => void = () => {}) {
       earth = picture;
       sky.uniforms.uEarth.value = picture;
       cities = createCities(new Int16Array(data));
-      if (stage) cities.uniforms.uSun.value.copy(stage.sun).applyMatrix4(stage.back);
       cities.points.visible = false;
       cities.points.renderOrder = -2;
       space.globe.add(cities.points);

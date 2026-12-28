@@ -6,6 +6,7 @@ import { MathUtils, Vector3 } from "three";
 import type { ModelId } from "@/models/catalog";
 import type { Swarm } from "@/lib/sky/swarm";
 import { LAYER_COLORS } from "../layer-colors";
+import { landmarkAzimuth } from "../sky/town";
 import { Stage } from "../scene/stage";
 import type { Chapter } from "./chapters";
 import { createDirector, type Director } from "./director";
@@ -238,7 +239,10 @@ function Player(props: PlayerProps) {
     if (command.view === "eye") {
       if (carriedOut.current !== command) {
         // While the city is still too far away to be seen.
-        film.face(look.current.azimuth, renderer.domElement.width < renderer.domElement.height);
+        film.face(landmarkAzimuth(stage.place.lat < 0 ? 0 : 180, renderer.domElement.width < renderer.domElement.height));
+        void import("@/lib/sky/heavens").then(({ frameAt, sunDirection }) => {
+          if (carriedOut.current === command) film.setSun(new Vector3(...sunDirection(frameAt(stage.place, new Date()))));
+        });
         director.land(look.current, isInstant || isFirst);
       }
     } else if (command.view === "explore") {
@@ -308,7 +312,10 @@ function Player(props: PlayerProps) {
     onTick(director.time, film.draw(renderer, frame, motion.current, moment));
     const { landing } = director;
     if (landing || isLanding.current) onLanding(landing);
-    if (!landing && isLanding.current) film.face(null, false);
+    if (!landing && isLanding.current) {
+      film.face(null);
+      film.setSun(null);
+    }
     isLanding.current = landing !== null;
     if (isMoving) invalidate();
   }, 1);

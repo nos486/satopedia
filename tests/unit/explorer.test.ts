@@ -40,6 +40,18 @@ describe("the filter", () => {
     expect(show({ group: "thuraya" })).toEqual({ slugs: ["thuraya-3"], counts: { geostationary: 1 } });
   });
 
+  it("finds what is out of service by its name or brand, but does not show it", () => {
+    const old = onBelt("thuraya-2", 44, { group: "thuraya", status: "retired" });
+    const ask = (change: Partial<Filter>) => find([...satellites, old], spacecraft, { ...NO_FILTER, ...change }, null);
+    for (const change of [{ query: "thuraya-2" }, { group: "thuraya" }]) {
+      const { retired, groups } = ask(change);
+      expect(retired).toEqual([old]);
+      expect(groups.map(({ position }) => position)).not.toContain(44);
+    }
+    expect(ask({}).retired).toEqual([]);
+    expect(ask({ group: "thuraya", onlyUp: true }).retired).toEqual([]);
+  });
+
   it("offers the groups of a kind, the best known first", () => {
     expect(groupsIn(satellites, spacecraft, "navigation")).toEqual([
       { group: "gps", count: 2 },

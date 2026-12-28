@@ -54,7 +54,8 @@ const PATIENCE = 2500;
 const BAR = 64;
 const HINTED = 3;
 /** Where the camera looks when it lands, until the view from the roof knows better. */
-const FIRST_LOOK = { azimuth: 180, elevation: 26, fov: 76 };
+const FIRST_LOOK = { azimuth: 180, elevation: 25.8, fov: 76 };
+const FIRST_LOOK_UPRIGHT = { azimuth: 180, elevation: 31.5, fov: 84 };
 /** Milliseconds in which the mouse can get from a satellite to the words beside it. */
 const REACHABLE = 350;
 
@@ -255,6 +256,8 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const gaze = useRef(FIRST_LOOK);
   const drive = useRef<typeof FIRST_LOOK | null>(null);
   const cover = useRef<HTMLDivElement>(null);
+  /** Whether the view from the roof has drawn its first picture. Before that, there is nothing to cover the scene with. */
+  const isSkyDrawn = useRef(false);
 
   const scene = useRef<SceneHandle>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -417,14 +420,17 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     setIsFast(false);
     if (isNarrow()) setIsFinderOpen(false);
     // In the south, the ring of the TV satellites is in the north.
-    gaze.current = { ...FIRST_LOOK, azimuth: place.lat < 0 ? 0 : 180 };
+    const { width, height } = root.current!.getBoundingClientRect();
+    gaze.current = { ...(width < height ? FIRST_LOOK_UPRIGHT : FIRST_LOOK), azimuth: place.lat < 0 ? 0 : 180 };
     setCommand(ROOF);
+    if (canFly) drive.current = { ...gaze.current };
     setSkyIs(canFly ? "landing" : "shown");
     window.history.replaceState(null, "", getPathname({ locale, href: "/sky" }));
   }
   function goUp() {
     // The camera of the scene takes over where the visitor looks now.
     if (canFly) drive.current = { ...gaze.current };
+    if (!canFly) isSkyDrawn.current = false;
     setSkyIs(canFly ? "leaving" : "away");
     setCommand(SPACE);
     write(slug, filter, id);
@@ -433,15 +439,21 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const onLanding = useCallback((landing: Landing) => {
     if (!landing) {
       drive.current = null;
+      isSkyDrawn.current = false;
       return setSkyIs("away");
     }
     const { passed, isLeaving } = landing;
     const hasLanded = !isLeaving && passed >= LANDING.seconds;
     drive.current = hasLanded ? null : landing.look;
     const share = Math.min(1, Math.max(0, (passed - LANDING.fadeFrom) / (LANDING.fadeTo - LANDING.fadeFrom)));
-    if (cover.current) cover.current.style.opacity = String(share);
-    if (hasLanded) setSkyIs("shown");
+    if (cover.current) cover.current.style.opacity = String(isSkyDrawn.current ? share : 0);
+    if (hasLanded && isSkyDrawn.current) setSkyIs("shown");
   }, []);
+  /** Where the network is slow, the camera is on the roof before the sky is ready, and waits there for it. */
+  const onSkyDrawn = useCallback(() => {
+    isSkyDrawn.current = true;
+    if (command === ROOF && drive.current === null) setSkyIs((before) => (before === "landing" ? "shown" : before));
+  }, [command]);
 
   const message = list.state === "loading" || others.state === "loading" ? t("loading") : list.state === "failed" || others.state === "failed" ? t("failed") : null;
   const isMember = member !== null && (id !== null || !slug);
@@ -527,9 +539,22 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
         </div>
       )}
       {place && skyNow !== "away" && (
-        <div ref={cover} className={`absolute inset-0 ${skyNow === "shown" ? "opacity-100!" : skyNow === "landing" ? "opacity-0" : ""}`} inert={skyNow !== "shown"}>
+        <div ref={cover} className={`absolute inset-0 ${skyNow === "shown" ? "opacity-100! transition-opacity duration-500" : skyNow === "landing" ? "opacity-0" : ""}`} inert={skyNow !== "shown"}>
           <Suspense fallback={null}>
-            <SkyView place={place} selected={slug} onSelect={select} kind={filter.kind} layer={filter.layer} group={filter.group} />
+            <SkyView
+              place={place}
+              selected={slug}
+              member={id}
+              onSelect={select}
+              kind={filter.kind}
+              layer={filter.layer}
+              group={filter.group}
+              drive={drive}
+              lookRef={gaze}
+              onReady={onSkyDrawn}
+              panels={{ left: isFinderOpen, right: isFileOpen }}
+              middle={offset.x}
+            />
           </Suspense>
         </div>
       )}
@@ -637,7 +662,9 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
               </Suspense>
             </div>
           )}
-          {craft && !fleet && member === null && isLive && isInSpace && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t("notHere")}</p>}
+          {craft && full && !fleet && member === null && isLive && isInSpace && (
+            <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t(full.trust.orbit === "measured" || full.trust.orbit === "published" ? "notHere" : "notHereNow")}</p>
+          )}
           <div className="mt-5">
             {!slug ? null : full ? (
               <Suspense fallback={<p className="text-muted">{t("loading")}</p>}>
@@ -663,7 +690,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
       </p>
 
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center ${isFinderOpen || isFileOpen ? "max-lg:hidden" : ""} ${isOnRoof ? "max-sm:justify-end max-sm:pe-3" : ""}`}
+        className={`pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center ${isFinderOpen || isFileOpen ? "max-lg:hidden" : ""} ${isOnRoof ? "max-sm:justify-end max-sm:pe-3 max-sm:rtl:justify-start max-sm:rtl:ps-3 max-sm:rtl:pe-0" : ""}`}
         style={{ translate: `${offset.x * 50}% 0` }}
       >
         <button type="button" onClick={isInSpace ? goToRoof : goUp} className={`${corner.button} min-h-13 border-signal bg-night/85 px-6 font-bold`}>

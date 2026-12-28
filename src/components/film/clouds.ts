@@ -1,4 +1,4 @@
-import { Group, MathUtils, Sprite, SpriteMaterial, type Vector3 } from "three";
+import { Color, Group, MathUtils, Sprite, SpriteMaterial, type Vector3 } from "three";
 import { random } from "./random";
 import { pictureOf } from "./shapes";
 import { METRE } from "./shots";
@@ -8,6 +8,8 @@ const COUNT = 46;
 const [LOWEST, HIGHEST] = [1500, 7000];
 /** Kilometres between which the camera sees them: not from the street, and not from space. */
 const SEEN = [0.9, 2, 30, 70] as const;
+/** What the light of the hour makes of them: at night, at dusk, for which they are painted, and by day. */
+const [NIGHT, DUSK, DAY] = [new Color(0.13, 0.17, 0.24), new Color(1, 1, 1), new Color(1.25, 1.4, 1.5)];
 
 /** One tuft of cloud, made of many soft balls. */
 const tuft = (seed: number) =>
@@ -48,12 +50,14 @@ export function createClouds() {
 
   return {
     group,
-    /** `height` is that of the camera in kilometres. */
-    show(eye: Vector3, height: number, strength: number) {
+    /** `height` is that of the camera in kilometres, and `sunHeight` that of the Sun over the city in degrees. */
+    show(eye: Vector3, height: number, strength: number, sunHeight: number) {
       const seen = strength * MathUtils.smoothstep(height, SEEN[0], SEEN[1]) * (1 - MathUtils.smoothstep(height, SEEN[2], SEEN[3]));
       group.visible = seen > 0.01;
       if (!group.visible) return;
+      const light = NIGHT.clone().lerp(DUSK, MathUtils.smoothstep(sunHeight, -14, -5)).lerp(DAY, MathUtils.smoothstep(sunHeight, 2, 14));
       for (const one of all) {
+        one.sprite.material.color.copy(light);
         // What comes close melts into mist instead of being cut by the camera.
         const near = MathUtils.smoothstep(one.sprite.position.distanceTo(eye), 0.25 * one.size, 1.1 * one.size);
         one.sprite.material.opacity = seen * one.strength * near;

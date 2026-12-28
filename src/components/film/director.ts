@@ -174,7 +174,10 @@ export function createDirector() {
 
     /** Leaves the roof the way the camera came, beginning with the look that the visitor ended with. */
     leave(look: Look) {
-      if (landing) landing = { ...landing, look, isLeaving: true };
+      if (!landing) return;
+      // Who turns back on the way has not looked around yet.
+      const hasLooked = landing.passed >= LANDING.seconds;
+      landing = { ...landing, look: hasLooked ? look : landing.look, isLeaving: true };
     },
     /** Where the camera of the roof looks now, and how far the way to it has come, in seconds; null anywhere else. */
     get landing(): { look: Look; passed: number; isLeaving: boolean } | null {
