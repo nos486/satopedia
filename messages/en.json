@@ -140,7 +140,8 @@
       "status": "Status",
       "all": "All",
       "purpose": "Purpose"
-    }
+    },
+    "allLink": "Every kind of satellite, in every orbit"
   },
   "satelliteStatus": {
     "active": "Active",
@@ -343,7 +344,8 @@
       "cldr": "Persian names of major world cities.",
       "naturalEarth": "Coastlines and borders on the globe, public domain.",
       "nasa": "Elevation map of the Earth, public domain.",
-      "vazirmatn": "The typeface of this site."
+      "vazirmatn": "The typeface of this site.",
+      "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it."
     },
     "rowsTitle": "Sources of the satellite entries",
     "rowsIntro": "The source of each satellite is also given on its own page."
@@ -355,6 +357,61 @@
     "earth": "Earth observation",
     "surveillance": "Surveillance",
     "science": "Science",
-    "technology": "Technology test"
+    "technology": "Technology test",
+    "crewed": "Crewed and space stations",
+    "probe": "Space probes",
+    "education": "Education"
+  },
+  "allSatellites": {
+    "title": "Every kind of satellite",
+    "intro": "Working satellites in every orbit: communications, navigation, weather, science, space stations and more. Large fleets such as Starlink share one page.",
+    "filters": {
+      "q": "Search",
+      "purpose": "Purpose",
+      "orbit": "Orbit",
+      "country": "Owner's country",
+      "all": "All",
+      "submit": "Show"
+    },
+    "count": "{count} entries",
+    "empty": "Nothing matches these filters.",
+    "notLoaded": "The list of other orbits is not loaded yet. It fills a few minutes after a deploy.",
+    "members": "{count} satellites",
+    "next": "Next page",
+    "previous": "Previous page",
+    "page": "Page {page} of {pages}",
+    "dishList": "TV satellites by position"
+  },
+  "orbitGroup": {
+    "low": "Low Earth orbit",
+    "medium": "Medium Earth orbit",
+    "geostationary": "Geostationary",
+    "high": "Elongated or very high orbit",
+    "beyond": "Beyond Earth orbit"
+  },
+  "spacecraft": {
+    "metaDescription": "{name}, operated by {operator}: purpose, orbit, owner's country and details.",
+    "fleet": "A fleet of {count} working satellites",
+    "facts": {
+      "orbit": "Orbit",
+      "height": "Height above the Earth",
+      "usualHeight": "Usual height",
+      "inclination": "Angle to the equator",
+      "firstLaunch": "First launch",
+      "lastLaunch": "Latest launch"
+    },
+    "heightRange": "{low} to {high}",
+    "source": "List and details:"
+  },
+  "article": {
+    "title": "About {name}",
+    "source": "From Wikipedia:",
+    "licence": "CC BY-SA 4.0 licence",
+    "englishOnly": "No Persian text was found, so this is the English one.",
+    "photo": "Photo of {name}",
+    "photoBy": "Photo: {author}",
+    "photoFrom": "from Wikimedia Commons",
+    "none": "No description of this satellite was found.",
+    "photoSource": "photo source"
   }
 }

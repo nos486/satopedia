@@ -7,7 +7,7 @@ export const TRANSPONDER_STATUSES = ["draft", "published", "archived"] as const;
 export const ORIGINS = ["tv_factory_list", "tv_scan", "admin", "import"] as const;
 export const QUALITIES = ["SD", "HD", "UHD"] as const;
 export const AUDIT_ACTIONS = ["create", "update", "bulk", "publish", "archive", "import", "revert", "delete", "clear", "sync"] as const;
-export const SYNC_SOURCES = ["published", "gcat", "celestrak"] as const;
+export const SYNC_SOURCES = ["published", "gcat", "celestrak", "wikimedia"] as const;
 export const REVIEW_KINDS = ["match", "inactive"] as const;
 export const PURPOSES = [
   "communications",
@@ -17,6 +17,9 @@ export const PURPOSES = [
   "surveillance",
   "science",
   "technology",
+  "crewed",
+  "probe",
+  "education",
 ] as const;
 /** Parts of the world that a source can name in place of countries. */
 export const REGIONS = [
