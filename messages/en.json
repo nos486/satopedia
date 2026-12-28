@@ -7,7 +7,6 @@
   "nav": {
     "label": "Site sections",
     "satellites": "Satellites",
-    "align": "Align a dish",
     "polarization": "Signal lab",
     "learn": "Lessons"
   },
@@ -48,10 +47,6 @@
     "satellites": {
       "title": "Satellites",
       "description": "Satellites by position, band and operator, with the facts about each one."
-    },
-    "align": {
-      "title": "Align a dish",
-      "description": "Azimuth, elevation and LNB rotation for your city and the satellite you want."
     },
     "polarization": {
       "title": "Signal lab",
@@ -97,7 +92,6 @@
   "look": {
     "azimuth": "Azimuth",
     "elevation": "Elevation",
-    "skew": "LNB rotation",
     "from": "From {place}:",
     "belowHorizon": "this satellite is below the horizon and cannot be received.",
     "chooseCity": "<link>Choose your city</link> to see where this satellite is in your sky.",
@@ -120,7 +114,6 @@
     "sharedWith": "with {count} more here",
     "chooseCityFirst": "Choose your city to see the direction and angle of this satellite.",
     "notUp": "From {place}, this satellite is below the horizon and cannot be received.",
-    "align": "Align a dish",
     "details": "Details",
     "tapHint": "Choose a satellite from the list or on the globe to draw the line of sight to it.",
     "listFailed": "The satellite list is not available right now. The globe and the city search still work.",
@@ -200,7 +193,7 @@
     "unknown": "Not verified"
   },
   "satellite": {
-    "metaDescription": "{name} at {position}, operated by {operator}: facts, direction and dish settings.",
+    "metaDescription": "{name} at {position}, operated by {operator}: facts, and where it is in your sky.",
     "unavailableTitle": "Satellite",
     "unavailable": "This satellite cannot be shown right now. Try again in a little while.",
     "backToList": "All satellites",
@@ -230,10 +223,9 @@
     "notVerified": "No check date is recorded.",
     "modelAlt": "3D model of a communications satellite",
     "modelCaption": "A general communications satellite, not the exact shape of this one.",
-    "align": "Align a dish",
     "onGlobe": "Show on the globe",
     "neighbours": "Other satellites at {position}",
-    "neighboursNote": "A dish aligned to this position points at all of them.",
+    "neighboursNote": "One dish that faces this position can receive all of them.",
     "measuredNote": "Orbit inclined by {inclination}, on {date}, from CelesTrak",
     "broadcasts": {
       "title": "Channels and viewers at {position}",
@@ -253,80 +245,6 @@
       "undated": "undated"
     },
     "factsTitle": "Satellite details"
-  },
-  "align": {
-    "intro": "Choose a city and a satellite to get the direction, angle and LNB rotation. You can also type an orbital position.",
-    "position": "Orbital position (degrees)",
-    "typePosition": "Type an orbital position instead",
-    "chooseFromList": "Choose from the satellite list",
-    "side": "Side",
-    "east": "East",
-    "west": "West",
-    "needPlace": "Choose your city first.",
-    "needSatellite": "Now choose a satellite, or type an orbital position.",
-    "resultTitle": "Dish settings in <place></place> for <satellite></satellite>",
-    "belowHorizon": "This satellite is at {elevation}, below the horizon. It cannot be received from this city.",
-    "numbers": {
-      "azimuth": "True azimuth",
-      "compass": "Compass reading",
-      "elevation": "Elevation",
-      "skew": "LNB rotation"
-    },
-    "trueNorth": "from true north",
-    "compassNote": "with a magnetic declination of {declination}",
-    "elevationNote": "above the horizon",
-    "skewNone": "no rotation",
-    "clockwise": "clockwise, from behind the dish",
-    "counterclockwise": "counterclockwise, from behind the dish",
-    "dishOffset": "Dish offset angle (degrees)",
-    "dishOffsetHint": "Most home dishes are offset: the plate stands more upright than the direction it looks in. Enter the offset angle from the dish manual to get the plate angle.",
-    "plateAngle": "Tilt of the dish plate from upright: {angle}",
-    "circularNote": "For circular signals (L or R), the LNB does not need rotating.",
-    "skewOffsetUnknown": "Some satellites have their polarization turned by a few degrees. No value is recorded here, so fine-tune the LNB with the signal at the end.",
-    "skewOffsetKnown": "The satellite’s own polarization offset ({angle}) is included in the LNB rotation.",
-    "trainerTitle": "See it and practise",
-    "mode": "Mode",
-    "modes": {
-      "show": "Show me",
-      "practice": "Let me try"
-    },
-    "sceneLabel": "3D dish on a compass plate",
-    "play": "Play the steps",
-    "show": {
-      "azimuth": {
-        "title": "Turn around the mast",
-        "text": "The dish turns on its mast until it faces the satellite’s direction."
-      },
-      "elevation": {
-        "title": "Tilt up",
-        "text": "The dish tilts up to the satellite’s elevation."
-      },
-      "skew": {
-        "title": "Rotate the LNB",
-        "text": "The LNB turns in its holder to line up with the signal’s polarization."
-      }
-    },
-    "signal": "Signal",
-    "simulation": "Educational simulation. A real dish is far more sensitive and must be turned more slowly.",
-    "practiceHint": "Drag the dish or use the sliders. Direction first, then elevation, then the LNB.",
-    "found": "Found it. The dish faces the satellite and the LNB is lined up.",
-    "compass": {
-      "n": "N",
-      "e": "E",
-      "s": "S",
-      "w": "W"
-    },
-    "stepsTitle": "On the roof",
-    "accuracy": "For a closer fit",
-    "steps": {
-      "mount": "Fix the mast firmly and exactly upright. If it leans, none of the angles will be right.",
-      "azimuth": "Face the dish to {compass} on a compass (true azimuth {azimuth}). Keep the compass away from metal.",
-      "elevation": "Set the scale behind the dish to an elevation of {elevation}.",
-      "elevationPlate": "Set the elevation to {elevation}. If you measure on the plate itself, {plate} is right.",
-      "skew": "Rotate the LNB by {skew}: {direction}.",
-      "fine": "Open the signal screen of the receiver and move the dish about one degree at a time to each side until the signal appears. Then fine-tune the elevation and the LNB, and tighten the bolts."
-    },
-    "print": "Print these settings"
   },
   "lab": {
     "intro": "See the wave in front of the LNB and turn the LNB. The wanted signal and the interference from the opposite polarization change as you go.",
@@ -438,7 +356,7 @@
       "range": "Frequency range",
       "wavelength": "Wavelength in the middle",
       "beam": "Beam width of the dish",
-      "note": "The beam width comes from the approximation 70 × wavelength ÷ diameter. The narrower it is, the more signal the dish gathers and the more exactly it must be aligned."
+      "note": "The beam width comes from the approximation 70 × wavelength ÷ diameter. The narrower it is, the more signal the dish gathers."
     },
     "transponder": {
       "title": "Work out the capacity of a transponder",
@@ -469,7 +387,6 @@
       "cldr": "Persian names of major world cities.",
       "naturalEarth": "Coastlines and borders on the globe, public domain.",
       "nasa": "Elevation map of the Earth, public domain.",
-      "wmm": "Magnetic declination for the compass, public domain.",
       "vazirmatn": "The typeface of this site."
     },
     "rowsTitle": "Sources of the satellite entries",

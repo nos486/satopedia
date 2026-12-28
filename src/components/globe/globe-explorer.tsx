@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { formatAngle, formatPosition, localName, windOf } from "@/lib/format";
-import { lnbRotation, look, LOW_ELEVATION } from "@/lib/look";
+import { look, LOW_ELEVATION } from "@/lib/look";
 import { groupByPosition, isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
@@ -137,11 +137,10 @@ export function GlobeExplorer() {
                 <p className="mt-3">{t("chooseCityFirst")}</p>
               ) : selectedGroup.isUp ? (
                 <>
-                  <dl className="mt-3 grid grid-cols-3 gap-3">
+                  <dl className="mt-3 grid grid-cols-2 gap-3">
                     {[
                       [tLook("azimuth"), selectedGroup.direction.azimuth],
                       [tLook("elevation"), selectedGroup.direction.elevation],
-                      [tLook("skew"), lnbRotation(selectedGroup.direction.skew, selected.polSkewOffsetDeg ?? 0)],
                     ].map(([name, value]) => (
                       <div key={name}>
                         <dt className="text-sm text-muted">{name}</dt>
@@ -158,14 +157,9 @@ export function GlobeExplorer() {
               ) : (
                 <p className="mt-3 text-alert">{t("notUp", { place: label })}</p>
               )}
-              <div className="mt-4 flex flex-wrap gap-3">
-                <Link href={`/align?sat=${selected.slug}`} className={styles.primary}>
-                  {t("align")}
-                </Link>
-                <Link href={`/satellites/${selected.slug}`} className={styles.secondary}>
-                  {t("details")}
-                </Link>
-              </div>
+              <Link href={`/satellites/${selected.slug}`} className={`mt-4 ${styles.primary}`}>
+                {t("details")}
+              </Link>
             </div>
           ) : (
             <p className="max-w-prose text-muted">
