@@ -3,16 +3,17 @@ import { and, asc, eq, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getDb, type Db } from "@/db";
-import { articles, content, coverage, orbits, photos, satellites, skyOrbits, spacecraft } from "@/db/schema";
+import { articles, content, coverage, orbits, photos, satellites, spacecraft } from "@/db/schema";
 import { isAtPosition } from "@/lib/coverage";
 import { kindsOf, layerOf, type Kind, type Layer } from "@/lib/kinds";
 import { isForCommunications, photoAddress, type Photo, type SatelliteDetails, type SatelliteSummary } from "@/lib/satellites";
 import { subjectOf, type SpacecraftSummary } from "@/lib/spacecraft";
-import { STATION_ID, type SkyData, type StationPath } from "@/lib/sky/passers";
+import type { SkyData } from "@/lib/sky/passers";
 import type { CoverageSummary } from "@/lib/suggest";
 import { isOneOf, type Content, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
 import { GCAT_NAME, GCAT_PAGE } from "./sync/plan";
+import { skyData } from "./sky";
 
 /**
  * Reads for the public pages. They go to the database on every request, so a change in the admin panel
@@ -427,16 +428,4 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
   });
 
 /** The orbits of the satellites that cross the sky, with their pages on this site. */
-export const readSky = () =>
-  read<SkyData>(async () => {
-    const db = getDb();
-    const saved = new Map((await db.select().from(skyOrbits)).map(({ source, data }) => [source, data]));
-    const station = (saved.get("station") as StationPath | undefined) ?? null;
-    const others = (saved.get("visual") as SkyData["others"] | undefined) ?? [];
-    const ids = [...new Set([STATION_ID, ...others.map((elements) => Number(elements.NORAD_CAT_ID))])];
-    const rows = await db
-      .select({ noradId: spacecraft.noradId, slug: spacecraft.slug, purpose: spacecraft.purpose })
-      .from(spacecraft)
-      .where(isOneOf(spacecraft.noradId, ids));
-    return { station, others, pages: Object.fromEntries(rows.map(({ noradId, ...page }) => [noradId, page])) };
-  });
+export const readSky = () => read<SkyData>(() => skyData(getDb()));

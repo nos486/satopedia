@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { direction as directionOfLocale, type Locale } from "@/i18n/routing";
 import { Link } from "@/i18n/navigation";
 import { formatAngle, formatPercent, formatPosition, isolate, localName, windOf } from "@/lib/format";
@@ -11,8 +11,7 @@ import { groupByPosition } from "@/lib/satellites";
 import { azimuthOf, elevationOf } from "@/lib/sky/directions";
 import { frameAt, heavensAt, sunDirection } from "@/lib/sky/heavens";
 import { famousName, isRocketStage } from "@/lib/sky/names";
-import { sight, tracksFrom, visibilityOf, visiblePasses, type Pass, type Sighting, type Track, type Visibility } from "@/lib/sky/passers";
-import { phoneDirection } from "@/lib/sky/phone";
+import { sight, tracksFrom, visibilityOf, type Pass, type SkyData, type Track } from "@/lib/sky/passers";
 import { modelFor } from "@/models/catalog";
 import { useSavedPlace, type Place } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
@@ -21,9 +20,12 @@ import { CityPicker, usePlaceName } from "../city-picker";
 import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
 import { Choice, Ltr, Slider, styles } from "../ui";
-import { atSpeed, isLive, liveClock, startAt, timeOf, type Clock } from "./clock";
+import { atSpeed, liveClock, startAt, timeOf } from "./clock";
 import { Eyelids } from "./eyelids";
+import { mayFollowPhone, nextNight, satellitesOver, usePasses, usePhone, useSkyClock } from "./hooks";
+import { EyeIcon } from "./icons";
 import { SkyMap } from "./sky-map";
+import { SceneSurface } from "./surface";
 import { type Layer, type Settings, type SkyView, type Target } from "./view";
 
 /** The models come with three.js, which only a visitor with 3D downloads. */
@@ -34,29 +36,9 @@ const TEHRAN: Place = { nameEn: "Tehran", nameFa: "تهران", country: "IR", l
 const LAYERS: readonly Layer[] = ["belt", "passers", "stars", "names"];
 const HOUR = 3_600_000;
 const DOT = " · ";
-const PASS_HOURS = 72;
 /** How fast the time goes when the visitor lets it run. */
 const FAST = 60;
 const WATCHING = 8;
-
-type Seen = Sighting & { track: Track; visibility: Visibility };
-
-/** Every satellite over a place at one moment, those the eye can see first. */
-function satellitesOver(tracks: readonly Track[], place: Place, at: number): { sunHeight: number; seen: Seen[] } {
-  const frame = frameAt(place, new Date(at));
-  const sun = sunDirection(frame);
-  const sunHeight = elevationOf(sun);
-  const order: Visibility[] = ["visible", "low", "inShadow", "brightSky", "below"];
-  const seen = tracks
-    .flatMap((track) => {
-      const position = track.seenAt(frame, place);
-      if (!position || position[1] <= 0) return [];
-      const one = sight(track, position, sun);
-      return [{ ...one, track, visibility: visibilityOf(one, sunHeight) }];
-    })
-    .sort((a, b) => order.indexOf(a.visibility) - order.indexOf(b.visibility) || b.elevation - a.elevation);
-  return { sunHeight, seen };
-}
 
 export function SkyExplorer() {
   const t = useTranslations("sky");
@@ -84,27 +66,8 @@ export function SkyExplorer() {
   const section = useRef<HTMLElement>(null);
   const viewRef = useRef<SkyView | null>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
-  const clockRef = useRef<Clock>({ shown: 0, since: 0, speed: 1 });
-  const [now, setNow] = useState<number | null>(null);
-  const [speed, setSpeed] = useState(1);
+  const { clockRef, now, ahead, live, speed, setClock } = useSkyClock();
   const hasLoaded = now !== null;
-
-  const setClock = useCallback((clock: Clock) => {
-    clockRef.current = clock;
-    setSpeed(clock.speed);
-    setNow(timeOf(clock));
-  }, []);
-  // The time is only known in the browser. The page follows the clock once a second; the scene reads it itself.
-  useEffect(() => {
-    if (clockRef.current.since === 0) clockRef.current = liveClock();
-    const tick = () => setNow(timeOf(clockRef.current));
-    const first = setTimeout(tick);
-    const timer = setInterval(tick, speed === 1 ? 1000 : 250);
-    return () => {
-      clearTimeout(first);
-      clearInterval(timer);
-    };
-  }, [speed]);
   useEffect(() => {
     const media = window.matchMedia("(min-width: 48rem)");
     const follow = () => setIsWide(media.matches);
@@ -197,20 +160,17 @@ export function SkyExplorer() {
   }
 
   function goToTonight() {
-    for (let at = Math.ceil(timeOf(clockRef.current) / 600_000) * 600_000, k = 0; k < 144; k++, at += 600_000) {
-      if (elevationOf(sunDirection(frameAt(place, new Date(at)))) < -14) return setClock(startAt(at));
-    }
+    const night = nextNight(place, timeOf(clockRef.current));
+    if (night) setClock(night);
   }
 
   usePhone(phone === "on", viewRef, () => setPhone("failed"));
   async function togglePhone() {
     if (phone === "on") return setPhone("off");
-    // Phones by Apple ask the visitor first.
-    const event = window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined;
-    const answer = event?.requestPermission ? await event.requestPermission().catch(() => "denied") : "granted";
+    const isAllowed = await mayFollowPhone();
     setTarget(null);
     setHasTurned(true);
-    setPhone(event && answer === "granted" ? "on" : "failed");
+    setPhone(isAllowed ? "on" : "failed");
   }
 
   const canDraw = webGl === true && !hasFailed;
@@ -221,9 +181,6 @@ export function SkyExplorer() {
   const sunHeight = over?.sunHeight ?? null;
   const visibleCount = over?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
   const beltCount = groups.filter(({ position }) => look(place.lat, place.lon, position).elevation > 0).length;
-  const live = now !== null && isLive(clockRef.current);
-  // Hours ahead of the real time, for the slider.
-  const ahead = now === null ? 0 : Math.min(24, Math.max(0, (now - Date.now()) / HOUR));
 
   const controls = (
     <>
@@ -477,61 +434,6 @@ export function SkyExplorer() {
 const small =
   "inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-sm border border-muted bg-night/70 px-3 text-sm hover:border-ink disabled:cursor-default disabled:border-line disabled:text-muted";
 
-function EyeIcon({ isOpen }: { isOpen: boolean }) {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden className="size-4 fill-none stroke-current" strokeWidth="1.6">
-      <path d={isOpen ? "M1.5 10S4.500 4.500 10 4.500 18.500 10 18.500 10 15.500 15.500 10 15.500 1.500 10 1.500 10z" : "M1.500 9S4.500 13.500 10 13.500 18.500 9 18.500 9M4 12.500l-1.500 2M10 13.500V16M16 12.500l1.500 2"} />
-      {isOpen && <circle cx="10" cy="10" r="2.500" className="fill-current" />}
-    </svg>
-  );
-}
-
-/** The visible passes of the best-known satellites. One satellite at a time, so that the page never stops. */
-function usePasses(tracks: readonly Track[], place: Place): Pass[] | null {
-  const [found, setFound] = useState<{ tracks: readonly Track[]; place: Place; passes: Pass[] } | null>(null);
-  useEffect(() => {
-    const known = tracks.filter(({ id }) => famousName(id));
-    let passes: Pass[] = [];
-    let timer: ReturnType<typeof setTimeout>;
-    const next = (index: number) => {
-      const track = known[index];
-      if (!track) return setFound({ tracks, place, passes });
-      passes = [...passes, ...visiblePasses(track, place, Date.now(), PASS_HOURS)].sort((a, b) => a.start - b.start);
-      timer = setTimeout(() => next(index + 1), 30);
-    };
-    // The first pictures of the scene come first.
-    timer = setTimeout(() => next(0), 600);
-    return () => clearTimeout(timer);
-  }, [tracks, place]);
-  return found && found.tracks === tracks && found.place === place ? found.passes : null;
-}
-
-/** Turns the view with the phone while `isOn`. */
-function usePhone(isOn: boolean, viewRef: React.RefObject<SkyView | null>, onFail: () => void) {
-  const fail = useRef(onFail);
-  useEffect(() => void (fail.current = onFail));
-  useEffect(() => {
-    if (!isOn) return;
-    let hasAngles = false;
-    const follow = (event: DeviceOrientationEvent) => {
-      const heading = (event as { webkitCompassHeading?: number }).webkitCompassHeading;
-      const { beta, gamma } = event;
-      const alpha = heading === undefined ? (event.absolute ? event.alpha : null) : 360 - heading;
-      if (alpha === null || beta === null || gamma === null) return;
-      hasAngles = true;
-      const direction = phoneDirection(alpha, beta, gamma);
-      viewRef.current?.point(azimuthOf(direction), elevationOf(direction));
-    };
-    const name = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
-    window.addEventListener(name as "deviceorientation", follow);
-    const timer = setTimeout(() => !hasAngles && fail.current(), 2500);
-    return () => {
-      window.removeEventListener(name as "deviceorientation", follow);
-      clearTimeout(timer);
-    };
-  }, [isOn, viewRef]);
-}
-
 function PhoneButton({ state, onToggle }: { state: "off" | "on" | "failed"; onToggle: () => void }) {
   const t = useTranslations("sky.phone");
   return (
@@ -544,105 +446,6 @@ function PhoneButton({ state, onToggle }: { state: "off" | "on" | "failed"; onTo
           {state === "on" ? t("hint") : t("failed")}
         </p>
       )}
-    </div>
-  );
-}
-
-/** Takes the visitor's drags, taps, wheel and keys, and passes them on to the scene. */
-function SceneSurface({
-  viewRef,
-  label,
-  onPick,
-  onTurn,
-  onDrag,
-  children,
-}: {
-  viewRef: React.RefObject<SkyView | null>;
-  label: string;
-  onPick: (target: Target | null) => void;
-  onTurn: () => void;
-  onDrag: () => void;
-  children: React.ReactNode;
-}) {
-  const surface = useRef<HTMLDivElement>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const moved = useRef(0);
-
-  useEffect(() => {
-    // The wheel moves closer only with a modifier or a pinch, so that the page itself can still be scrolled.
-    const element = surface.current!;
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey && !event.altKey) return;
-      event.preventDefault();
-      viewRef.current?.zoom(Math.exp(event.deltaY * 0.004));
-    };
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
-  }, [viewRef]);
-
-  const at = (event: PointerEvent) => {
-    const box = surface.current!.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
-  };
-  function onPointerMove(event: PointerEvent) {
-    const before = pointers.current.get(event.pointerId);
-    const here = at(event);
-    if (!before) {
-      if (event.pointerType === "mouse") surface.current!.style.cursor = viewRef.current?.pick(here.x, here.y) ? "pointer" : "grab";
-      return;
-    }
-    if (pointers.current.size === 2) {
-      const other = [...pointers.current.entries()].find(([id]) => id !== event.pointerId)![1];
-      const [was, is] = [before, here].map((p) => Math.hypot(p.x - other.x, p.y - other.y)) as [number, number];
-      if (is > 0) viewRef.current?.zoom(was / is);
-      moved.current += 10;
-    } else {
-      moved.current += Math.hypot(here.x - before.x, here.y - before.y);
-      if (moved.current > 6) {
-        onDrag();
-        onTurn();
-        viewRef.current?.drag(here.x - before.x, here.y - before.y);
-      }
-    }
-    pointers.current.set(event.pointerId, here);
-  }
-  function onKeyDown(event: KeyboardEvent) {
-    const view = viewRef.current;
-    const turns: Record<string, [number, number]> = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 6], ArrowDown: [0, -6] };
-    const turn = turns[event.key];
-    if (turn) view?.turn(...turn);
-    else if (event.key === "+" || event.key === "=") view?.zoom(0.85);
-    else if (event.key === "-") view?.zoom(1.18);
-    else if (event.key === "Escape") onPick(null);
-    else return;
-    event.preventDefault();
-    onTurn();
-  }
-
-  return (
-    <div
-      ref={surface}
-      role="application"
-      aria-label={label}
-      tabIndex={0}
-      className="absolute inset-0 cursor-grab touch-none select-none focus-visible:-outline-offset-4 active:cursor-grabbing"
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        pointers.current.set(event.pointerId, at(event));
-        if (pointers.current.size === 1) moved.current = 0;
-      }}
-      onPointerMove={onPointerMove}
-      onPointerUp={(event) => {
-        const here = at(event);
-        pointers.current.delete(event.pointerId);
-        if (moved.current > 6) return;
-        const picked = viewRef.current?.pick(here.x, here.y);
-        if (picked) onPick(picked);
-      }}
-      onPointerCancel={(event) => pointers.current.delete(event.pointerId)}
-      onKeyDown={onKeyDown}
-    >
-      {children}
     </div>
   );
 }
@@ -663,7 +466,7 @@ function TargetCard({
   at: number | null;
   groups: ReturnType<typeof groupByPosition<import("@/lib/satellites").SatelliteSummary>>;
   tracks: readonly Track[];
-  pages: Record<string, { slug: string; purpose: string | null }> | null;
+  pages: SkyData["pages"] | null;
   passes: Pass[] | null;
   passerName: (track: Pick<Track, "id" | "name">) => string;
   onClose: () => void;
@@ -700,7 +503,7 @@ function TargetCard({
     const track = tracks.find(({ id }) => id === target.id);
     if (!track) return null;
     name = passerName(track);
-    slug = pages?.[track.id]?.slug;
+    slug = pages?.[track.id]?.slug ?? undefined;
     const famous = famousName(track.id);
     kind = t(`kinds.${famous === "hubble" ? "telescope" : famous ? "station" : isRocketStage(track.name) ? "rocket" : "satellite"}`);
     ({ fit } = modelFor({ nameEn: track.name, noradId: track.id, purpose: pages?.[track.id]?.purpose ?? null }));
@@ -708,7 +511,7 @@ function TargetCard({
     if (position) {
       const sun = sunDirection(frame);
       const seen = sight(track, position, sun);
-      const visibility = visibilityOf(seen, elevationOf(sun));
+      const visibility = visibilityOf(track, seen, elevationOf(sun));
       status = t(`status.${visibility}`);
       ({ elevation, rangeKm, magnitude } = seen);
       azimuth = azimuthOf(position);

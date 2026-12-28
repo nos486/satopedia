@@ -331,7 +331,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       eye.yaw += turnBetween(eye.yaw, aim.yaw) * jump;
       eye.pitch += (aim.pitch - eye.pitch) * jump;
       eye.fov += (aim.fov - eye.fov) * jump;
-      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.5] : [settings.card === "left" ? 0.24 : -0.24, 0.06];
+      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.5] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
       eye.shiftX += (shiftX - eye.shiftX) * jump;
       eye.shiftY += (shiftY - eye.shiftY) * jump;
       const shift = (one: PerspectiveCamera) => {
@@ -417,7 +417,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       let trail = 0;
       for (const { track, now, sight: seen, trail: line } of moving) {
         if (!now || !seen) continue;
-        const state = visibilityOf(seen, height);
+        const state = visibilityOf(track, seen, height);
         const canSee = state === "visible" || state === "low";
         const share = Math.max(canSee && (seen.magnitude ?? 3) < eyeLimit + 0.5 ? 1 : 0, drawnShare * (layers.passers ? 1 : 0));
         if (share < 0.01) continue;
@@ -500,7 +500,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         const chosen = target?.kind === "passer" ? moving.find(({ track }) => track.id === target.id) : null;
         key.intensity = chosen?.sight && !chosen.sight.isLit ? 0.5 : 3;
         const tall = 2 * 4 * Math.tan(15 * MathUtils.DEG2RAD);
-        const room = settings.card === "bottom" ? Math.min(tall * lens.aspect * 0.98, tall * 0.5) : Math.min(tall * 0.88, tall * lens.aspect * 0.6);
+        const room = settings.card === "bottom" ? Math.min(tall * lens.aspect * 0.98, tall * 0.5) : Math.min(tall * 0.76, tall * lens.aspect * 0.6);
         model.holder.scale.setScalar(Math.max(0.001, room * growth * (model.isWorld ? 0.9 : 1)));
         const turn = still ? 0.6 : seconds * (model.isWorld ? 0.05 : 0.22);
         model.holder.rotation.set(0.38, model.isWorld ? Math.sin(turn) * 0.5 : turn + (1 - growth) * 3, model.isWorld ? 0.2 : 0.42);
@@ -566,6 +566,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       renderer.getSize(screen);
       eye.fov = aim.fov = wideView();
       aim.pitch = restingPitch();
+      if (settings.target) setTarget(settings.target);
     },
     setTarget,
     setLandmark(model_: Group | null, height = 0, width = 0) {

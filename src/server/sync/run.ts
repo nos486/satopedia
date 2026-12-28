@@ -11,14 +11,14 @@ import { applyChanges, insertStatements, isOneOf } from "../changes";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
 import { planCatalogue } from "./plan";
-import { readStation, readVisual, STATION_URL, VISUAL_URL } from "./sky";
+import { GPS_URL, readGps, readSatnogs, readStation, readVisual, SATNOGS_URL, STATION_URL, VISUAL_URL } from "./sky";
 import { CATALOGUE_VERSION, readSpacecraft } from "./spacecraft";
 import { SourceError } from "./source-error";
 import { fillArticles, planArticles, readItems, WIKIDATA_URL } from "./wikimedia";
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
-export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string };
+export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string; satnogs: undefined; gps: undefined };
 export type SyncResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string };
 
 /** The author of changes that a scheduled sync makes. */
@@ -35,6 +35,9 @@ const MIN_SATELLITES = 100;
 const JSON_ROWS = 150;
 /** CelesTrak lists about 150 bright satellites. */
 const MIN_VISUAL = 30;
+/** SatNOGS lists many hundreds, and there are about 30 GPS satellites. */
+const MIN_SATNOGS = 100;
+const MIN_GPS = 20;
 /** An hour of the space station's path. NASA publishes two weeks. */
 const MIN_POINTS = 15;
 
@@ -112,7 +115,11 @@ export async function runSync<S extends SyncSource>(
         : source === "station"
         ? await syncStation(db, await fetcher(STATION_URL))
         : source === "visual"
-        ? await syncVisual(db, (files as string | undefined) ?? (await fetcher(VISUAL_URL)))
+        ? await syncList(db, "visual", readVisual((files as string | undefined) ?? (await fetcher(VISUAL_URL))), MIN_VISUAL)
+        : source === "satnogs"
+        ? await syncList(db, "satnogs", readSatnogs(await fetcher(SATNOGS_URL)), MIN_SATNOGS)
+        : source === "gps"
+        ? await syncList(db, "gps", readGps(await fetcher(GPS_URL)), MIN_GPS)
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
     await finish({ status: "ok", counts });
     return { ok: true, counts };
@@ -250,7 +257,8 @@ async function syncCelestrak(db: Db, text: string) {
   return { read: rows.length };
 }
 
-const saveSky = (db: Db, source: "station" | "visual", data: unknown) =>
+type SkySource = "station" | "visual" | "satnogs" | "gps";
+const saveSky = (db: Db, source: SkySource, data: unknown) =>
   db.insert(skyOrbits).values({ source, data }).onConflictDoUpdate({ target: skyOrbits.source, set: { data } });
 
 async function syncStation(db: Db, text: string) {
@@ -260,10 +268,10 @@ async function syncStation(db: Db, text: string) {
   return { read: path.points.length };
 }
 
-async function syncVisual(db: Db, text: string) {
-  const rows = readVisual(text);
-  if (rows.length < MIN_VISUAL) throw new SourceError("tooFew", String(rows.length));
-  await saveSky(db, "visual", rows);
+/** Replaces a list of orbits, unless the new one is so short that something must be wrong with it. */
+async function syncList(db: Db, source: SkySource, rows: unknown[], least: number) {
+  if (rows.length < least) throw new SourceError("tooFew", String(rows.length));
+  await saveSky(db, source, rows);
   return { read: rows.length };
 }
 
@@ -293,18 +301,22 @@ export async function dailySources(db: Db): Promise<SyncSource[]> {
     "celestrak",
     "station",
     "visual",
+    "satnogs",
+    "gps",
   ];
 }
 
 /** What a fresh deploy still lacks. A source that failed is not asked again every ten minutes. */
 export async function catchUpSources(db: Db): Promise<SyncSource[]> {
-  const [published, gcat, celestrak, wikimedia, station, visual] = await Promise.all([
+  const [published, gcat, celestrak, wikimedia, station, visual, satnogs, gps] = await Promise.all([
     lastRuns(db, "published", 5),
     lastRuns(db, "gcat", 5),
     lastRuns(db, "celestrak", 1),
     lastRuns(db, "wikimedia", 5),
     lastRuns(db, "station", 1),
     lastRuns(db, "visual", 1),
+    lastRuns(db, "satnogs", 1),
+    lastRuns(db, "gps", 1),
   ]);
   return [
     ...(published.some(isLoaded) ? [] : (["published"] as const)),
@@ -312,6 +324,8 @@ export async function catchUpSources(db: Db): Promise<SyncSource[]> {
     ...(celestrak.length > 0 ? [] : (["celestrak"] as const)),
     ...(station.length > 0 ? [] : (["station"] as const)),
     ...(visual.length > 0 ? [] : (["visual"] as const)),
+    ...(satnogs.length > 0 ? [] : (["satnogs"] as const)),
+    ...(gps.length > 0 ? [] : (["gps"] as const)),
     ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia) ? (["wikimedia"] as const) : []),
   ];
 }
