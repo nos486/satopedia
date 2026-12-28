@@ -1,40 +1,14 @@
-import { randomUUID, createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
 import type { Db } from "@/db";
-import { coverage, satellites, transponders } from "@/db/schema";
+import { coverage, satellites } from "@/db/schema";
 import { formatNetwork } from "@/lib/coverage";
-import {
-  applyChanges,
-  changedFields,
-  isOneOf,
-  loadTransponders,
-  type Change,
-  type Coverage,
-  type Satellite,
-  type Transponder,
-} from "./changes";
+import { applyChanges, changedFields, type Change, type Coverage, type Satellite } from "./changes";
 import { compare, identityOf } from "./sync/identity";
-import { DUPLICATE_RANGE_MHZ } from "./transponders";
-import { coverageFields, invalidFields, satelliteFields, slugSchema, transponderFields } from "./validation";
+import { coverageFields, invalidFields, satelliteFields, slugSchema } from "./validation";
 
-export type ImportKind = "satellites" | "transponders" | "coverage";
-
-const TRANSPONDER_COLUMNS = {
-  orbital_position: "orbitalPosition",
-  frequency_mhz: "frequencyMHz",
-  polarization: "polarization",
-  symbol_rate_ks: "symbolRateKs",
-  fec: "fec",
-  system: "system",
-  modulation: "modulation",
-  beam: "beam",
-  satellite_slug: "satelliteSlug",
-  origin: "origin",
-  source: "sourceName",
-  source_url: "sourceUrl",
-  verified_at: "verifiedAt",
-} as const;
+export type ImportKind = "satellites" | "coverage";
 
 const SATELLITE_COLUMNS = {
   name_en: "nameEn",
@@ -81,27 +55,22 @@ const COVERAGE_COLUMNS = {
 
 const COLUMNS: Record<ImportKind, Record<string, string>> = {
   satellites: SATELLITE_COLUMNS,
-  transponders: TRANSPONDER_COLUMNS,
   coverage: COVERAGE_COLUMNS,
 };
 
 const REQUIRED: Record<ImportKind, string[]> = {
   satellites: ["slug", "name_en", "operator", "orbital_position"],
-  transponders: ["orbital_position", "frequency_mhz", "polarization", "symbol_rate_ks", "system"],
   coverage: ["id", "positions", "area_en"],
 };
-// Known columns that an import reads but does not take over. New rows are always drafts.
+// Known columns that an import reads but does not take over.
 const INFORMATIONAL: Record<ImportKind, string[]> = {
   satellites: ["locked_fields"],
-  transponders: ["band", "status"],
   coverage: ["locked_fields", "satellites"],
 };
 
 export type Problem =
   | { type: "invalid"; fields: string[] }
   | { type: "repeated"; line: number }
-  | { type: "ambiguous" }
-  | { type: "unknownSatellite" }
   | { type: "noradTaken"; satellite: string };
 
 export type PlannedRow = {
@@ -121,11 +90,6 @@ export type PlanResult =
   | { ok: false; reason: "columns"; missing: string[] };
 
 type Row = { line: number; cells: Record<string, string> };
-
-const transponderLabel = (t: Pick<Transponder, "orbitalPosition" | "frequencyMHz" | "polarization" | "symbolRateKs">) =>
-  `${t.orbitalPosition}° ${t.frequencyMHz} ${t.polarization} ${t.symbolRateKs}`;
-const tuningKey = (t: Pick<Transponder, "orbitalPosition" | "frequencyMHz" | "polarization" | "symbolRateKs">) =>
-  [t.orbitalPosition, t.frequencyMHz, t.polarization, t.symbolRateKs].join("|");
 
 function readRows(text: string): { columns: string[]; rows: Row[] } | null {
   let columns: string[] = [];
@@ -152,7 +116,7 @@ export async function planImport(db: Db, kind: ImportKind, text: string): Promis
   if (file.rows.length === 0) return { ok: false, reason: "empty" };
 
   const changes = new Map<number, Change>();
-  const plan = { satellites: planSatellites, transponders: planTransponders, coverage: planCoverage }[kind];
+  const plan = { satellites: planSatellites, coverage: planCoverage }[kind];
   const rows = await plan(db, file.rows, changes);
 
   const known = [
@@ -303,88 +267,6 @@ async function planCoverage(db: Db, rows: Row[], changes: Map<number, Change>): 
   });
 }
 
-async function planTransponders(db: Db, rows: Row[], changes: Map<number, Change>): Promise<PlannedRow[]> {
-  const positions = new Set(rows.map((row) => Number(row.cells.orbital_position)).filter(Number.isFinite));
-  const slugs = new Set(rows.map((row) => row.cells.satellite_slug).filter((slug) => slug !== undefined));
-  const [atPositions, byGivenId, knownSatellites] = await Promise.all([
-    loadTransponders(db, isOneOf(transponders.orbitalPosition, [...positions])),
-    loadTransponders(db, isOneOf(transponders.id, rows.flatMap((row) => row.cells.id || []))),
-    db.select({ slug: satellites.slug }).from(satellites).where(isOneOf(satellites.slug, [...slugs])),
-  ]);
-  const satelliteSlugs = new Set(knownSatellites.map((row) => row.slug));
-  const byId = new Map([...atPositions, ...byGivenId].map((t) => [t.id, t]));
-  const byTuning = Map.groupBy(byId.values(), tuningKey);
-  const seen = new Map<string, number>();
-
-  const planned = rows.map(({ line, cells }): PlannedRow => {
-    const given = filledCells(cells, TRANSPONDER_COLUMNS);
-    const label = [cells.orbital_position, cells.frequency_mhz, cells.polarization, cells.symbol_rate_ks].join(" ");
-    const parsedFor = (before: Transponder | null) =>
-      transponderFields.safeParse({ ...(before ?? { origin: "import", status: "draft", sourceName: "CSV" }), ...given });
-
-    // Read the row by itself first: its tuning values are what finds the saved row.
-    const alone = parsedFor(null);
-    if (!alone.success) return badRow(line, label, { type: "invalid", fields: invalidFields(alone.error) });
-
-    const sameTuning = byTuning.get(tuningKey(alone.data)) ?? [];
-    const before = (cells.id && byId.get(cells.id)) || (sameTuning.length === 1 ? sameTuning[0]! : null);
-    if (!before && sameTuning.length > 1) return badRow(line, label, { type: "ambiguous" });
-
-    const key = before?.id ?? tuningKey(alone.data);
-    const firstLine = seen.get(key);
-    if (firstLine !== undefined) return badRow(line, label, { type: "repeated", line: firstLine });
-    seen.set(key, line);
-
-    if (alone.data.satelliteSlug && !satelliteSlugs.has(alone.data.satelliteSlug)) {
-      return badRow(line, label, { type: "unknownSatellite" });
-    }
-    if (!before) {
-      const after = { id: randomUUID(), ...alone.data, channels: [] };
-      changes.set(line, { entity: "transponder", before, after });
-      return { line, kind: "new", label: transponderLabel(after), changes: [], similar: [], lockedFields: [] };
-    }
-
-    const merged = parsedFor(before);
-    if (!merged.success) return badRow(line, label, { type: "invalid", fields: invalidFields(merged.error) });
-    // Where a saved row first came from does not change because a file repeats it.
-    const after: Transponder = { ...before, ...merged.data, origin: before.origin };
-    const differences = describe(before, after);
-    if (differences.length > 0) changes.set(line, { entity: "transponder", before, after });
-    return {
-      line,
-      kind: differences.length > 0 ? "changed" : "same",
-      label: transponderLabel(after),
-      changes: differences,
-      similar: [],
-      lockedFields: [],
-    };
-  });
-
-  addSimilar(planned, changes, atPositions);
-  return planned;
-}
-
-/** Marks incoming rows that are within 2 MHz of another row in the file or the database. */
-function addSimilar(planned: PlannedRow[], changes: Map<number, Change>, saved: Transponder[]) {
-  const incoming = planned.flatMap((row) => {
-    const change = changes.get(row.line);
-    return change?.entity === "transponder" && change.after ? [{ row, t: change.after }] : [];
-  });
-  const replaced = new Set(incoming.map(({ t }) => t.id));
-  const all = [
-    ...incoming.map(({ t }) => t),
-    ...saved.filter((t) => !replaced.has(t.id) && t.status !== "archived"),
-  ];
-  const groups = Map.groupBy(all, (t) => `${t.orbitalPosition}|${t.polarization}`);
-  for (const { row, t } of incoming) {
-    const tuningIsNew = row.kind === "new" || row.changes.some(({ field }) => ["frequencyMHz", "polarization", "orbitalPosition"].includes(field));
-    if (!tuningIsNew) continue;
-    row.similar = (groups.get(`${t.orbitalPosition}|${t.polarization}`) ?? [])
-      .filter((other) => other.id !== t.id && Math.abs(other.frequencyMHz - t.frequencyMHz) <= DUPLICATE_RANGE_MHZ)
-      .map(transponderLabel);
-  }
-}
-
 /** Saves a file the admin has previewed. `digest` proves the result is still what the preview showed. */
 export async function runImport(
   db: Db,
@@ -412,15 +294,6 @@ export async function exportSatellites(db: Db): Promise<string> {
       ...columns.map(([, field]) => (field === "bands" ? row.bands.join(";") : row[field])),
       row.lockedFields.join(";"),
     ]),
-  );
-}
-
-export async function exportTransponders(db: Db): Promise<string> {
-  const rows = await db.select().from(transponders).orderBy(transponders.orbitalPosition, transponders.frequencyMHz);
-  const columns = Object.entries(TRANSPONDER_COLUMNS);
-  return toCsv(
-    ["id", ...columns.map(([column]) => column), "status"],
-    rows.map((row) => [row.id, ...columns.map(([, field]) => row[field]), row.status]),
   );
 }
 
