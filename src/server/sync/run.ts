@@ -43,14 +43,17 @@ const MIN_POINTS = 15;
 
 export type Fetcher = (url: string) => Promise<string>;
 
-/** Wikimedia turns away requests that do not say what sends them. */
-const USER_AGENT = "satellite-encyclopedia/1.0 (scheduled update)";
+/** Wikimedia allows more requests to clients that give a contact. Other sources get only a general name. */
+export const userAgent = (url: string) =>
+  /\.(wikipedia|wikimedia|wikidata)\.org$/.test(new URL(url).hostname)
+    ? "Satopedia/1.0 (https://github.com/nos486/satopedia)"
+    : "satellite-encyclopedia/1.0 (scheduled update)";
 
 export const fetchText: Fetcher = async (url) => {
   let response: Response;
   try {
     // A redirect means that the address is out of date, which a person has to look at.
-    response = await fetch(url, { redirect: "manual", headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(90_000) });
+    response = await fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent(url) }, signal: AbortSignal.timeout(90_000) });
   } catch {
     throw new SourceError("network", new URL(url).hostname);
   }
@@ -194,8 +197,8 @@ async function syncWikimedia(db: Db, fetcher: Fetcher) {
   return { read: items.length, articles: rows.length, photos: rows.filter((row) => row.photo).length };
 }
 
-/** Wikimedia allows 10 requests a minute to clients that give no contact. */
-const WIKIMEDIA_PACE = { requests: 40, pauseMs: 7_000 };
+/** Well within the 200 requests a minute that Wikimedia allows to clients that give a contact. */
+const WIKIMEDIA_PACE = { requests: 100, pauseMs: 1_000 };
 
 /** Reads more of the articles that Wikidata pointed to. A refusal ends it until the next run, ten minutes later. */
 export async function continueArticles(db: Db, fetcher: Fetcher = fetchText, pace = WIKIMEDIA_PACE): Promise<void> {
@@ -213,7 +216,7 @@ const PHOTO_BYTES = 1_500_000; // D1 keeps at most 2 MB in a row
 export type PhotoFetcher = (url: string) => Promise<{ type: string; data: Uint8Array } | "refused">;
 
 const fetchPhoto: PhotoFetcher = async (url) => {
-  const response = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(url, { headers: { "User-Agent": userAgent(url) }, signal: AbortSignal.timeout(30_000) });
   if (response.status === 404 || response.status === 410) return "refused";
   if (response.status !== 200) throw new SourceError("http", `${response.status} ${new URL(url).hostname}`);
   return { type: response.headers.get("Content-Type")?.split(";")[0] ?? "", data: new Uint8Array(await response.arrayBuffer()) };
