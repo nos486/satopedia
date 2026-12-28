@@ -42,6 +42,22 @@ export const NAMED_FIGURES = {
   auriga: [88, 40],
   centaurus: [205, -46],
   crux: [187, -59],
+  cetus: [25, -8],
+  aquarius: [335, -9],
+  pisces: [8, 9],
+  aries: [40, 22],
+  capricornus: [315, -19],
+  eridanus: [60, -20],
+  cancer: [130, 19],
+  libra: [229, -16],
+  hydra: [150, -14],
+  ophiuchus: [259, -5],
+  hercules: [258, 30],
+  draco: [262, 62],
+  cepheus: [335, 68],
+  ursaMinor: [230, 76],
+  corvus: [187, -18],
+  grus: [338, -45],
 } as const;
 
 export type StarName = keyof typeof NAMED_STARS;

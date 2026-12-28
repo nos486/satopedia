@@ -260,7 +260,7 @@ export function createRibbon(capacity: number, tint: string, style: "belt" | "pa
 }
 
 /** The Moon is drawn larger than it is, or it would be a few pixels wide. */
-export const MOON_ENLARGED = 3;
+export const MOON_ENLARGED = 4;
 const ROOM = 2.4; // for the glow around the disc
 
 /** The Moon in the sky, with its real phase. */
@@ -298,13 +298,14 @@ export function createMoon() {
         if (away < 1.0) {
           vec3 inside = vec3(vAt, sqrt(1.0 - away * away));
           vec3 normal = vRight * inside.x + vUp * inside.y + vToward * inside.z;
-          color = moonSurface(inside) * (smoothstep(-0.03, 0.25, dot(normal, uSun)) + 0.022);
-          cover = 1.0 - smoothstep(0.97, 1.0, away);
+          color = moonSurface(inside) * 1.25;
+          // The dark side has the colour of the sky behind it.
+          cover = (1.0 - smoothstep(0.97, 1.0, away)) * (smoothstep(-0.03, 0.25, dot(normal, uSun)) + 0.03);
         }
         // The fuller the Moon, the brighter the air around it.
         float full = 0.5 + 0.5 * dot(uSun, vToward);
         float glow = exp(-max(away - 1.0, 0.0) * 3.6) * (1.0 - smoothstep(1.7, 2.35, away)) * 0.16 * full;
-        gl_FragColor = vec4(color, max(cover * clamp(length(color) * 1.4, 0.35, 1.0), glow) * uFade);
+        gl_FragColor = vec4(color, (away < 1.0 ? cover : glow) * uFade);
         #include <colorspace_fragment>
       }`,
   });

@@ -54,7 +54,7 @@ export function SkyMap({
   const winds = [["n", 0], ["e", 90], ["s", 180], ["w", 270]] as const;
 
   return (
-    <svg viewBox="-125 -118 250 236" role="img" aria-label={t("mapLabel")} className="size-full max-h-[34rem]">
+    <svg viewBox="-125 -118 250 236" role="img" aria-label={t("mapLabel")} className="min-h-0 w-full max-w-2xl grow">
       <circle r={SIZE} className="fill-panel stroke-muted" strokeWidth="0.6" />
       {[30, 60].map((height) => (
         <circle key={height} r={((90 - height) / 90) * SIZE} className="fill-none stroke-line" strokeWidth="0.4" />
@@ -62,7 +62,7 @@ export function SkyMap({
       {winds.map(([wind, azimuth]) => {
         const [x, y] = flat(toward(azimuth, 0));
         return (
-          <text key={wind} x={x * 1.1} y={y * 1.1 + 2} textAnchor="middle" className="fill-ink text-[7px] font-bold">
+          <text key={wind} x={x * 1.1} y={y * 1.1 + 2} textAnchor="middle" className="fill-ink text-[6px] font-bold">
             {tLook(wind)}
           </text>
         );

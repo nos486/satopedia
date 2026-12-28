@@ -23,7 +23,8 @@ export function createLabels(holder: HTMLElement) {
   const shown = new Map<string, { element: HTMLElement; width: number; look: string }>();
 
   return {
-    draw(labels: Label[], project: (direction: Vec) => { x: number; y: number } | null, width: number, height: number) {
+    /** `head` and `foot` are the pixels that the controls cover. */
+    draw(labels: Label[], project: (direction: Vec) => { x: number; y: number } | null, width: number, height: number, [head, foot]: [number, number]) {
       const taken: [number, number, number, number][] = [];
       const kept = new Set<string>();
       for (const label of labels.sort((a, b) => b.weight - a.weight)) {
@@ -44,7 +45,7 @@ export function createLabels(holder: HTMLElement) {
         const x = Math.min(width - half - 4, Math.max(half + 4, point.x));
         // Below the point where there is no room above it.
         const top = point.y - label.gap - 24 < 4 ? point.y + label.gap : point.y - label.gap - 24;
-        const isFree = Math.abs(x - point.x) < 30 && top < height && taken.every(([l, t, r, b]) => x + half + 4 < l || x - half - 4 > r || top + 24 < t || top > b);
+        const isFree = top > head && Math.abs(x - point.x) < 30 && top < height - foot && taken.every(([l, t, r, b]) => x + half + 4 < l || x - half - 4 > r || top + 24 < t || top > b);
         if (!isFree) continue;
         taken.push([x - half, top, x + half, top + 24]);
         kept.add(label.key);

@@ -13,6 +13,7 @@ import { frameAt, heavensAt, sunDirection } from "@/lib/sky/heavens";
 import { famousName, isRocketStage } from "@/lib/sky/names";
 import { sight, tracksFrom, visibilityOf, visiblePasses, type Pass, type Sighting, type Track, type Visibility } from "@/lib/sky/passers";
 import { phoneDirection } from "@/lib/sky/phone";
+import { modelFor } from "@/models/catalog";
 import { useSavedPlace, type Place } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { useSkyData } from "@/state/sky";
@@ -22,15 +23,17 @@ import { useReducedMotion } from "../scene/use-reduced-motion";
 import { Choice, Ltr, Slider, styles } from "../ui";
 import { atSpeed, isLive, liveClock, startAt, timeOf, type Clock } from "./clock";
 import { Eyelids } from "./eyelids";
-import { craftModel } from "./models";
 import { SkyMap } from "./sky-map";
-import { sameTarget, type Layer, type Settings, type SkyView, type Target } from "./view";
+import { type Layer, type Settings, type SkyView, type Target } from "./view";
 
+/** The models come with three.js, which only a visitor with 3D downloads. */
+const craftModel = (craft: Parameters<typeof modelFor>[0]) => import("./models").then((module) => module.craftModel(craft));
 const Scene = lazy(() => import("./sky-scene"));
 
 const TEHRAN: Place = { nameEn: "Tehran", nameFa: "تهران", country: "IR", lat: 35.6892, lon: 51.389 };
 const LAYERS: readonly Layer[] = ["belt", "passers", "stars", "names"];
 const HOUR = 3_600_000;
+const DOT = " · ";
 const PASS_HOURS = 72;
 /** How fast the time goes when the visitor lets it run. */
 const FAST = 60;
@@ -58,6 +61,7 @@ function satellitesOver(tracks: readonly Track[], place: Place, at: number): { s
 export function SkyExplorer() {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
+  const tScene = useTranslations("scene");
   const locale = useLocale() as Locale;
   const wantedSlug = useSearchParams().get("sat");
   const saved = useSavedPlace();
@@ -157,7 +161,7 @@ export function SkyExplorer() {
           return first ? craftModel({ nameEn: first.nameEn, purpose: first.purpose }) : null;
         }
         const track = tracks.find(({ id }) => id === chosen.id);
-        return track ? craftModel({ nameEn: track.name, purpose: pages?.[track.id]?.purpose ?? null }) : null;
+        return track ? craftModel({ nameEn: track.name, noradId: track.id, purpose: pages?.[track.id]?.purpose ?? null }) : null;
       },
       text: {
         wind: (azimuth) => tWind(windOf(azimuth)),
@@ -216,6 +220,7 @@ export function SkyExplorer() {
   );
   const sunHeight = over?.sunHeight ?? null;
   const visibleCount = over?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
+  const beltCount = groups.filter(({ position }) => look(place.lat, place.lon, position).elevation > 0).length;
   const live = now !== null && isLive(clockRef.current);
   // Hours ahead of the real time, for the slider.
   const ahead = now === null ? 0 : Math.min(24, Math.max(0, (now - Date.now()) / HOUR));
@@ -251,7 +256,7 @@ export function SkyExplorer() {
             <SceneErrorBoundary fallback={null} onFail={() => setHasFailed(true)}>
               <Suspense fallback={null}>
                 {hasLoaded && (
-                  <Scene settings={settings} city={place} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} onReady={() => setIsReady(true)} />
+                  <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} onReady={() => setIsReady(true)} />
                 )}
               </Suspense>
             </SceneErrorBoundary>
@@ -260,7 +265,8 @@ export function SkyExplorer() {
           </SceneSurface>
         ) : (
           webGl === false || hasFailed ? (
-            <div className="absolute inset-0 grid place-items-center px-4 pt-28 pb-56">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 pt-28 pb-60 md:pt-20 md:pb-32">
+              <p className="text-sm text-muted">{tScene("noWebGl")}</p>
               {now !== null && <SkyMap place={place} at={now} tracks={tracks} positions={positions} layers={layers} drawn={drawn} />}
             </div>
           ) : null
@@ -268,7 +274,7 @@ export function SkyExplorer() {
 
         <div className="pointer-events-none relative z-10 flex flex-wrap items-start justify-between gap-3 bg-linear-to-b from-night/85 to-transparent px-4 pt-4 pb-10 sm:px-6">
           <div className="pointer-events-auto max-w-full">
-            <h1 id="sky-title" className="text-xl font-bold sm:text-2xl">
+            <h1 id="sky-title" className="text-lg font-bold sm:text-2xl">
               {t("title")}
             </h1>
             <button
@@ -280,6 +286,12 @@ export function SkyExplorer() {
               <bdi>{saved ? placeName : t("example")}</bdi>
               <span className="text-sm">{isChoosing ? t("done") : t("changeCity")}</span>
             </button>
+            {mode === "eye" && sunHeight !== null && !target && !isChoosing && (
+              <p role="status" className="mt-2 max-w-sm">
+                {t(`eyeNote.${sunHeight > -1 ? "day" : sunHeight > -12 ? "twilight" : "night"}`)}{" "}
+                {sky.state === "ready" && t("eyeNote.satellites", { count: visibleCount, shown: String(visibleCount) })}
+              </p>
+            )}
             {isChoosing && (
               <div className="mt-2 w-[min(22rem,calc(100vw-2rem))] rounded-sm border border-line bg-night/95 p-4">
                 <CityPicker />
@@ -314,14 +326,8 @@ export function SkyExplorer() {
           />
         )}
 
-        <div className="pointer-events-none relative z-10 mt-auto bg-linear-to-t from-night via-night/80 to-transparent px-4 pt-14 pb-4 sm:px-6">
-          {mode === "eye" && sunHeight !== null && !target && (
-            <p role="status" className="mb-3 max-w-prose text-lg">
-              {t(`eyeNote.${sunHeight > -1 ? "day" : sunHeight > -12 ? "twilight" : "night"}`)}{" "}
-              {sky.state === "ready" && t("eyeNote.satellites", { count: visibleCount })}
-            </p>
-          )}
-          {canDraw && !hasTurned && <p className="mb-3 text-muted">{t("hint")}</p>}
+        <div className="pointer-events-none relative z-10 mt-auto bg-linear-to-t from-night/95 via-night/55 to-transparent px-4 pt-10 pb-4 sm:px-6">
+          {canDraw && !hasTurned && !target && <p className="mb-3 text-muted">{t("hint")}</p>}
           <div className="pointer-events-auto flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div className={target ? "max-md:hidden" : ""}>
               {drawn ? controls : null}
@@ -391,7 +397,7 @@ export function SkyExplorer() {
                     </p>
                     <p>
                       {passerName(pass)}
-                      {" · "}
+                      {DOT}
                       {t("minutes", { count: Math.max(1, Math.round((pass.end - pass.start) / 60_000)) })}
                     </p>
                     <p className="text-sm text-muted">
@@ -399,7 +405,7 @@ export function SkyExplorer() {
                         from: tWind(windOf(azimuthOf(pass.startDirection))),
                         to: tWind(windOf(azimuthOf(pass.endDirection))),
                       })}
-                      {" · "}
+                      {DOT}
                       {t("passHighest", { height: isolate(formatAngle(pass.elevation, 0)) })}
                     </p>
                   </div>
@@ -419,7 +425,7 @@ export function SkyExplorer() {
             {t("nowTitle", { place: placeName })}
           </h2>
           <p className="mt-2 text-muted">
-            {t("beltCount", { count: groups.filter(({ position }) => look(place.lat, place.lon, position).elevation > 0).length })}
+            {t("beltCount", { count: beltCount, shown: String(beltCount) })}
           </p>
           {sky.state === "ready" && over && (
             <>
@@ -440,7 +446,7 @@ export function SkyExplorer() {
                         <bdi className="font-bold">{passerName(track)}</bdi>
                         <span className="text-muted">
                           {t(`badge.${visibility}`)}
-                          {" · "}
+                          {DOT}
                           <Ltr>{formatAngle(elevation, 0)}</Ltr> {tWind(windOf(azimuthOf(position)))}
                         </span>
                       </button>
@@ -678,6 +684,7 @@ function TargetCard({
   let magnitude: number | null = null;
   let others: { slug: string; name: string }[] = [];
   let next: Pass | undefined;
+  let fit: ReturnType<typeof modelFor>["fit"] | null = null;
 
   const frame = frameAt(place, new Date(at));
   if (target.kind === "belt") {
@@ -685,6 +692,7 @@ function TargetCard({
     name = here[0] ? localName(here[0], locale) : formatPosition(target.position);
     slug = here[0]?.slug;
     others = here.slice(1).map((s) => ({ slug: s.slug, name: localName(s, locale) }));
+    if (here[0]) ({ fit } = modelFor({ nameEn: here[0].nameEn, purpose: here[0].purpose }));
     kind = t("kinds.belt", { position: isolate(formatPosition(target.position)) });
     ({ azimuth, elevation, rangeKm } = look(place.lat, place.lon, target.position));
     status = elevation > 0 ? t("status.belt") : t("status.below");
@@ -695,6 +703,7 @@ function TargetCard({
     slug = pages?.[track.id]?.slug;
     const famous = famousName(track.id);
     kind = t(`kinds.${famous === "hubble" ? "telescope" : famous ? "station" : isRocketStage(track.name) ? "rocket" : "satellite"}`);
+    ({ fit } = modelFor({ nameEn: track.name, noradId: track.id, purpose: pages?.[track.id]?.purpose ?? null }));
     const position = track.seenAt(frame, place);
     if (position) {
       const sun = sunDirection(frame);
@@ -728,7 +737,7 @@ function TargetCard({
   return (
     <aside
       aria-label={name}
-      className="absolute inset-x-3 bottom-32 z-20 max-h-[44%] overflow-y-auto rounded-sm border border-line bg-night/88 p-4 md:inset-x-auto md:end-6 md:top-24 md:bottom-auto md:max-h-[calc(100%-15rem)] md:w-80"
+      className="absolute inset-x-3 bottom-28 z-20 max-h-[40%] overflow-y-auto rounded-sm border border-line bg-night/88 p-4 md:inset-x-auto md:end-6 md:top-24 md:bottom-auto md:max-h-[calc(100%-15rem)] md:w-80"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -774,7 +783,7 @@ function TargetCard({
           </ul>
         </>
       )}
-      <p className="mt-3 text-sm text-muted">{t("enlarged")}</p>
+      <p className="mt-3 text-sm text-muted">{fit && `${t(`fit.${fit}`)} `}{t("enlarged")}</p>
     </aside>
   );
 }

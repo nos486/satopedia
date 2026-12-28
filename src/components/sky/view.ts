@@ -122,6 +122,9 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   const eye = { yaw: 180, pitch: 3, fov: 60, shiftX: 0, shiftY: 0 };
   const aim = { yaw: 180, pitch: 22, fov: 60 };
   let isFollowing = false;
+  let hasTurned = false;
+  /** Seconds since the first picture. The look from the roofs up to the sky takes its time. */
+  let age = 0;
   let drawnShare = settings.drawn ? 1 : 0;
 
   let moving: Moving[] = [];
@@ -145,7 +148,13 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     return best.elevation > 0 ? toward(best.azimuth, best.elevation) : toward(place.lat > 0 ? 180 : 0, 5);
   }
 
-  const wideView = () => (screen.x < screen.y ? 72 : 58);
+  const isTall = () => screen.x < screen.y;
+  const wideView = () => (isTall() ? 84 : 76);
+  /** Moves the picture up, to leave room for the controls at its foot. */
+  const lift = () => (isTall() ? 0.3 : 0.04);
+  /** The height to look at so that the roofs fill the foot of the picture. */
+  const restingPitch = () =>
+    Math.atan((lift() + (isTall() ? 0.38 : 0.58)) * Math.tan((wideView() / 2) * MathUtils.DEG2RAD)) * MathUtils.RAD2DEG;
 
   function setPlace(place: Point) {
     beltLine = [];
@@ -266,7 +275,6 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   {
     const middle = middleOfBelt(settings.place);
     eye.yaw = aim.yaw = azimuthOf(middle);
-    aim.pitch = MathUtils.clamp(elevationOf(middle) * 0.62, 18, 40);
   }
 
   return {
@@ -312,7 +320,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       drawPath(at);
 
       // The camera.
-      const jump = still ? 1 : closer(delta, 3.2);
+      age += delta;
+      const jump = still ? 1 : closer(delta, target || hasTurned ? 3.2 : 3.2 * MathUtils.smoothstep(age, 0.9, 5));
       const wanted = target && directionOf(target);
       const isUp = wanted !== null && elevationOf(wanted) > 0;
       if (isFollowing && wanted) {
@@ -322,8 +331,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       eye.yaw += turnBetween(eye.yaw, aim.yaw) * jump;
       eye.pitch += (aim.pitch - eye.pitch) * jump;
       eye.fov += (aim.fov - eye.fov) * jump;
-      const isTall = screen.x < screen.y;
-      const [shiftX, shiftY] = !target ? [0, 0.08] : settings.card === "bottom" ? [0, 0.42] : [settings.card === "left" ? 0.24 : -0.24, 0.06];
+      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.5] : [settings.card === "left" ? 0.24 : -0.24, 0.06];
       eye.shiftX += (shiftX - eye.shiftX) * jump;
       eye.shiftY += (shiftY - eye.shiftY) * jump;
       const shift = (one: PerspectiveCamera) => {
@@ -351,7 +359,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       uniforms.uMoon.value.set(...heavens.moon.direction);
       uniforms.uMoonLight.value = heavens.moon.lit * MathUtils.smoothstep(heavens.moon.direction[1], 0, 0.3);
       uniforms.uDrawn.value = Math.max(drawnShare, isFocused);
-      uniforms.uMilky.value = drawnShare * (1 - daylight) * (layers.stars ? 1 : 0);
+      uniforms.uMilky.value = 1.5 * drawnShare * (1 - daylight) * (layers.stars ? 1 : 0);
       const [tx, ty, tz] = frame.turn;
       uniforms.uToStars.value.set(tx[0], ty[0], tz[0], tx[1], ty[1], tz[1], tx[2], ty[2], tz[2]);
       heavenly.matrix.copy(new Matrix4().set(tx[0], tx[1], tx[2], 0, ty[0], ty[1], ty[2], 0, tz[0], tz[1], tz[2], 0, 0, 0, 0, 1));
@@ -492,7 +500,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         const chosen = target?.kind === "passer" ? moving.find(({ track }) => track.id === target.id) : null;
         key.intensity = chosen?.sight && !chosen.sight.isLit ? 0.5 : 3;
         const tall = 2 * 4 * Math.tan(15 * MathUtils.DEG2RAD);
-        const room = settings.card === "bottom" ? Math.min(tall * lens.aspect * 0.86, tall * 0.46) : Math.min(tall * 0.72, tall * lens.aspect * 0.46);
+        const room = settings.card === "bottom" ? Math.min(tall * lens.aspect * 0.98, tall * 0.5) : Math.min(tall * 0.88, tall * lens.aspect * 0.6);
         model.holder.scale.setScalar(Math.max(0.001, room * growth * (model.isWorld ? 0.9 : 1)));
         const turn = still ? 0.6 : seconds * (model.isWorld ? 0.05 : 0.22);
         model.holder.rotation.set(0.38, model.isWorld ? Math.sin(turn) * 0.5 : turn + (1 - growth) * 3, model.isWorld ? 0.2 : 0.42);
@@ -501,18 +509,18 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       }
 
       // The names wait until the model has its place.
-      const isCrowded = !isTall && names.length > 0;
+      const isCrowded = !isTall() && names.length > 0;
       const wideLimit = eye.fov > 46 ? (isCrowded ? 9 : 5) : 99;
       let marks = 0;
       const chosenNames = names.sort((a, b) => b.weight - a.weight).filter((name) => {
         if (name.tone === "chosen") return growth < 0.4;
         if (isFocused > 0.3) return false;
         if (name.tone === "wind") return true;
-        if (!layers.names) return false;
+        if (!layers.names || name.direction[1] < 0.03) return false;
         if (!name.key.startsWith("b")) return true;
         return project(name.direction) !== null && marks++ < wideLimit * 2;
       });
-      labels.draw(chosenNames, project, screen.x, screen.y);
+      labels.draw(chosenNames, project, screen.x, screen.y, isTall() ? [92, 235] : [72, 110]);
       return { height };
     },
 
@@ -531,6 +539,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     /** Turns the view by pixels, as if the sky itself were dragged. */
     drag(dx: number, dy: number) {
       isFollowing = false;
+      hasTurned = true;
       const perPixel = eye.fov / screen.y;
       aim.yaw -= (dx * perPixel) / Math.max(0.35, Math.cos(eye.pitch * MathUtils.DEG2RAD));
       aim.pitch = MathUtils.clamp(aim.pitch + dy * perPixel, -28, 89);
@@ -538,6 +547,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     },
     turn(yaw: number, pitch: number) {
       isFollowing = false;
+      hasTurned = true;
       aim.yaw += yaw;
       aim.pitch = MathUtils.clamp(aim.pitch + pitch, -28, 89);
     },
@@ -547,22 +557,20 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     /** Follows a phone held up to the sky. */
     point(azimuth: number, elevation: number) {
       isFollowing = false;
+      hasTurned = true;
       aim.yaw = azimuth;
       aim.pitch = MathUtils.clamp(elevation, -28, 89);
     },
-    face(direction: Vec) {
-      isFollowing = false;
-      aim.yaw = azimuthOf(direction);
-      aim.pitch = Math.max(14, elevationOf(direction) * 0.8);
-    },
-    wide() {
-      aim.fov = wideView();
-      eye.fov = aim.fov;
+    /** The first view, once the size of the picture is known. */
+    rest(renderer: WebGLRenderer) {
+      renderer.getSize(screen);
+      eye.fov = aim.fov = wideView();
+      aim.pitch = restingPitch();
     },
     setTarget,
     setLandmark(model_: Group | null, height = 0, width = 0) {
       city.clearLandmark();
-      if (model_) city.place(model_, height, width, azimuthOf(middleOfBelt(settings.place)) + (screen.x < screen.y ? 11 : 27));
+      if (model_) city.place(model_, height, width, azimuthOf(middleOfBelt(settings.place)) + (isTall() ? 12 : 27));
     },
     async load() {
       const read = async (name: string) => {
@@ -591,8 +599,8 @@ export function disposeOf(root: Group | Scene) {
   root.traverse((object) => {
     const { geometry, material } = object as Partial<Mesh>;
     geometry?.dispose();
-    for (const one of [material ?? []].flat() as (Material & { map?: Texture | null })[]) {
-      one.map?.dispose();
+    for (const one of [material ?? []].flat() as (Material & Partial<Record<"map" | "bumpMap" | "emissiveMap", Texture | null>>)[]) {
+      for (const map of [one.map, one.bumpMap, one.emissiveMap]) map?.dispose();
       one.dispose();
     }
   });

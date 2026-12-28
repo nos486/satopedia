@@ -180,7 +180,10 @@ export function createCity() {
       });
       walls.instanceMatrix.needsUpdate = windows.instanceMatrix.needsUpdate = true;
       model.traverse((object) => {
-        if (object.name !== "lights" || !(object instanceof Mesh)) return;
+        if (!(object instanceof Mesh)) return;
+        // The haze would swallow a tower that stands far away.
+        for (const one of [object.material].flat() as (Material & { fog?: boolean })[]) one.fog = false;
+        if (object.name !== "lights") return;
         const material = object.material as Material & { color?: Color; emissiveIntensity?: number };
         nightLights.push({ material, color: material.color?.clone() });
       });
@@ -203,8 +206,8 @@ export function createCity() {
       sunlight.intensity = MathUtils.smoothstep(height, -1, 8) * 3 * dim;
       sunlight.color.setRGB(1, MathUtils.lerp(0.62, 0.95, day), MathUtils.lerp(0.36, 0.86, day));
       air.color.set("#4d6478").lerp(new Color("#cfe2ee"), day);
-      air.groundColor.set("#a3622c").lerp(new Color("#8a7a68"), day);
-      air.intensity = (0.32 + 1.5 * day + 0.5 * dusk) * dim;
+      air.groundColor.set("#6e4a34").lerp(new Color("#8a7a68"), day);
+      air.intensity = (0.75 + 1.1 * day + 0.6 * dusk) * dim;
       const night = 1 - MathUtils.smoothstep(height, -6, 3);
       glow.color.setScalar(0.03 + 0.97 * night);
       for (const { material, color } of nightLights) {

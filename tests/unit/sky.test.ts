@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { angleBetween, azimuthOf, elevationOf, lengthOf, toward, type Vec } from "@/lib/sky/directions";
 import { frameAt, heavensAt, starVector, turnToSky } from "@/lib/sky/heavens";
 import { sight, stationAt, tracksFrom, visibilityOf, visiblePasses, type Track } from "@/lib/sky/passers";
-import { readStation, readVisual } from "@/server/sync/sky";
+import { atSpeed, isLive, startAt, timeOf } from "@/components/sky/clock";
+import { phoneDirection } from "@/lib/sky/phone";
+import { isVisualFile, readStation, readVisual } from "@/server/sync/sky";
 
 const TEHRAN = { lat: 35.6892, lon: 51.389 };
 const oem = readFileSync("tests/fixtures/iss-oem.txt", "utf8");
@@ -74,6 +76,11 @@ describe("satellites from orbital elements", () => {
 
   it("leaves out damaged rows", () => expect(others.map((row) => row.OBJECT_NAME)).toEqual(["ISS (ZARYA)"]));
 
+  it("tells its own file from the list of geosynchronous satellites", () => {
+    expect(isVisualFile(CSV)).toBe(true);
+    expect(isVisualFile(CSV.replace("15.49507896", "1.00271"))).toBe(false);
+  });
+
   // Worked out with Skyfield from the same elements.
   it.each([
     ["2020-07-13T00:52:00Z", 50.024, 31.983, 739.4],
@@ -130,5 +137,29 @@ describe("what the eye can see", () => {
       }
       expect(angleBetween(pass.startDirection, pass.endDirection)).toBeGreaterThan(1);
     }
+  });
+});
+
+describe("a phone held up to the sky", () => {
+  it.each([
+    ["upright, facing north", 0, 90, 0, 0, 0],
+    ["upright, facing west", 90, 90, 0, 270, 0],
+    ["tilted back by 45 degrees, facing south", 180, 135, 0, 180, 45],
+    ["on its side, facing east", 0, 0, -90, 90, 0],
+  ])("%s", (_name, alpha, beta, gamma, azimuth, elevation) => {
+    const direction = phoneDirection(alpha, beta, gamma);
+    expect(elevationOf(direction)).toBeCloseTo(elevation, 6);
+    expect(angleBetween(direction, toward(azimuth, elevation))).toBeLessThan(0.001);
+  });
+
+  it("looks at the ground when it lies on a table", () => expect(elevationOf(phoneDirection(20, 0, 0))).toBeCloseTo(-90, 5));
+});
+
+describe("the clock", () => {
+  it("runs on from the moment it shows when its speed changes", () => {
+    const fast = atSpeed(startAt(1000, 1, 0), 60, 500);
+    expect(timeOf(fast, 500)).toBe(1500);
+    expect(timeOf(fast, 1500)).toBe(61_500);
+    expect(isLive(fast, 1500)).toBe(false);
   });
 });

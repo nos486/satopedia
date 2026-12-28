@@ -437,7 +437,7 @@
       "day": "It is day. The eye finds only the Sun and sometimes the Moon.",
       "twilight": "It is not fully dark yet. Only the brightest lights are out.",
       "night": "This is what you see from a large city under a clear sky.",
-      "satellites": "{count, plural, =0 {No satellite can be seen with the eye right now.} one {One satellite can be seen with the eye right now.} other {# satellites can be seen with the eye right now.}}"
+      "satellites": "{count, plural, =0 {No satellite can be seen with the eye right now.} one {One satellite can be seen with the eye right now.} other {{shown} satellites can be seen with the eye right now.}}"
     },
     "layers": {
       "label": "Show or hide",
@@ -498,7 +498,7 @@
     "nowStationOnly": "For now we only have the path of the space station. Other passing satellites appear once CelesTrak answers.",
     "loading": "Loading the paths of the satellites…",
     "failed": "The paths of passing satellites could not be loaded. The fixed satellites, the Moon, the planets and the stars are right without them.",
-    "beltCount": "{count, plural, =0 {No fixed satellite is above the horizon here.} one {One position with fixed satellites is above the horizon.} other {# positions with fixed satellites are above the horizon.}}",
+    "beltCount": "{count, plural, =0 {No fixed satellite is above the horizon here.} one {One position with fixed satellites is above the horizon.} other {{shown} positions with fixed satellites are above the horizon.}}",
     "badge": {
       "visible": "Visible to the eye",
       "low": "Near the horizon",
@@ -517,7 +517,7 @@
     "truthTitle": "What is real here, and what is drawn?",
     "truth": {
       "real": "The places of the stars, the Moon, the planets and the satellites are worked out for your city and time.",
-      "drawn": "The buildings, the Milky Way, the colour of the sky and the size of the models are drawn. The Moon is three times too large.",
+      "drawn": "The buildings, the Milky Way, the colour of the sky and the size of the models are drawn. The Moon is four times too large.",
       "weather": "We do not know your weather. The sky is always drawn clear.",
       "privacy": "Your city stays in this browser, and everything is worked out there."
     },
@@ -576,7 +576,28 @@
       "canisMajor": "Great Dog",
       "auriga": "Charioteer",
       "centaurus": "Centaur",
-      "crux": "Southern Cross"
+      "crux": "Southern Cross",
+      "cetus": "Whale",
+      "aquarius": "Water Bearer",
+      "pisces": "Fishes",
+      "aries": "Ram",
+      "capricornus": "Sea Goat",
+      "eridanus": "River",
+      "cancer": "Crab",
+      "libra": "Scales",
+      "hydra": "Water Snake",
+      "ophiuchus": "Serpent Bearer",
+      "hercules": "Hercules",
+      "draco": "Dragon",
+      "cepheus": "Cepheus",
+      "ursaMinor": "Little Bear",
+      "corvus": "Crow",
+      "grus": "Crane"
+    },
+    "fit": {
+      "own": "This model is of this very craft.",
+      "family": "This model is of a satellite of the same family.",
+      "general": "This model is a typical satellite of this kind."
     }
   }
 }

@@ -9,7 +9,6 @@ import { landmarkAt } from "./models";
 
 type Props = {
   settings: Settings;
-  city: { nameEn: string | null; country: string | null };
   clockRef: RefObject<Clock>;
   viewRef: RefObject<SkyView | null>;
   labelsRef: RefObject<HTMLDivElement | null>;
@@ -28,7 +27,7 @@ export default function SkyScene(props: Props) {
   );
 }
 
-function Player({ settings, city, clockRef, viewRef, labelsRef, onReady }: Props) {
+function Player({ settings, clockRef, viewRef, labelsRef, onReady }: Props) {
   const renderer = useThree((state) => state.gl);
   const setDpr = useThree((state) => state.setDpr);
   const [view, setView] = useState<SkyView | null>(null);
@@ -41,7 +40,7 @@ function Player({ settings, city, clockRef, viewRef, labelsRef, onReady }: Props
     let isGone = false;
     const begin = () => {
       if (isGone) return;
-      made.wide();
+      made.rest(renderer);
       viewRef.current = made;
       setView(made);
       start.current.onReady();
@@ -58,12 +57,11 @@ function Player({ settings, city, clockRef, viewRef, labelsRef, onReady }: Props
   useEffect(() => view?.set(settings), [view, settings]);
 
   const { lat, lon } = settings.place;
-  const { nameEn, country } = city;
   useEffect(() => {
     if (!view) return;
     let isGone = false;
     view.setLandmark(null);
-    void landmarkAt({ nameEn, country, lat, lon }).then(
+    void landmarkAt({ lat, lon }).then(
       (landmark) => {
         if (!landmark) return;
         if (isGone) disposeOf(landmark.model);
@@ -74,7 +72,7 @@ function Player({ settings, city, clockRef, viewRef, labelsRef, onReady }: Props
     return () => {
       isGone = true;
     };
-  }, [view, nameEn, country, lat, lon]);
+  }, [view, lat, lon]);
 
   useFrame((state, delta) => {
     if (!view) return;
