@@ -34,7 +34,7 @@ export function LnbLab() {
       <SceneFrame
         label={t("sceneLabel")}
         fallback={null}
-        className="-mx-4 h-80 overflow-hidden bg-panel max-lg:order-last sm:mx-0 lg:h-[30rem]"
+        className="-mx-4 h-80 overflow-hidden bg-panel sm:mx-0 lg:h-[26rem]"
       >
         <Scene
           vertical={polarization === "V" || polarization === "R"}
@@ -93,8 +93,11 @@ export function LnbLab() {
           options={(["V", "H", "R", "L"] as const).map((value) => ({ value, label: value }))}
           onChange={setPolarization}
         />
+      </div>
+
+      <div className="lg:col-span-2">
         {setting ? (
-          <dl aria-live="polite" className="border-t border-line">
+          <dl aria-live="polite" className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
             {(
               [
                 ["volts", `${setting.volts} V`],
@@ -103,9 +106,9 @@ export function LnbLab() {
                 ["cable", mhz(setting.cableMHz)],
               ] as const
             ).map(([key, value]) => (
-              <div key={key} className="flex justify-between gap-4 border-b border-line py-3">
+              <div key={key} className="flex justify-between gap-4 border-t border-line py-3 lg:block">
                 <dt className="text-muted">{t(`result.${key}`)}</dt>
-                <dd className={key === "cable" ? "text-xl font-bold text-signal" : "font-bold"}>
+                <dd className={`text-lg font-bold ${key === "cable" ? "text-signal" : ""}`}>
                   {key === "tone" ? value : <Ltr>{value}</Ltr>}
                 </dd>
               </div>
@@ -116,7 +119,7 @@ export function LnbLab() {
             {t("outside", { range: isolate(`${min}–${max} MHz`) })}
           </p>
         )}
-        <p className="text-sm text-muted">
+        <p className="mt-3 max-w-prose text-sm text-muted">
           {t(band === "Ku" ? "formulaKu" : "formulaC", { range: isolate(`${CABLE_RANGE[0]}–${CABLE_RANGE[1]} MHz`) })}
         </p>
       </div>

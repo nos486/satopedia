@@ -62,7 +62,7 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
   }
 
   const select = (key: keyof Filters, options: { value: string; label: string }[], { ltr = false, none = t("filters.all") } = {}) => (
-    <label className="block min-w-0">
+    <label className="block min-w-0 grow basis-36">
       <span className={styles.label}>{t(`filters.${key}`)}</span>
       <select value={filters[key]} onChange={(event) => change({ [key]: event.target.value })} className={styles.field}>
         <option value="">{none}</option>
@@ -87,8 +87,8 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
         }
       />
 
-      <div role="search" className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <label className="block min-w-0 max-lg:col-span-2">
+      <div role="search" className="mt-8 flex flex-wrap gap-4">
+        <label className="block min-w-0 grow-[2] basis-full lg:basis-56">
           <span className={styles.label}>{t("filters.q")}</span>
           <input
             type="search"
@@ -133,9 +133,9 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
           {groups.map((group) => (
             <li
               key={group.position}
-              className="grid gap-x-6 border-b border-line py-3 [contain-intrinsic-size:auto_5rem] [content-visibility:auto] sm:grid-cols-[8rem_1fr]"
+              className="grid grid-cols-[5rem_1fr] gap-x-4 border-b border-line py-3 [contain-intrinsic-size:auto_5rem] [content-visibility:auto] sm:grid-cols-[8rem_1fr] sm:gap-x-6"
             >
-              <h2 className="py-2 text-xl font-bold">
+              <h2 className="py-2 text-lg leading-6 font-bold sm:text-xl sm:leading-6">
                 <Ltr>{formatPosition(wrapLongitude(group.position))}</Ltr>
               </h2>
               <ul>
@@ -144,11 +144,16 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
                     <Link
                       href={`/satellites/${satellite.slug}`}
                       prefetch={false}
-                      className="group grid gap-x-6 py-2 sm:grid-cols-[1.4fr_1fr_auto]"
+                      className="group grid grid-cols-[1fr_auto] gap-x-4 py-2 sm:grid-cols-[1.4fr_1fr_8rem] sm:gap-x-6"
                     >
-                      <bdi className="font-bold group-hover:text-signal">{localName(satellite, locale)}</bdi>
-                      <bdi className="text-muted">{satellite.operator}</bdi>
-                      <span className="text-sm text-muted sm:min-w-28 sm:text-end">
+                      {/* A bdi that is a grid item itself would put Latin names at the far side of the column. */}
+                      <span className="font-bold group-hover:text-signal">
+                        <bdi>{localName(satellite, locale)}</bdi>
+                      </span>
+                      <span className="text-muted max-sm:order-last max-sm:col-span-2 max-sm:text-sm">
+                        <bdi>{satellite.operator}</bdi>
+                      </span>
+                      <span className="text-end text-sm leading-6 text-muted">
                         <Details satellite={satellite} />
                       </span>
                     </Link>
