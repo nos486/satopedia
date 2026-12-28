@@ -20,6 +20,8 @@ export type Swarm = {
   purposes: readonly (string | null)[];
   kinds: readonly (readonly Kind[])[];
   layers: readonly (Layer | null)[];
+  /** The system or brand, by its id in `lib/groups`. */
+  groups: readonly (string | null)[];
   /** Whether whole constellations are in it. They arrive after the first picture. */
   isWhole: boolean;
   indexOf: (id: number) => number;
@@ -65,6 +67,7 @@ export function swarmOf(data: SwarmData, step: (at: number, tracks: readonly Tra
     purposes: pages.map((page) => (page ? ("purpose" in page ? page.purpose : "communications") : null)),
     kinds: pages.map((page) => page?.kinds ?? []),
     layers: pages.map((page) => page?.layer ?? null),
+    groups: pages.map((page) => page?.group ?? null),
     isWhole: data.fleets.length > 0,
     indexOf: (id) => indexes.get(id) ?? -1,
     step: (moment) => step(moment, tracks),

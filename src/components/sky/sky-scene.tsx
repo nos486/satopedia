@@ -4,7 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Stage } from "../scene/stage";
 import { timeOf, type Clock } from "./clock";
-import { createSkyView, disposeOf, type Settings, type SkyView } from "./view";
+import { createSkyView, disposeOf, type Look, type Settings, type SkyView } from "./view";
 import { landmarkAt } from "./models";
 
 type Props = {
@@ -13,6 +13,8 @@ type Props = {
   viewRef: RefObject<SkyView | null>;
   labelsRef: RefObject<HTMLDivElement | null>;
   onReady: () => void;
+  driveRef?: RefObject<Look | null>;
+  lookRef?: RefObject<Look | null>;
 };
 
 /** Frames slower than this many seconds, on average, make the picture coarser. */
@@ -27,7 +29,7 @@ export default function SkyScene(props: Props) {
   );
 }
 
-function Player({ settings, clockRef, viewRef, labelsRef, onReady }: Props) {
+function Player({ settings, clockRef, viewRef, labelsRef, onReady, driveRef, lookRef }: Props) {
   const renderer = useThree((state) => state.gl);
   const setDpr = useThree((state) => state.setDpr);
   const [view, setView] = useState<SkyView | null>(null);
@@ -78,7 +80,8 @@ function Player({ settings, clockRef, viewRef, labelsRef, onReady }: Props) {
     if (!view) return;
     const now = performance.now();
     // Without movement the sky still goes on, one picture a second, and answers at once to the visitor.
-    if (settings.still && now - drawnAt.current < 120) return;
+    const drive = driveRef?.current ?? null;
+    if (settings.still && !drive && now - drawnAt.current < 120) return;
     drawnAt.current = now;
     const { current } = pace;
     if (delta < 0.5) {
@@ -89,7 +92,8 @@ function Player({ settings, clockRef, viewRef, labelsRef, onReady }: Props) {
       if (current.seconds / MEASURED > SLOW && state.viewport.dpr > 0.7) setDpr(Math.max(0.7, state.viewport.dpr * 0.8));
       pace.current = { frames: 0, seconds: 0 };
     }
-    view.draw(renderer, timeOf(clockRef.current), clockRef.current.speed, now / 1000, Math.min(delta, 0.1));
+    view.draw(renderer, timeOf(clockRef.current), clockRef.current.speed, now / 1000, Math.min(delta, 0.1), drive);
+    if (lookRef) lookRef.current = view.look();
   }, 1);
 
   return null;

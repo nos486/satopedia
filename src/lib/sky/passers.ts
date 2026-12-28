@@ -11,7 +11,8 @@ export type SkyData = {
   others: OMMJsonObject[];
   /** Satellites that few people could see, such as those for weather and internet, as two-line elements. */
   faint: Listed[];
-  gps: GpsOrbit[];
+  /** GPS and the systems like it. */
+  gps: NavOrbit[];
   /** What this site knows about these satellites, by catalogue number. Single GPS satellites have no page here. */
   pages: Record<string, { slug: string | null; purpose: string | null; kinds: Kind[]; layer: Layer | null; group: string | null }>;
 };
@@ -20,7 +21,7 @@ export type SkyData = {
 export type Listed = { id: number; name: string; line1: string; line2: string };
 
 /** A whole constellation. Its members come as `packed` lines, since there are thousands of them. */
-export type Fleet = { slug: string | null; kinds: Kind[]; layer: Layer | null; members: string[] };
+export type Fleet = { slug: string | null; kinds: Kind[]; layer: Layer | null; group: string | null; members: string[] };
 
 /** The parts of two-line elements that tell where a satellite is, in about half the letters. */
 export function packed({ id, name, line1, line2 }: Listed): string {
@@ -39,8 +40,14 @@ export function unpacked(text: string): Listed {
   };
 }
 
-/** One satellite of the almanac that the GPS satellites send themselves. Angles in radians. */
-export type GpsOrbit = {
+/** The other systems like GPS. Their satellites are counted from another hundred, so that no two share a number. */
+const SYSTEMS = { glonass: [100, "GLONASS R"], galileo: [200, "Galileo E"], beidou: [300, "BeiDou C"] } as const;
+export type NavSystem = keyof typeof SYSTEMS;
+
+/** One satellite of the almanac that navigation satellites send themselves. Angles in radians. */
+export type NavOrbit = {
+  /** Left out for GPS. */
+  system?: NavSystem;
   prn: number;
   /** Epoch ms for which the almanac was made. */
   at: number;
@@ -57,9 +64,10 @@ export type GpsOrbit = {
 };
 
 export const STATION_ID = 25544;
-/** The almanac numbers GPS satellites by their signal. Below zero, so that no catalogue number is the same. */
-export const gpsId = (prn: number) => -prn;
-export const isGps = (id: number) => id < 0;
+/** The almanac numbers satellites by their signal. Below zero, so that no catalogue number is the same. */
+export const navigationId = ({ system, prn }: Pick<NavOrbit, "system" | "prn">) => -(prn + (system ? SYSTEMS[system][0] : 0));
+export const isNavigation = (id: number) => id < 0;
+const nameOf = ({ system, prn }: NavOrbit) => (system ? `${SYSTEMS[system][1]}${String(prn).padStart(2, "0")}` : `GPS PRN ${prn}`);
 
 /** Values in common use among observers. The others in the list are only known to be bright enough. */
 const STANDARD_MAGNITUDES: Record<number, number> = { [STATION_ID]: -1.8 };
@@ -119,8 +127,8 @@ export function toSky(place: Point, turned: number, { x, y, z }: { x: number; y:
   return [east, Math.cos(lat) * outward + Math.sin(lat) * polar, Math.sin(lat) * outward - Math.cos(lat) * polar];
 }
 
-/** Where a GPS satellite is, in km on axes that turn with the Earth, by the steps of IS-GPS-200, table 20-IV. */
-export function gpsPosition(orbit: GpsOrbit, at: number): { x: number; y: number; z: number } {
+/** Where a navigation satellite is, in km on axes that turn with the Earth, by the steps of IS-GPS-200, table 20-IV. */
+export function gpsPosition(orbit: NavOrbit, at: number): { x: number; y: number; z: number } {
   const MU = 398_600.5; // km³/s²
   const EARTH_RATE = 7.2921151467e-5; // rad/s
   const t = (at - orbit.at) / 1000;
@@ -208,8 +216,8 @@ export function tracksFrom({ station, others, faint = [], gps = [] }: Pick<SkyDa
   }
   for (const orbit of gps) {
     add({
-      id: gpsId(orbit.prn),
-      name: `GPS PRN ${orbit.prn}`,
+      id: navigationId(orbit),
+      name: nameOf(orbit),
       isBright: false,
       standardMagnitude: null,
       seenAt: (frame, place) => {

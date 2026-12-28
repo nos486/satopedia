@@ -7,7 +7,7 @@ export const TRANSPONDER_STATUSES = ["draft", "published", "archived"] as const;
 export const ORIGINS = ["tv_factory_list", "tv_scan", "admin", "import"] as const;
 export const QUALITIES = ["SD", "HD", "UHD"] as const;
 export const AUDIT_ACTIONS = ["create", "update", "bulk", "publish", "archive", "import", "revert", "delete", "clear", "sync"] as const;
-export const SYNC_SOURCES = ["published", "gcat", "celestrak", "wikimedia", "station", "visual", "satnogs", "gps", "starlink"] as const;
+export const SYNC_SOURCES = ["published", "gcat", "celestrak", "wikimedia", "station", "visual", "satnogs", "gps", "starlink", "gnss"] as const;
 export const REVIEW_KINDS = ["match", "inactive"] as const;
 export const PURPOSES = [
   "communications",

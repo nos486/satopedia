@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   Color,
   DirectionalLight,
   Group,
@@ -6,6 +7,7 @@ import {
   MathUtils,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
   Scene,
@@ -16,15 +18,16 @@ import {
   type WebGLRenderer,
 } from "three";
 import { look } from "@/lib/look";
-import { angleBetween, azimuthOf, elevationOf, toward, unit, type Vec } from "@/lib/sky/directions";
+import { angleBetween, azimuthOf, elevationOf, scaled, toward, unit, type Vec } from "@/lib/sky/directions";
 import { frameAt, heavensAt, starVector, turnToSky, type Frame, type Heavens, type Planet, type Point } from "@/lib/sky/heavens";
 import { famousName, NAMED_FIGURES, NAMED_STARS, type FigureName, type StarName } from "@/lib/sky/names";
 import { sight, visibilityOf, type Sighting, type Track } from "@/lib/sky/passers";
 import { satelliteGeometry } from "../globe/geometry";
-import { createCity, EYE } from "./city";
+
 import { createDome } from "./dome";
 import { createLabels, type Label } from "./labels";
 import { createFigures, createGlints, createMoon, createRibbon, createStars, MOON_ENLARGED, SKY } from "./lights";
+import { createTown, EYE, landmarkAzimuth } from "./town";
 import { createWorld } from "./worlds";
 
 export type Target =
@@ -32,6 +35,9 @@ export type Target =
   | { kind: "passer"; id: number }
   | { kind: "world"; name: Planet | "moon" };
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Where a camera looks, in degrees: from true north, above the horizon, and from the top of the picture to its foot. */
+export type Look = { azimuth: number; elevation: number; fov: number };
 
 export type Layer = "belt" | "passers" | "stars" | "names";
 
@@ -43,6 +49,10 @@ export type Settings = {
   drawn: boolean;
   layers: Record<Layer, boolean>;
   target: Target | null;
+  /** Every known geostationary position, by which the camera from space turns the town. */
+  allPositions: readonly number[];
+  /** Draws what a receiver hears from the satellites in `tracks`: all of them, or only the chosen one brightly. */
+  hasSignals: boolean;
   /** No movement that the visitor did not ask for. */
   still: boolean;
   /** Where the details card is, so that the model stands beside it. */
@@ -76,6 +86,8 @@ const PLANET_TINTS: Record<Planet, Color> = {
   saturn: new Color("#f5dca0"),
 };
 const TRAILS = 14;
+const SIGNALS = 48;
+const SIGNAL_POINTS = 24;
 const TRAIL_STEP = 15_000;
 const MINUTE = 60_000;
 
@@ -83,23 +95,47 @@ const closer = (delta: number, pace: number) => 1 - Math.exp(-delta * pace);
 /** The shorter way around between two azimuths. */
 const turnBetween = (from: number, to: number) => MathUtils.euclideanModulo(to - from + 180, 360) - 180;
 
+/** A phone that lies in the hand, 15 cm long, with a map on its screen. */
+function createPhone(): Group {
+  const phone = new Group();
+  const part = (size: [number, number, number], at: [number, number, number], color: string) => {
+    const mesh = new Mesh(new BoxGeometry(...size), new MeshBasicMaterial({ color }));
+    mesh.position.set(...at);
+    phone.add(mesh);
+  };
+  part([0.078, 0.158, 0.008], [0, 0, 0], "#1d262b");
+  part([0.071, 0.15, 0.001], [0, 0, 0.0045], "#bcd3c6");
+  part([0.071, 0.008, 0.001], [0, 0, 0.0052], "#f3ead2");
+  part([0.009, 0.15, 0.001], [0, 0, 0.0052], "#f3ead2");
+  part([0.026, 0.03, 0.001], [0.018, -0.03, 0.0052], "#8fb99a");
+  part([0.011, 0.011, 0.002], [0, 0, 0.0058], "#2f7fd6");
+  return phone;
+}
+
 export function createSkyView(holder: HTMLElement, first: Settings) {
   let settings = first;
   const camera = new PerspectiveCamera(60, 1, 0.1, 400);
   camera.rotation.order = "YXZ";
   const dome = createDome();
   const moon = createMoon();
-  const glints = createGlints(700);
+  const glints = createGlints(3000);
   const belt = createRibbon(200, "#f0b23e", "belt");
   const path = createRibbon(260, "#ffe3a3", "path");
   const trails = Array.from({ length: TRAILS }, () => createRibbon(16, "#bfe6ff", "trail"));
+  // The phone in the visitor's hand, and what it hears. In front of the roofs, since it is nearer.
+  const signals = Array.from({ length: SIGNALS }, () => createRibbon(SIGNAL_POINTS, "#8fe3c8", "signal"));
+  const hand = new Scene();
+  hand.add(...signals.map((signal) => signal.mesh));
+  const phone = createPhone();
+  const nearby = new Scene();
+  nearby.add(phone);
   const heavenly = new Group(); // turns with the stars
   heavenly.matrixAutoUpdate = false;
   const backdrop = new Scene();
   backdrop.add(dome.mesh, heavenly, belt.mesh, path.mesh, ...trails.map((trail) => trail.mesh), moon.mesh, glints.points);
   moon.mesh.renderOrder = 2;
   glints.points.renderOrder = 3;
-  const city = createCity();
+  const city = createTown();
   const labels = createLabels(holder);
 
   let stars: ReturnType<typeof createStars> | null = null;
@@ -150,22 +186,28 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
 
   const isTall = () => screen.x < screen.y;
   const wideView = () => (isTall() ? 84 : 76);
-  /** Moves the picture up, to leave room for the controls at its foot. */
-  const lift = () => (isTall() ? 0.3 : 0.04);
   /** The height to look at so that the roofs fill the foot of the picture. */
   const restingPitch = () =>
-    Math.atan((lift() + (isTall() ? 0.38 : 0.58)) * Math.tan((wideView() / 2) * MathUtils.DEG2RAD)) * MathUtils.RAD2DEG;
+    Math.atan((isTall() ? 0.68 : 0.62) * Math.tan((wideView() / 2) * MathUtils.DEG2RAD)) * MathUtils.RAD2DEG;
 
   function setPlace(place: Point) {
+    city.aim(place, settings.allPositions);
     beltLine = [];
     for (let away = -82; away <= 82; away += 1) {
       const { azimuth, elevation } = look(place.lat, place.lon, place.lon + away);
       if (elevation > -1) beltLine.push(toward(azimuth, elevation));
     }
     belt.set(beltLine);
-    moving = settings.tracks.map((track) => ({ track, from: NaN, to: NaN, a: null, b: null, now: null, sight: null, trail: [], trailAt: NaN }));
+    moving = [];
+    setTracks();
     pathFor = "";
     heavensAtTime = NaN;
+  }
+
+  /** Satellites that were there before keep what is known of them. */
+  function setTracks() {
+    const before = new Map(moving.map((one) => [one.track, one]));
+    moving = settings.tracks.map((track) => before.get(track) ?? ({ track, from: NaN, to: NaN, a: null, b: null, now: null, sight: null, trail: [], trailAt: NaN }));
   }
 
   function setPositions() {
@@ -214,24 +256,37 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   /** Works out where every satellite is, a step ahead, and moves it evenly in between. */
   function moveSatellites(frame: Frame, at: number, speed: number) {
     const { place } = settings;
-    const ahead = MathUtils.clamp(Math.abs(speed) * 300, 1000, 20_000);
+    // In 5 seconds the way of a low satellite is straight to within 100 m.
+    const ahead = MathUtils.clamp(Math.abs(speed) * 300, 5000, 20_000);
+    const frames = new Map<number, Frame>([[at, frame]]);
+    const frameOf = (moment: number) => {
+      const known = frames.get(moment) ?? frameAt(place, new Date(moment));
+      frames.set(moment, known);
+      return known;
+    };
+    let trailed = 0;
     for (const one of moving) {
       if (!(at >= one.from && at <= one.to)) {
         // Different satellites take their turn at different moments, so that no frame has to do them all.
-        const step = Number.isNaN(one.from) ? ahead * Math.random() + 1 : ahead;
-        [one.from, one.to] = [at, at + step];
-        one.a = one.track.seenAt(frame, place);
-        one.b = one.track.seenAt(frameAt(place, new Date(at + step)), place);
+        const isNext = at > one.to && at - one.to < ahead / 2;
+        const from = isNext ? one.to : at;
+        const until = from + (Number.isNaN(one.from) ? Math.ceil(Math.random() * 10) * (ahead / 10) : ahead);
+        one.a = isNext ? one.b : one.track.seenAt(frame, place);
+        one.b = one.track.seenAt(frameOf(until), place);
+        [one.from, one.to] = [from, until];
       }
       const { a, b } = one;
       const share = (at - one.from) / (one.to - one.from);
       one.now = a && b ? [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share] : null;
       one.sight = one.now && one.now[1] > 0 ? sight(one.track, one.now, sun.toArray()) : null;
-      if (one.sight && !(Math.abs(at - one.trailAt) < TRAIL_STEP / 2)) {
+      // Only a few leave a trail, or a sky full of them would be all lines.
+      const hasTrail = one.sight !== null && trailed++ < TRAILS;
+      if (!hasTrail) one.trail = [];
+      if (hasTrail && !(Math.abs(at - one.trailAt) < TRAIL_STEP / 2)) {
         one.trailAt = at;
         one.trail = [];
         for (let k = 12; k >= 1; k--) {
-          const was = one.track.seenAt(frameAt(place, new Date(at - k * TRAIL_STEP)), place);
+          const was = one.track.seenAt(frameOf(at - k * TRAIL_STEP), place);
           if (was && was[1] > 0) one.trail.push(unit(was));
         }
       }
@@ -252,6 +307,46 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       if (where && where[1] > 0) line.push(unit(where));
     }
     path.set(line);
+  }
+
+  /** Lines from the phone at the foot of the picture to every satellite that is up. */
+  function drawSignals(renderer: WebGLRenderer, target: Target | null, seconds: number, focus: number) {
+    // As large and as low in the picture at every zoom.
+    const half = Math.tan((eye.fov / 2) * MathUtils.DEG2RAD);
+    const below = Math.atan((eye.shiftY + 0.56) * half) * MathUtils.RAD2DEG;
+    const from = scaled(toward(eye.yaw, eye.pitch - below), 0.46 / half);
+    let used = 0;
+    for (const { track, now } of moving) {
+      if (!now || now[1] <= 0 || used === SIGNALS) continue;
+      const to = unit(now);
+      const signal = signals[used++]!;
+      const isChosen = target?.kind === "passer" && target.id === track.id;
+      // Straight in space: from the hand on, ever nearer to the direction of the satellite.
+      signal.set(
+        Array.from({ length: SIGNAL_POINTS }, (_, i) => {
+          const share = i / (SIGNAL_POINTS - 1);
+          const far = share / (1.02 - share);
+          return unit([from[0] + to[0] * far, from[1] + to[1] * far, from[2] + to[2] * far]);
+        }),
+        (i) => i / (SIGNAL_POINTS - 1),
+      );
+      signal.uniforms.uTime.value = seconds + used * 0.37;
+      signal.uniforms.uScreen.value.copy(screen);
+      signal.uniforms.uWidth.value = isChosen ? 11 : 7;
+      signal.uniforms.uFade.value = isChosen ? 1.4 : target ? 0.35 - focus * 0.2 : 0.9;
+    }
+    for (const signal of signals.slice(used)) signal.uniforms.uFade.value = 0;
+    phone.position.set(...from);
+    phone.lookAt(0, 0.05, 0);
+    camera.position.set(0, 0, 0);
+    renderer.clearDepth();
+    camera.near = 0.1;
+    camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[8] = -eye.shiftX;
+    camera.projectionMatrix.elements[9] = -eye.shiftY;
+    camera.updateMatrixWorld();
+    renderer.render(nearby, camera);
+    renderer.render(hand, camera);
   }
 
   function directionOf(target: Target): Vec | null {
@@ -282,7 +377,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       const before = settings;
       settings = next;
       const moved = before.place.lat !== next.place.lat || before.place.lon !== next.place.lon;
-      if (moved || before.tracks !== next.tracks) setPlace(next.place);
+      if (moved || before.allPositions !== next.allPositions) setPlace(next.place);
+      else if (before.tracks !== next.tracks) setTracks();
       if (moved || before.positions !== next.positions) setPositions();
       if (!sameTarget(before.target, next.target)) setTarget(next.target);
       if (moved && !next.target) {
@@ -290,8 +386,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       }
     },
 
-    /** `at` is the moment shown, in epoch ms, `speed` how fast it passes and `seconds` the visitor's own time. */
-    draw(renderer: WebGLRenderer, at: number, speed: number, seconds: number, delta: number) {
+    /** `at` is the moment shown, in epoch ms, `speed` how fast it passes and `seconds` the visitor's own time. `drive` is where another camera looks that this one has to agree with. */
+    draw(renderer: WebGLRenderer, at: number, speed: number, seconds: number, delta: number, drive: Look | null = null) {
       renderer.getSize(screen);
       renderer.getDrawingBufferSize(drawing);
       const pixel = drawing.y / screen.y;
@@ -328,12 +424,19 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         aim.yaw = azimuthOf(wanted);
         aim.pitch = Math.max(6, elevationOf(wanted));
       }
-      eye.yaw += turnBetween(eye.yaw, aim.yaw) * jump;
-      eye.pitch += (aim.pitch - eye.pitch) * jump;
-      eye.fov += (aim.fov - eye.fov) * jump;
-      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.5] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
-      eye.shiftX += (shiftX - eye.shiftX) * jump;
-      eye.shiftY += (shiftY - eye.shiftY) * jump;
+      if (drive) {
+        [eye.yaw, eye.pitch, eye.fov] = [drive.azimuth, drive.elevation, drive.fov];
+        // From here on it goes by itself, to the usual height unless it follows something.
+        [aim.yaw, aim.pitch, aim.fov] = [drive.azimuth, restingPitch(), wideView()];
+        [eye.shiftX, eye.shiftY] = [0, 0];
+        age = 5;
+      }
+      eye.yaw += drive ? 0 : turnBetween(eye.yaw, aim.yaw) * jump;
+      eye.pitch += drive ? 0 : (aim.pitch - eye.pitch) * jump;
+      eye.fov += drive ? 0 : (aim.fov - eye.fov) * jump;
+      const [shiftX, shiftY] = !target ? [0, 0] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
+      eye.shiftX += drive ? 0 : (shiftX - eye.shiftX) * jump;
+      eye.shiftY += drive ? 0 : (shiftY - eye.shiftY) * jump;
       const shift = (one: PerspectiveCamera) => {
         one.aspect = screen.x / screen.y;
         one.updateProjectionMatrix();
@@ -476,6 +579,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       renderer.clear();
       renderer.render(backdrop, camera);
 
+      city.move(still ? 0 : seconds);
       city.light(sun, height, Math.max(drawnShare * 0.8, isFocused));
       camera.position.set(0, EYE, 0);
       [camera.near, camera.far] = [0.2, 3000];
@@ -486,6 +590,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       [camera.near, camera.far] = [1, 400];
       shift(camera);
       camera.updateMatrixWorld();
+
+      if (settings.hasSignals) drawSignals(renderer, target, still ? 0 : seconds, isFocused);
 
       if (model) {
         const hasArrived = still || !wanted || angleBetween(toward(eye.yaw, eye.pitch), isUp ? wanted : toward(aim.yaw, aim.pitch)) < 9;
@@ -569,9 +675,10 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       if (settings.target) setTarget(settings.target);
     },
     setTarget,
+    look: (): Look => ({ azimuth: MathUtils.euclideanModulo(eye.yaw, 360), elevation: eye.pitch, fov: eye.fov }),
     setLandmark(model_: Group | null, height = 0, width = 0) {
       city.clearLandmark();
-      if (model_) city.place(model_, height, width, azimuthOf(middleOfBelt(settings.place)) + (isTall() ? 12 : 27));
+      if (model_) city.place(model_, height, width, settings.place, landmarkAzimuth(azimuthOf(middleOfBelt(settings.place)), isTall()));
     },
     async load() {
       const read = async (name: string) => {
@@ -589,7 +696,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       loading++;
       labels.clear();
       dropModel();
-      for (const scene of [backdrop, city.scene, close]) disposeOf(scene);
+      for (const scene of [backdrop, city.scene, close, hand, nearby]) disposeOf(scene);
     },
   };
 }
