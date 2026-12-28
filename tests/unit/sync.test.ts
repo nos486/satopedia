@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { auditLog, orbits, reviewItems, satellites, spacecraft, syncRuns } from "@/db/schema";
 import { clearData, findDuplicates, findMisplaced, gapsCsv } from "@/server/catalogue";
-import { revertEntries } from "@/server/changes";
+import { loadTransponders, revertEntries } from "@/server/changes";
 import { planImport, runImport } from "@/server/csv";
 import { listBatches } from "@/server/history";
 import { createSatellite, deleteSatellite, getSatellite, updateSatellite } from "@/server/satellites";
@@ -11,10 +11,8 @@ import { eastPositive, gcatDate, gcatFileKind, readGcat } from "@/server/sync/gc
 import { compare, distance, nameKey } from "@/server/sync/identity";
 import { decide, listReviews } from "@/server/sync/review";
 import { runScheduledSync, runSync } from "@/server/sync/run";
-import { saveTransponder, listTransponders } from "@/server/transponders";
-import { transponderFields } from "@/server/validation";
 import { ACTIVE_HEADER, celestrakCsv, gcatFiles, GEOTAB_HEADER, ORGS } from "../fixtures/sources";
-import { setUpTestDb } from "./test-db";
+import { addTransponder, setUpTestDb } from "./test-db";
 
 const ctx = setUpTestDb();
 const user = "user-1";
@@ -148,6 +146,20 @@ test("an admin can say that a satellite is new, or not be asked again", async ()
   await sync(rows);
   expect(await listReviews(ctx.db)).toEqual([]);
   expect(await getSatellite(ctx.db, "delta")).toBeNull();
+});
+
+test("a satellite that an admin set aside comes in once nothing saved can be the same", async () => {
+  await importSatellites(header + "es-hail-1,Es'hail-1,Es'hailSat,25.5,2013-07-25\n");
+  const alphasat = { norad: 39215, name: "Inmarsat 4A F4", launch: "2013 Jul 25", lon: "25.0E" };
+  await sync([alphasat]);
+  expect(await decide(ctx.db, user, "match:39215", { type: "dismiss" })).toBe("done");
+  await sync([alphasat]);
+  expect(await count()).toBe(121);
+  await sync([alphasat, { norad: 39233, name: "Es'hail-1", launch: "2013 Aug 29", lon: "25.5E" }]);
+  await updateSatellite(ctx.db, user, "es-hail-1", { ...(await saved("es-hail-1")), noradId: 39233 });
+  await sync([alphasat]);
+  const found = (await ctx.db.select().from(satellites).where(eq(satellites.noradId, 39215)))[0];
+  expect(found).toMatchObject({ nameEn: "Inmarsat 4A F4 (Alphasat)" });
 });
 
 test("a satellite that leaves the active list is reported, not changed", async () => {
@@ -325,28 +337,22 @@ test("a saved position far from the measured one is reported", async () => {
 
 test("clearing everything can be undone, links included", async () => {
   await sync();
-  const tuning = transponderFields.parse({
-    orbitalPosition: 42, satelliteSlug: "filler-1", frequencyMHz: 11000, polarization: "V", symbolRateKs: 27500,
-    system: "DVB-S2", status: "published", origin: "admin", sourceName: "Test",
-  });
-  await saveTransponder(ctx.db, user, null, tuning, [{ id: "c", name: "One", encrypted: null, quality: null }]);
+  const transponder = await addTransponder(ctx.db, { satelliteSlug: "filler-1" });
+  const transponders = () => loadTransponders(ctx.db, sql`1`);
   expect(await deleteSatellite(ctx.db, user, "filler-1")).toBe("inUse");
   expect(await deleteSatellite(ctx.db, user, "filler-2")).toBe("deleted");
 
-  expect(await clearData(ctx.db, user, "everything")).toBe(120);
-  expect([await count(), (await listTransponders(ctx.db, {})).total, await ctx.db.$count(reviewItems)]).toEqual([0, 0, 0]);
+  expect(await clearData(ctx.db, user)).toBe(120);
+  expect([await count(), (await transponders()).length, await ctx.db.$count(reviewItems)]).toEqual([0, 0, 0]);
   const { batchId } = (await listBatches(ctx.db)).batches[0]!;
   expect(await revertEntries(ctx.db, user, eq(auditLog.batchId, batchId))).toEqual({ reverted: 120, skipped: 0 });
-  const [row] = (await listTransponders(ctx.db, {})).rows;
-  expect(row).toMatchObject({ satelliteSlug: "filler-1", status: "published" });
-
-  expect(await clearData(ctx.db, user, "transponders")).toBe(1);
+  expect(await transponders()).toEqual([transponder]);
   expect(await count()).toBe(119);
 });
 
 test("after clearing, a sync builds the list again", async () => {
   await sync();
-  await clearData(ctx.db, user, "everything");
+  await clearData(ctx.db, user);
   expect(await sync()).toMatchObject({ counts: { created: 120 } });
 });
 

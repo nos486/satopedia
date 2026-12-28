@@ -2,14 +2,9 @@ import { z } from "zod";
 import {
   BANDS,
   CONFIDENCES,
-  ORIGINS,
-  POLARIZATIONS,
   PURPOSES,
-  QUALITIES,
   REGIONS,
   SATELLITE_STATUSES,
-  SYSTEMS,
-  TRANSPONDER_STATUSES,
 } from "@/db/options";
 import { parseNetwork, splitList } from "@/lib/coverage";
 
@@ -97,28 +92,6 @@ export const contentFields = z.object({
 });
 export type ContentFields = z.infer<typeof contentFields>;
 
-export const transponderFields = z.object({
-  orbitalPosition: position,
-  satelliteSlug: cell(z.string().max(80).nullable()),
-  frequencyMHz: numeric(z.number().min(1000).max(50_000)),
-  polarization: cell(z.enum(POLARIZATIONS)),
-  symbolRateKs: numeric(z.number().int().min(100).max(200_000)),
-  fec: cell(
-    z
-      .string()
-      .regex(/^\d{1,3}\/\d{1,3}$/)
-      .nullable(),
-  ),
-  system: cell(z.enum(SYSTEMS)),
-  modulation: optionalText(40),
-  beam: optionalText(80),
-  status: cell(z.enum(TRANSPONDER_STATUSES)),
-  origin: cell(z.enum(ORIGINS)),
-  sourceName: text(200),
-  sourceUrl: webAddress,
-  verifiedAt: isoDate,
-});
-
 /** A list that arrives as text, or as it is stored. Repeated items are kept once. */
 const list = <T extends z.ZodType>(item: T, parse: (text: string) => unknown = (text) => text) =>
   z.preprocess(
@@ -158,20 +131,8 @@ export const coverageFields = z.object({
   visible: z.preprocess((value) => value === true || value === "true" || value === "on", z.boolean()),
 });
 
-export const channelList = z
-  .array(
-    z.object({
-      id: z.string().min(1).max(64),
-      name: z.string().trim().min(1).max(120),
-      encrypted: z.boolean().nullable(),
-      quality: z.enum(QUALITIES).nullable(),
-    }),
-  )
-  .max(200);
-
 export type SatelliteFields = z.infer<typeof satelliteFields>;
 export type CoverageFields = z.infer<typeof coverageFields>;
-export type TransponderFields = z.infer<typeof transponderFields>;
 
 /** The names of the fields that failed, in form order. */
 export function invalidFields(error: z.ZodError): string[] {

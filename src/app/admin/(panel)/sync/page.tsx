@@ -248,7 +248,7 @@ function ReviewItem({ item, bySlug }: { item: Review; bySlug: Map<string, Satell
           <SatelliteLink key={s.slug} satellite={s} />
         ))}
       </p>
-      <ReviewForm id={item.id} options={[...options, { value: "dismiss", label: text.sync.dismiss }]} />
+      <ReviewForm id={item.id} options={[...options, { value: "dismiss", label: item.kind === "match" ? text.sync.dismiss : text.sync.keep }]} />
     </>
   );
 }

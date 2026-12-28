@@ -101,7 +101,7 @@ test("texts are saved at once and pictures are copied afterwards, each only once
   expect(await copyPhotos(t.db, picture, 0)).toBe(0);
   expect(asked).toHaveLength(1);
   expect([...(await t.db.select().from(photos))[0]!.data!]).toEqual([255, 216, 0]);
-  await clearData(t.db, "u", "everything");
+  await clearData(t.db, "u");
   expect([await t.db.$count(spacecraft), await t.db.$count(articles), await t.db.$count(photos)]).toEqual([0, 0, 0]);
 });
 
@@ -167,7 +167,7 @@ test("an admin's text, picture and model survive updates and clearing, and can b
   expect(saved).toMatchObject({ textFa: "متن من", model: "telescope", photo, hidePhoto: false });
   expect((await Array.fromAsync(dumpDatabase(t.db))).join("")).toContain("X'ffd8ff00'");
 
-  await clearData(t.db, "u", "everything");
+  await clearData(t.db, "u");
   expect(await getContent(t.db, slug)).toBeNull();
   await revertEntries(t.db, "u", eq(auditLog.action, "clear"));
   expect(await getContent(t.db, slug)).toEqual(saved);

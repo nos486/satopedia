@@ -14,7 +14,7 @@ const NOT_A_FLEET = new Set(["Kosmos", "Yaogan", "USA"]);
 /** Better-known names of families that GCAT writes in its own way. */
 const FLEET_NAMES: Record<string, string> = { "OneWeb SL": "OneWeb", "Qianfan Xingzuo": "Qianfan", WHDW: "Guowang" };
 /** Raise this after a change to what is made of GCAT's files, so that the site reads them again. */
-export const CATALOGUE_VERSION = 6;
+export const CATALOGUE_VERSION = 7;
 /** GCAT lists a station under the name of its first module. */
 const STATIONS: Record<number, string> = {
   25544: "International Space Station",

@@ -109,32 +109,27 @@ export async function findMisplaced(db: Db) {
   return rows.filter((row) => distance(row.satellite.orbitalPosition, row.longitude) > DISAGREES_DEG);
 }
 
-export type ClearScope = "transponders" | "everything";
 
 /** Removes data so that an admin can start again. History keeps every row and can bring it back. */
-export async function clearData(db: Db, userId: string, scope: ClearScope): Promise<number> {
+export async function clearData(db: Db, userId: string): Promise<number> {
   const changes: Change[] = (await loadTransponders(db, sql`1`)).map((before) => ({
     entity: "transponder",
     before,
     after: null,
   }));
-  if (scope === "everything") {
-    const rows = await db.select().from(satellites);
-    changes.push(...rows.map((before): Change => ({ entity: "satellite", before, after: null })));
-    const covered = await db.select().from(coverage);
-    changes.push(...covered.map((before): Change => ({ entity: "coverage", before, after: null })));
-    const written = await db.select().from(content);
-    changes.push(...written.map((before): Change => ({ entity: "content", before, after: null })));
-  }
+  const rows = await db.select().from(satellites);
+  changes.push(...rows.map((before): Change => ({ entity: "satellite", before, after: null })));
+  const covered = await db.select().from(coverage);
+  changes.push(...covered.map((before): Change => ({ entity: "coverage", before, after: null })));
+  const written = await db.select().from(content);
+  changes.push(...written.map((before): Change => ({ entity: "content", before, after: null })));
   const { count } = await applyChanges(db, userId, "clear", changes);
-  if (scope === "everything") {
-    // These are copies of outside sources, which the next update brings back. Uploads stay for undo.
-    await db.batch([
-      db.delete(reviewItems),
-      db.delete(spacecraft),
-      db.delete(articles),
-      db.delete(photos).where(notLike(photos.name, `${UPLOAD_PREFIX}%`)),
-    ]);
-  }
+  // These are copies of outside sources, which the next update brings back. Uploads stay for undo.
+  await db.batch([
+    db.delete(reviewItems),
+    db.delete(spacecraft),
+    db.delete(articles),
+    db.delete(photos).where(notLike(photos.name, `${UPLOAD_PREFIX}%`)),
+  ]);
   return count;
 }

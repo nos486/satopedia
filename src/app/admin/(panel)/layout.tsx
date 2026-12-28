@@ -7,15 +7,10 @@ import { requireAdmin } from "@/server/session";
 const links = [
   { href: "/admin", label: text.nav.home },
   { href: "/admin/satellites", label: text.nav.satellites },
-  { href: "/admin/encyclopedia", label: text.nav.content },
   { href: "/admin/coverage", label: text.nav.coverage },
-  { href: "/admin/transponders", label: text.nav.transponders },
-  { href: "/admin/drafts", label: text.nav.drafts },
   { href: "/admin/sync", label: text.nav.sync },
-  { href: "/admin/import", label: text.nav.import },
   { href: "/admin/history", label: text.nav.history },
-  { href: "/admin/clear", label: text.nav.clear },
-  { href: "/admin/password", label: text.nav.password },
+  { href: "/admin/tools", label: text.nav.tools },
 ];
 
 export default async function PanelLayout({ children }: { children: ReactNode }) {

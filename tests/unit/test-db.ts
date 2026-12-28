@@ -4,6 +4,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
+import { applyChanges, type Transponder } from "@/server/changes";
 
 const migrations = readdirSync("migrations")
   .filter((file) => file.endsWith(".sql"))
@@ -45,4 +46,17 @@ export function setUpTestDb(): { db: Db; run: (statements: string[]) => Promise<
   );
   afterAll(() => miniflare.dispose());
   return context;
+}
+
+/** A saved transponder. The panel no longer edits them, but what is stored must survive undo, clearing and backups. */
+export async function addTransponder(db: Db, values: Partial<Transponder> = {}): Promise<Transponder> {
+  const after: Transponder = {
+    id: "t1", orbitalPosition: 42, satelliteSlug: null, frequencyMHz: 11000, polarization: "V", symbolRateKs: 27500,
+    fec: null, system: "DVB-S2", modulation: null, beam: null, status: "published", origin: "admin",
+    sourceName: "Test", sourceUrl: null, verifiedAt: null,
+    channels: [{ id: "c1", name: "شبکه", encrypted: false, quality: "HD" }],
+    ...values,
+  };
+  await applyChanges(db, "user-1", "create", [{ entity: "transponder", before: null, after }]);
+  return after;
 }
