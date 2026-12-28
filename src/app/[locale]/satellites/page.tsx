@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { ClientMessages } from "@/components/client-messages";
 import { SatelliteBrowser } from "@/components/satellite-browser";
-import { Notice, PageIntro } from "@/components/ui";
+import { Notice, PageIntro, styles } from "@/components/ui";
+import { Link } from "@/i18n/navigation";
 import { readSatellites } from "@/server/public";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,11 @@ export default async function SatellitesPage({ searchParams }: PageProps<"/[loca
   return (
     <>
       <PageIntro title={t("sections.satellites.title")}>{t("satellites.intro")}</PageIntro>
+      <p className="-mt-4 mb-10">
+        <Link href="/satellites/all" className={styles.primary}>
+          {t("satellites.allLink")}
+        </Link>
+      </p>
       {satellites === null ? (
         <Notice tone="alert">{t("satellites.unavailable")}</Notice>
       ) : satellites.length === 0 ? (
