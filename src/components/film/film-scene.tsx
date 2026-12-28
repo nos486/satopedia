@@ -236,7 +236,11 @@ function Player(props: PlayerProps) {
       return;
     }
     if (command.view === "eye") {
-      if (carriedOut.current !== command) director.land(look.current, isInstant || isFirst);
+      if (carriedOut.current !== command) {
+        // While the city is still too far away to be seen.
+        film.face(look.current.azimuth, renderer.domElement.width < renderer.domElement.height);
+        director.land(look.current, isInstant || isFirst);
+      }
     } else if (command.view === "explore") {
       if (carriedOut.current?.view === "eye") director.leave(look.current);
       director.explore({ place, satellite: target, isClose: spot !== null, reach, isUp, isBeltShown, rings, offset }, isInstant || isFirst);
@@ -246,7 +250,7 @@ function Player(props: PlayerProps) {
     carriedOut.current = command;
     director.restage(stage);
     setUp();
-  }, [film, director, place, berths, spot, swarm, isUp, rings, isBeltShown, reach, command, look, offset, isInstant, invalidate]);
+  }, [film, director, place, berths, spot, swarm, isUp, rings, isBeltShown, reach, command, look, offset, isInstant, renderer, invalidate]);
 
   // In the film the large satellite is a general one.
   const model = command.view === "explore" ? craft : null;
@@ -304,6 +308,7 @@ function Player(props: PlayerProps) {
     onTick(director.time, film.draw(renderer, frame, motion.current, moment));
     const { landing } = director;
     if (landing || isLanding.current) onLanding(landing);
+    if (!landing && isLanding.current) film.face(null, false);
     isLanding.current = landing !== null;
     if (isMoving) invalidate();
   }, 1);

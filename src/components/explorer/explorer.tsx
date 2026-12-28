@@ -54,7 +54,7 @@ const PATIENCE = 2500;
 const BAR = 64;
 const HINTED = 3;
 /** Where the camera looks when it lands, until the view from the roof knows better. */
-const FIRST_LOOK = { azimuth: 180, elevation: 24, fov: 60 };
+const FIRST_LOOK = { azimuth: 180, elevation: 26, fov: 76 };
 /** Milliseconds in which the mouse can get from a satellite to the words beside it. */
 const REACHABLE = 350;
 
@@ -414,6 +414,8 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     setNeedsCity(false);
     setIsFast(false);
     if (isNarrow()) setIsFinderOpen(false);
+    // In the south, the ring of the TV satellites is in the north.
+    gaze.current = { ...FIRST_LOOK, azimuth: place.lat < 0 ? 0 : 180 };
     setCommand(ROOF);
     setSkyIs(canFly ? "landing" : "shown");
     window.history.replaceState(null, "", getPathname({ locale, href: "/sky" }));

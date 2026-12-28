@@ -108,6 +108,8 @@ export function createFilm(onChange: () => void = () => {}) {
   let building: { id: string | null; height: number; width: number } = { id: null, height: 0, width: 0 };
   /** What the large satellite looks like as long as there is no model of its own. */
   const generalCraft = [...space.hero.children];
+  /** The direction for which the building stands behind the roofs, when it is not that of the film. */
+  let facing: number | null = null;
   let craft: ModelId | null = null;
   let heroAt: number | null = null;
   let heroSize = 1;
@@ -147,7 +149,7 @@ export function createFilm(onChange: () => void = () => {}) {
 
   function placeBuilding() {
     if (landmark.children.length === 0) return;
-    const { at, scale } = placeLandmark(stage!, building);
+    const { at, scale } = placeLandmark(facing === null ? stage! : { ...stage!, cameraAzimuth: facing }, building);
     landmark.position.copy(at).multiplyScalar(METRE);
     landmark.scale.setScalar(scale * METRE);
     // Its front looks a little past the camera, so that it shows a side too.
@@ -430,6 +432,12 @@ export function createFilm(onChange: () => void = () => {}) {
     },
 
     setCraft,
+
+    /** Puts the building of the city into the picture of someone who looks this way from the roof, or back into that of the film. */
+    face(azimuth: number | null, isUpright: boolean) {
+      facing = azimuth === null ? null : azimuth + (isUpright ? 12 : 27) - 184;
+      if (stage) placeBuilding();
+    },
 
     /** Prepares every part before it is first shown, so that nothing stutters then. */
     warmUp(on: WebGLRenderer) {
