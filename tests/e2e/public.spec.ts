@@ -11,6 +11,8 @@ const satellite = (slug: string, nameEn: string, orbitalPosition: number, more =
   status: "active",
   polSkewOffsetDeg: null,
   purpose: "communications",
+  kinds: ["telecom"],
+  layer: "geostationary",
   ...more,
 });
 
@@ -21,7 +23,7 @@ async function useSatellites(page: Page) {
       json: [
         satellite("west-sat", "West Sat", -100),
         satellite("south-sat", "South Sat", 42),
-        satellite("rain-sat", "Rain Sat", 60, { purpose: "weather" }),
+        satellite("rain-sat", "Rain Sat", 60, { purpose: "weather", kinds: ["weather"] }),
       ],
     }),
   );

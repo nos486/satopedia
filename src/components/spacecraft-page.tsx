@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { Link } from "@/i18n/navigation";
 import { ownerName } from "@/lib/country";
 import { formatAngle, isolate, withUnit } from "@/lib/format";
-import { orbitGroupOf, subjectOf } from "@/lib/spacecraft";
+import { kindsOf, layerOf } from "@/lib/kinds";
+import { subjectOf } from "@/lib/spacecraft";
 import { readArticle, readContent, type Spacecraft } from "@/server/public";
 import { ArticlePhoto, ArticleText, OwnText } from "./article";
 import { SatelliteModel } from "./models/satellite-model";
@@ -13,11 +14,11 @@ const GCAT_CREDIT = "GCAT (J. McDowell, planet4589.org/space/gcat)";
 
 /** A satellite outside the geostationary ring, or a fleet of them. */
 export async function SpacecraftPage({ spacecraft: s }: { spacecraft: Spacecraft }) {
-  const [t, facts, purposeName, orbitName, about, locale, article, content] = await Promise.all([
+  const [t, facts, kindName, layerName, about, locale, article, content] = await Promise.all([
     getTranslations("spacecraft"),
     getTranslations("satellite"),
-    getTranslations("purpose"),
-    getTranslations("orbitGroup"),
+    getTranslations("kind"),
+    getTranslations("layer"),
     getTranslations("article"),
     getLocale(),
     readArticle(subjectOf(s)),
@@ -27,16 +28,17 @@ export async function SpacecraftPage({ spacecraft: s }: { spacecraft: Spacecraft
   const number = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
   const km = (value: number) => withUnit(number.format(value), "km");
   const unknown = <span className="text-muted">{facts("unknown")}</span>;
-  const group = orbitGroupOf(s.orbit);
+  const layer = layerOf(s.orbit);
+  const kinds = kindsOf(s);
   const date = (value: string | null) => (value ? <Ltr>{value}</Ltr> : unknown);
   const ownText = locale === "fa" ? content?.textFa : content?.textEn;
   const isFleet = s.members !== null;
 
   const rows: [string, ReactNode][] = [
-    [facts("facts.purpose"), s.purpose ? purposeName(s.purpose) : unknown],
+    [facts("facts.kind"), kinds.length > 0 ? kinds.map((kind) => kindName(kind)).join(locale === "fa" ? "، " : ", ") : kindName("none")],
     [facts("facts.operator"), <bdi key="v">{s.operator}</bdi>],
     [facts("facts.country"), s.country ? <bdi key="v">{ownerName(s.country, locale)}</bdi> : unknown],
-    [t("facts.orbit"), group ? orbitName(group) : <Ltr key="v">{s.orbit}</Ltr>],
+    [facts("facts.layer"), layer ? layerName(layer) : <Ltr key="v">{s.orbit}</Ltr>],
   ];
   if (s.perigeeKm !== null && s.apogeeKm !== null) {
     rows.push([
