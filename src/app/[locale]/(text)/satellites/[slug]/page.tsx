@@ -14,7 +14,7 @@ import { ownerName } from "@/lib/country";
 import { formatAngle, formatPosition, isolate, localName, withUnit } from "@/lib/format";
 import { isForCommunications, wrapLongitude } from "@/lib/satellites";
 import { subjectOf } from "@/lib/spacecraft";
-import { readArticle, readContent, readCoverage, readOrbit, readSatellite, readSatellites, readSpacecraft } from "@/server/public";
+import { readArticle, readContent, readCoverage, readKinds, readOrbit, readSatellite, readSatellites, readSpacecraft } from "@/server/public";
 
 export const dynamic = "force-dynamic";
 
@@ -40,10 +40,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function SatellitePage({ params }: Props) {
   const { slug } = await params;
-  const [t, statusName, purposeName, locale, satellite, all] = await Promise.all([
+  const [t, statusName, kindName, locale, satellite, all] = await Promise.all([
     getTranslations("satellite"),
     getTranslations("satelliteStatus"),
-    getTranslations("purpose"),
+    getTranslations("kind"),
     getLocale(),
     readSatellite(slug),
     readSatellites(),
@@ -62,11 +62,12 @@ export default async function SatellitePage({ params }: Props) {
     );
   }
 
-  const [orbit, coverage, article, content] = await Promise.all([
+  const [orbit, coverage, article, content, kinds] = await Promise.all([
     satellite.noradId ? readOrbit(satellite.noradId) : null,
     isForCommunications(satellite) ? readCoverage(satellite.orbitalPosition) : null,
     satellite.noradId ? readArticle(subjectOf({ noradId: satellite.noradId, name: satellite.nameEn })) : null,
     readContent(slug),
+    readKinds(satellite),
   ]);
   const name = localName(satellite, locale);
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
@@ -89,7 +90,10 @@ export default async function SatellitePage({ params }: Props) {
     ],
   ];
   // These come from the open catalogues and are left out where those say nothing.
-  if (satellite.purpose) facts.splice(3, 0, [t("facts.purpose"), purposeName(satellite.purpose)]);
+  facts.splice(3, 0, [
+    t("facts.kind"),
+    kinds?.length ? kinds.map((kind) => kindName(kind)).join(locale === "fa" ? "، " : ", ") : kindName("none"),
+  ]);
   if (satellite.manufacturer) facts.push([t("facts.manufacturer"), <bdi key="v">{satellite.manufacturer}</bdi>]);
   if (satellite.launchMassKg) {
     facts.push([t("facts.mass"), <Ltr key="v">{withUnit(Math.round(satellite.launchMassKg), "kg")}</Ltr>]);

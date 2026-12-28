@@ -1,4 +1,5 @@
 import { formatPosition } from "./format";
+import type { Kind, Layer } from "./kinds";
 import { normalize } from "./search";
 import type { coverage, satellites } from "@/db/schema";
 
@@ -8,7 +9,11 @@ type Row = typeof satellites.$inferSelect;
 export type SatelliteSummary = Pick<
   Row,
   "slug" | "nameEn" | "nameFa" | "operator" | "orbitalPosition" | "launchDate" | "bands" | "status" | "polSkewOffsetDeg" | "purpose"
->;
+> & {
+  /** Empty when no source says what it is for. */
+  kinds: Kind[];
+  layer: Layer;
+};
 
 /** What the scene on the home page adds to the list once a satellite is chosen. */
 export type SatelliteDetails = Pick<

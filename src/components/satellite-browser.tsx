@@ -2,24 +2,23 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
-import { BANDS, PURPOSES, SATELLITE_STATUSES } from "@/db/options";
+import { BANDS, SATELLITE_STATUSES } from "@/db/options";
 import { Link } from "@/i18n/navigation";
 import { formatPosition, localName } from "@/lib/format";
-import { satelliteKeys, groupByPosition, isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
+import { satelliteKeys, groupByPosition, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
+import { KINDS } from "@/lib/kinds";
 import { normalize } from "@/lib/search";
 import { OrbitStrip } from "./orbit-strip";
 import { Ltr, styles } from "./ui";
 
-const FILTERS = ["q", "position", "band", "operator", "status", "purpose"] as const;
+const FILTERS = ["q", "position", "band", "operator", "status", "kind"] as const;
 type Filters = Record<(typeof FILTERS)[number], string>;
-const NO_FILTERS: Filters = { q: "", position: "", band: "", operator: "", status: "", purpose: "" };
-/** The value of the purpose filter that hides nothing. */
-const ANY = "all";
+const NO_FILTERS: Filters = { q: "", position: "", band: "", operator: "", status: "", kind: "" };
 
 export function SatelliteBrowser({ satellites, initial }: { satellites: SatelliteSummary[]; initial: Filters }) {
   const t = useTranslations("satellites");
   const statusName = useTranslations("satelliteStatus");
-  const purposeName = useTranslations("purpose");
+  const kindName = useTranslations("kind");
   const locale = useLocale();
   const [filters, setFilters] = useState(initial);
 
@@ -35,7 +34,7 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
   const usedBands = BANDS.filter((band) => satellites.some((s) => s.bands.includes(band)));
   const usedStatuses = SATELLITE_STATUSES.filter((status) => satellites.some((s) => s.status === status));
 
-  const usedPurposes = PURPOSES.filter((p) => p !== "communications" && satellites.some((s) => s.purpose === p));
+  const usedKinds = KINDS.filter((kind) => satellites.some((s) => s.kinds.includes(kind)));
 
   const query = normalize(filters.q);
   const found = searchable
@@ -45,7 +44,7 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
         (!filters.position || s.orbitalPosition === Number(filters.position)) &&
         (!filters.band || s.bands.some((band) => band === filters.band)) &&
         (!filters.operator || s.operator === filters.operator) &&
-        (filters.purpose === ANY || (filters.purpose ? s.purpose === filters.purpose : isForCommunications(s))) &&
+        (!filters.kind || s.kinds.some((kind) => kind === filters.kind)) &&
         (!filters.status || s.status === filters.status),
     )
     .map(({ satellite }) => satellite);
@@ -60,11 +59,11 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
     window.history.replaceState(null, "", search ? `?${search}` : window.location.pathname);
   }
 
-  const select = (key: keyof Filters, options: { value: string; label: string }[], { ltr = false, none = t("filters.all") } = {}) => (
+  const select = (key: keyof Filters, options: { value: string; label: string }[], { ltr = false } = {}) => (
     <label className="block min-w-0 grow basis-36">
       <span className={styles.label}>{t(`filters.${key}`)}</span>
       <select value={filters[key]} onChange={(event) => change({ [key]: event.target.value })} className={styles.field}>
-        <option value="">{none}</option>
+        <option value="">{t("filters.all")}</option>
         {options.map(({ value, label }) => (
           <option key={value} value={value} dir={ltr ? "ltr" : undefined}>
             {label}
@@ -97,12 +96,7 @@ export function SatelliteBrowser({ satellites, initial }: { satellites: Satellit
             className={styles.field}
           />
         </label>
-        {usedPurposes.length > 0 &&
-          select(
-            "purpose",
-            [...usedPurposes.map((value) => ({ value, label: purposeName(value) })), { value: ANY, label: t("filters.all") }],
-            { none: purposeName("communications") },
-          )}
+        {usedKinds.length > 1 && select("kind", usedKinds.map((value) => ({ value, label: kindName(value) })))}
         {select(
           "position",
           positions.map((position) => ({ value: String(position), label: formatPosition(position) })),

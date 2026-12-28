@@ -10,7 +10,7 @@ import { KindChoice, LayerChoice } from "../kind-layer-filter";
 import { LAYER_COLORS } from "../layer-colors";
 import { Suggestions } from "../suggestions";
 import { styles } from "../ui";
-import { kindsOf, NO_FILTER, type Filter, type Found } from "./find";
+import { availableKinds, NO_FILTER, type Filter, type Found } from "./find";
 
 /** Rows shown at first, so that thousands of satellites do not slow down a phone. */
 const FIRST = 40;
@@ -62,14 +62,14 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, onS
   const tPicker = useTranslations("satellitePicker");
   const locale = useLocale();
   const place = useSavedPlace();
-  const available = useMemo(() => kindsOf(satellites, spacecraft), [satellites, spacecraft]);
+  const available = useMemo(() => availableKinds(satellites, spacecraft), [satellites, spacecraft]);
   // Another filter starts with a short list again.
   const [more, setMore] = useState<{ filter: Filter; rows: number }>({ filter, rows: FIRST });
   const rows = more.filter === filter ? more.rows : FIRST;
   const total = found.others.length + found.groups.reduce((sum, group) => sum + group.satellites.length, 0);
 
   const items = [
-    ...found.others.map((s) => ({ slug: s.slug, name: s.name, layer: s.layer, aside: s.members && t("members", { count: s.members.toLocaleString("en") }), isDim: false })),
+    ...found.others.map((s) => ({ slug: s.slug, name: (locale === "fa" && s.nameFa) || s.name, layer: s.layer, aside: s.members && t("members", { count: s.members.toLocaleString("en") }), isDim: false })),
     ...found.groups.flatMap((group) =>
       group.satellites.map((s) => ({
         slug: s.slug,

@@ -1,7 +1,6 @@
 import { eq, isNotNull } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { articles, auditLog, photos, satellites, spacecraft, syncRuns } from "@/db/schema";
-import { orbitGroupOf } from "@/lib/spacecraft";
 import { clearData } from "@/server/catalogue";
 import { dumpDatabase } from "@/server/backup";
 import { revertEntries } from "@/server/changes";
@@ -48,6 +47,8 @@ test("other orbits are kept apart from the geostationary list, with large fleets
   expect((await craft(50002)).slug).toBe("filler-1-50002");
   const [starlink] = await t.db.select().from(spacecraft).where(eq(spacecraft.slug, "starlink-fleet"));
   expect(starlink).toMatchObject({ noradId: null, members: 100, launchDate: "2019-05-24", lastLaunchDate: "2023-05-24" });
+  expect(starlink!.inclinations).toHaveLength(1);
+  expect(starlink!.inclinations![0]![1]).toBe(100);
 });
 
 test("a renamed satellite keeps its address, and one that is gone disappears", async () => {
@@ -56,12 +57,9 @@ test("a renamed satellite keeps its address, and one that is gone disappears", a
   expect(await t.db.select().from(spacecraft)).toMatchObject([{ slug: "hubble-space-telescope", name: "HST" }]);
 });
 
-test("names and orbits are grouped", () => {
+test("names are grouped into fleets", () => {
   expect(["Starlink-1007", "Flock 4p-12", "Hubble Space Telescope", "Lemur-2-JOHN"].map(familyOf)).toEqual([
     "Starlink", "Flock", "Hubble Space Telescope", "Lemur",
-  ]);
-  expect(["LLEO/I", "MEO", "GEO/S", "HEO/M", "HCO", "?"].map(orbitGroupOf)).toEqual([
-    "low", "medium", "geostationary", "high", "beyond", null,
   ]);
 });
 

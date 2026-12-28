@@ -5,7 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import type { Vector3 } from "three";
 import { Link, usePathname } from "@/i18n/navigation";
 import { formatAltitude, formatPosition, localName } from "@/lib/format";
-import { KINDS, LAYERS, type Kind, type Layer } from "@/lib/kinds";
+import { KINDS, LAYERS, type Layer } from "@/lib/kinds";
 import { look } from "@/lib/look";
 import { groupByPosition, wrapLongitude } from "@/lib/satellites";
 import { modelFor } from "@/models/catalog";
@@ -277,13 +277,13 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   const about = (one: string): HintItem[] => {
     const onBelt = satellites.find((s) => s.slug === one);
     if (onBelt) {
-      return [{ slug: one, name: localName(onBelt, locale), about: [formatPosition(wrapLongitude(onBelt.orbitalPosition)), ...onBelt.kinds.map((kind: Kind) => kindName(kind))].join(" · ") }];
+      return [{ slug: one, name: localName(onBelt, locale), about: [formatPosition(wrapLongitude(onBelt.orbitalPosition)), ...onBelt.kinds.map((kind) => kindName(kind))].join(" · ") }];
     }
     const other = spacecraft.find((s) => s.slug === one);
     if (!other) return [];
     const height = other.perigeeKm === null ? [] : [formatAltitude(other.perigeeKm)];
     const members = other.members === null ? [] : [t("members", { count: other.members.toLocaleString("en") })];
-    return [{ slug: one, name: other.name, about: [...members, ...height, ...other.kinds.map((kind: Kind) => kindName(kind))].join(" · ") }];
+    return [{ slug: one, name: (locale === "fa" && other.nameFa) || other.name, about: [...members, ...height, ...other.kinds.map((kind) => kindName(kind))].join(" · ") }];
   };
 
   function goToRoof() {
@@ -448,7 +448,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
         >
           <CloseButton label={t("close")} onClose={() => select(null)} />
           <h2 className="text-2xl leading-snug font-bold">
-            <bdi>{satellite ? localName(satellite, locale) : craft!.name}</bdi>
+            <bdi>{satellite ? localName(satellite, locale) : (locale === "fa" && craft!.nameFa) || craft!.name}</bdi>
           </h2>
           <p className="mt-1 text-muted">{about(slug!)[0]?.about}</p>
           {craft && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t("notHere")}</p>}

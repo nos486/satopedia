@@ -35,7 +35,7 @@ export function find(satellites: readonly SatelliteSummary[], spacecraft: readon
     satellites.filter((s) => s.status !== "retired" && isKind(s) && (!filter.onlyUp || isUp(s.orbitalPosition))),
     satelliteKeys,
   );
-  const elsewhere = search(spacecraft.filter(isKind), (s) => [normalize(s.name), normalize(s.operator)]);
+  const elsewhere = search(spacecraft.filter(isKind), (s) => [normalize(s.name), normalize(s.nameFa ?? ""), normalize(s.operator)].filter(Boolean));
   const counts: Found["counts"] = {};
   const count = (layer: Layer | null, by: number) => {
     if (layer) counts[layer] = (counts[layer] ?? 0) + by;
@@ -53,5 +53,5 @@ export function find(satellites: readonly SatelliteSummary[], spacecraft: readon
 }
 
 /** The kinds that at least one satellite has. */
-export const kindsOf = (...lists: (readonly { kinds: readonly Kind[] }[])[]) =>
+export const availableKinds = (...lists: (readonly { kinds: readonly Kind[] }[])[]) =>
   new Set(lists.flatMap((list) => list.flatMap(({ kinds }) => kinds)));

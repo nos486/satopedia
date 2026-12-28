@@ -189,6 +189,8 @@ export const spacecraft = sqliteTable(
     perigeeKm: real("perigee_km"),
     apogeeKm: real("apogee_km"),
     inclination: real("inclination"),
+    /** Whole degrees and how many of a fleet fly there; null for a single satellite. */
+    inclinations: text("inclinations", { mode: "json" }).$type<[degrees: number, satellites: number][]>(),
   },
   (t) => [index("spacecraft_norad").on(t.noradId)],
 );

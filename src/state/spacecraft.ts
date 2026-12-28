@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { SpacecraftSummary } from "@/lib/spacecraft";
+import { unpackSpacecraft, type PackedSpacecraft, type SpacecraftSummary } from "@/lib/spacecraft";
 
 type List = { state: "loading" } | { state: "failed" } | { state: "ready"; spacecraft: SpacecraftSummary[] };
 
@@ -12,7 +12,7 @@ async function load() {
   try {
     const response = await fetch("/api/spacecraft");
     if (!response.ok) throw new Error(String(response.status));
-    useStore.setState({ state: "ready", spacecraft: (await response.json()) as SpacecraftSummary[] }, true);
+    useStore.setState({ state: "ready", spacecraft: ((await response.json()) as PackedSpacecraft[]).map(unpackSpacecraft) }, true);
   } catch {
     requested = false;
     useStore.setState({ state: "failed" }, true);
