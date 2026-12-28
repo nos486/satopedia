@@ -12,8 +12,6 @@ export type Look = {
   azimuth: number;
   /** Degrees above the horizon; negative when the satellite cannot be seen. */
   elevation: number;
-  /** LNB rotation, clockwise when standing behind the dish and facing the satellite. */
-  skew: number;
   rangeKm: number;
 };
 
@@ -28,24 +26,8 @@ export function look(lat: number, lon: number, satLon: number): Look {
   return {
     azimuth: normalizeAzimuth(Math.atan2(east, north) / rad),
     elevation: Math.asin(up / rangeKm) / rad,
-    skew: Math.atan2(Math.sin(-d), Math.tan(a)) / rad,
     rangeKm,
   };
 }
 
 export const normalizeAzimuth = (degrees: number) => ((degrees % 360) + 360) % 360;
-
-/**
- * The smallest LNB rotation with the same result, from -90 to 90. A linear wave looks the same after
- * half a turn, so -172.9 and 7.1 are one setting.
- */
-export function lnbRotation(skew: number, satelliteOffset = 0): number {
-  const turned = (((skew + satelliteOffset) % 180) + 180) % 180;
-  return turned > 90 ? turned - 180 : turned;
-}
-
-/** What a compass shows for a true azimuth. Declination is positive to the east. */
-export const compassAzimuth = (azimuth: number, declination: number) => normalizeAzimuth(azimuth - declination);
-
-/** The tilt of an offset dish's own plate, which looks lower than where it points. */
-export const plateAngle = (elevation: number, dishOffset: number) => elevation - dishOffset;

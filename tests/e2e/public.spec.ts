@@ -37,45 +37,6 @@ async function chooseCity(page: Page, query: string) {
 
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-test("a dish in Tehran for 42°E gets the numbers of the reference table", async ({ page }) => {
-  await useSatellites(page);
-  await page.goto("/en/align?sat=south-sat");
-  await chooseCity(page, "تهران");
-  const numbers = page.getByRole("region", { name: "Dish settings in Tehran" });
-  await expect(numbers).toContainText("195.8°");
-  await expect(numbers).toContainText("47.4°");
-  await expect(numbers).toContainText("12.8°");
-  await expect(numbers).toContainText("clockwise");
-});
-
-test("an orbital position can be typed when there is no satellite list", async ({ page }) => {
-  await page.route("/api/satellites", (route) => route.fulfill({ status: 503, json: {} }));
-  await page.goto("/en/align");
-  await chooseCity(page, "Tehran");
-  await page.getByRole("button", { name: "Type an orbital position instead" }).click();
-  await page.getByLabel("Orbital position").fill("13");
-  await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("233.6°");
-  await expect(page).toHaveURL("/en/align?pos=13");
-  await page.getByText("West", { exact: true }).click();
-  await page.getByLabel("Orbital position").fill("100");
-  await expect(page.getByText("below the horizon. It cannot be received")).toBeVisible();
-});
-
-test("the practice dish can be aligned from the keyboard", async ({ page }) => {
-  await page.goto("/en/align?pos=42");
-  await chooseCity(page, "Tehran");
-  await page.getByRole("radio", { name: "Let me try" }).focus();
-  await page.keyboard.press("Space");
-  const signal = page.getByRole("meter");
-  await expect(signal).toHaveAttribute("aria-valuenow", "0");
-  for (const [name, value] of [["True azimuth", "196"], ["Elevation", "47.5"], ["LNB rotation", "13"]] as const) {
-    await page.getByRole("slider", { name }).fill(value);
-  }
-  await expect(signal).toHaveAttribute("aria-valuenow", "100");
-  await page.getByRole("slider", { name: "LNB rotation" }).press("ArrowRight");
-  await expect(page.getByRole("slider", { name: "LNB rotation" })).toHaveValue("14");
-});
-
 const scene = (page: Page) => page.getByRole("region", { name: "From a rooftop to the satellites" });
 const panel = (page: Page) => page.getByRole("region", { name: "City and satellites" });
 

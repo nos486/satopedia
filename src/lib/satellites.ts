@@ -1,3 +1,5 @@
+import { formatPosition } from "./format";
+import { normalize } from "./search";
 import type { coverage, satellites } from "@/db/schema";
 
 type Row = typeof satellites.$inferSelect;
@@ -50,3 +52,9 @@ export function groupByPosition<T extends { orbitalPosition: number }>(satellite
     .map(([position, group]) => ({ position, satellites: group }))
     .sort((a, b) => a.position - b.position);
 }
+
+/** What a satellite is found by. */
+export const satelliteKeys = (s: SatelliteSummary) =>
+  [s.nameEn, s.nameFa ?? "", s.operator, formatPosition(s.orbitalPosition), String(s.orbitalPosition)]
+    .filter(Boolean)
+    .map(normalize);

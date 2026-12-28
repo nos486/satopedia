@@ -5,13 +5,12 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import { Link } from "@/i18n/navigation";
 import { formatAltitude, formatPosition, localName } from "@/lib/format";
 import { look } from "@/lib/look";
-import { groupByPosition, isForCommunications, wrapLongitude } from "@/lib/satellites";
+import { groupByPosition, isForCommunications, satelliteKeys, wrapLongitude } from "@/lib/satellites";
 import { searchItems } from "@/lib/search";
 import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
 import { FlatBelt } from "../globe/flat-belt";
-import { satelliteKeys } from "../satellite-picker";
 import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
 import { styles } from "../ui";
@@ -172,7 +171,8 @@ export function FilmHero({ title }: { title: string }) {
       follow(vertical, isExploring ? null : labels.vertical);
       follow(horizontal, isExploring ? null : labels.horizontal);
       follow(home, isExploring ? labels.home : null, true);
-      follow(satellite, isExploring ? labels.satellite : null);
+      // Under the choice of the city there is no room for the name, which the panel has too.
+      follow(satellite, isExploring && labels.satellite && labels.satellite.y > CITY_BAR + 40 ? labels.satellite : null);
       if (altitude.current) {
         const isClimbing = !isExploring && time > TIMES.zoomOut && labels.altitudeKm < ORBIT_ALTITUDE_KM;
         altitude.current.style.opacity = isClimbing ? "1" : "0";

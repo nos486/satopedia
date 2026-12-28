@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bitRateMbps, diseqcCommand, lnbSetting } from "@/lib/lnb";
 import { orbitPeriodHours, SIDEREAL_DAY_HOURS } from "@/lib/orbit";
-import { oppositeShare, pointingError, simulatedSignal, wantedShare } from "@/lib/signal";
+import { oppositeShare, wantedShare } from "@/lib/signal";
 
 describe("LNB", () => {
   it("switches the universal LNB to its high band at 11700 MHz", () => {
@@ -27,16 +27,6 @@ describe("signal", () => {
     expect(wantedShare(0)).toBe(1);
     expect(wantedShare(45)).toBeCloseTo(0.5);
     expect(wantedShare(30) + oppositeShare(30)).toBeCloseTo(1);
-  });
-  it("measures angles on the sky, not on the scales", () => {
-    expect(pointingError({ azimuth: 350, elevation: 0 }, { azimuth: 10, elevation: 0 })).toBeCloseTo(20);
-    expect(pointingError({ azimuth: 0, elevation: 60 }, { azimuth: 90, elevation: 60 })).toBeLessThan(45);
-  });
-  it("is full on target and falls away from it", () => {
-    const target = { azimuth: 195.8, elevation: 47.4, skew: 12.8 };
-    expect(simulatedSignal(target, target)).toBeCloseTo(1);
-    expect(simulatedSignal({ ...target, azimuth: 215 }, target)).toBeLessThan(0.1);
-    expect(simulatedSignal({ ...target, skew: 102.8 }, target)).toBeCloseTo(0);
   });
 });
 
