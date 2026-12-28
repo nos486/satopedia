@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { celestrakCsv, gcatFiles } from "../fixtures/sources";
+import { unpackSpacecraft, type PackedSpacecraft } from "../../src/lib/spacecraft";
 
 // The tests share one database and follow an admin's first day, so their order matters.
 test.describe.configure({ mode: "serial" });
@@ -261,6 +262,12 @@ test("satellites of other orbits have a list and pages of their own", async ({ b
   await expect(visitor.getByText("لایه پایین")).toBeVisible();
   await visitor.goto("/en/satellites/starlink-fleet");
   await expect(visitor.getByText("A fleet of 100 working satellites")).toBeVisible();
+  await expect(visitor.getByText(/100\W* satellites at/)).toBeVisible();
+  const fleet = await (await visitor.request.get("/api/satellites/starlink-fleet")).json();
+  expect(fleet).toMatchObject({ members: 100, kinds: ["telecom", "internet"], layer: "low", orbitalPosition: null, coverage: [] });
+  const others = ((await (await visitor.request.get("/api/spacecraft")).json()) as PackedSpacecraft[]).map(unpackSpacecraft);
+  expect(others.find((s) => s.slug === "test-telescope")).toMatchObject({ kinds: ["science"], layer: "low", members: null });
+  expect((await visitor.request.get("/api/satellites/no-such-satellite")).status()).toBe(404);
   expect((await visitor.goto("/en/satellites/no-such-satellite"))!.status()).toBe(404);
   expect((await visitor.request.get("/api/photos/none.jpg")).status()).toBe(404);
   await visitor.context().close();

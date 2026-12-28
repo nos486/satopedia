@@ -446,7 +446,7 @@
       "lastLaunch": "Latest launch"
     },
     "heightRange": "{low} to {high}",
-    "source": "List and details:"
+    "atInclination": "{count} satellites at {degrees}"
   },
   "article": {
     "title": "About {name}",

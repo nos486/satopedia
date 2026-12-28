@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
-import { photoAddress } from "@/components/article";
 import { Notice, PageIntro, styles } from "@/components/ui";
 import { Link } from "@/i18n/navigation";
 import { ownerName } from "@/lib/country";
 import { KINDS, LAYERS } from "@/lib/kinds";
+import { photoAddress } from "@/lib/satellites";
 import { EVERY_PAGE_SIZE, readEverySatellite, type EveryFilter } from "@/server/public";
 
 export const dynamic = "force-dynamic";
