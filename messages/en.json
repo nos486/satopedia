@@ -7,6 +7,7 @@
   "nav": {
     "label": "Site sections",
     "satellites": "Satellites",
+    "models": "3D models",
     "polarization": "Signal lab",
     "learn": "Lessons"
   },
@@ -47,6 +48,10 @@
     "satellites": {
       "title": "Satellites",
       "description": "Satellites by position, band and operator, with the facts about each one."
+    },
+    "models": {
+      "title": "3D models",
+      "description": "Space stations, satellites and the landmarks of cities, to turn around and look at closely."
     },
     "polarization": {
       "title": "Signal lab",
@@ -178,8 +183,6 @@
     },
     "verifiedAt": "Last checked: {date}",
     "notVerified": "No check date is recorded.",
-    "modelAlt": "3D model of a communications satellite",
-    "modelCaption": "A general communications satellite, not the exact shape of this one.",
     "onGlobe": "Show on the globe",
     "neighbours": "Other satellites at {position}",
     "neighboursNote": "One dish that faces this position can receive all of them.",
@@ -413,5 +416,31 @@
     "photoFrom": "from Wikimedia Commons",
     "none": "No description of this satellite was found.",
     "photoSource": "photo source"
+  },
+  "models": {
+    "intro": "Turn each model by hand, or come closer to see its details. Satellites and buildings are drawn from their known shapes and sizes, so small details may differ from the real ones.",
+    "viewer": "3D model: {name}",
+    "closer": "Closer",
+    "farther": "Farther",
+    "night": "Night",
+    "place": "{city}, {height} high",
+    "all": "See all models",
+    "groups": {
+      "own": "Well-known craft and stations",
+      "family": "Families of communications satellites",
+      "general": "General models",
+      "iran": "Cities of Iran",
+      "world": "Cities of the world"
+    },
+    "note": {
+      "own": "Made after the real shape of this craft.",
+      "family": "Made after the platform that many satellites share.",
+      "general": "Shows a kind of craft, not one of them exactly."
+    },
+    "fit": {
+      "own": "Model of {name}, made after its real shape. Small details may differ.",
+      "family": "Model of the {name} family, which this satellite belongs to or resembles. Its own details differ.",
+      "general": "General model: {name}. It is not the exact shape of this one."
+    }
   }
 }
