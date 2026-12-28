@@ -27,7 +27,9 @@ export function SiteHeader() {
           <ul className="flex justify-between gap-x-4 overflow-x-auto max-[30rem]:text-[0.9375rem] min-[30rem]:justify-start min-[30rem]:gap-x-6">
             {sections.map(({ key, href }) => (
               <li key={key}>
-                <NavLink href={href}>{t(`nav.${key}`)}</NavLink>
+                <NavLink href={href}>
+                  {t(`nav.${key}`)}
+                </NavLink>
               </li>
             ))}
           </ul>

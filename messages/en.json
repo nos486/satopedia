@@ -6,11 +6,8 @@
   },
   "nav": {
     "label": "Site sections",
-    "sky": "My sky",
-    "satellites": "Satellites",
     "polarization": "Signal lab",
-    "learn": "Lessons",
-    "models": "3D models"
+    "learn": "Lessons"
   },
   "language": {
     "label": "Language",
@@ -19,42 +16,16 @@
   },
   "home": {
     "title": "The encyclopedia of satellites, from rooftop to orbit",
-    "sectionsTitle": "Site sections"
-  },
-  "film": {
-    "label": "From a rooftop to the satellites",
-    "homeText": "Every dish on these roofs looks at one fixed point in the sky.",
-    "orbitTitle": "35,786 kilometres up",
-    "orbitText": "Satellites above the equator go around as fast as the Earth turns, so from your roof they seem to stand still. They are drawn far larger here than they are.",
-    "signalTitle": "The signal, up close",
-    "signalText": "The vertical wave (V) swings up and down, the horizontal one (H) from side to side. That lets two separate signals share one frequency without mixing.",
-    "chooseCity": "See the satellites",
-    "toLab": "Signal lab",
-    "chapters": {
-      "home": "Rooftop",
-      "orbit": "Orbit",
-      "signal": "Signal",
-      "satellites": "Satellites"
-    },
-    "chaptersLabel": "Views of the scene",
-    "pause": "Pause",
-    "resume": "Play",
-    "watch": "Play the animation",
-    "altitude": "Altitude",
-    "vertical": "Vertical wave (V)",
-    "horizontal": "Horizontal wave (H)",
-    "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
-  },
-  "sections": {
     "sky": {
       "title": "The sky through your eyes",
-      "description": "The satellites, planets and stars over your city right now, and which of them you can see."
+      "description": "Which satellites, planets and stars are over your city right now, and which of them the eye can see."
     },
     "satellites": {
-      "title": "Satellites",
-      "description": "Satellites by position, band and operator, with the facts about each one."
-    },
+      "title": "All satellites",
+      "description": "The satellites of every orbit around a 3D globe, with filters by kind and layer."
+    }
+  },
+  "sections": {
     "polarization": {
       "title": "Signal lab",
       "description": "See vertical, horizontal and circular waves, and turn an LNB in front of them."
@@ -62,10 +33,6 @@
     "learn": {
       "title": "Lessons",
       "description": "Short lessons on orbits, LNBs, Ku and C band, transponders and DiSEqC."
-    },
-    "models": {
-      "title": "3D models",
-      "description": "Space stations, satellites and the landmarks of cities, to turn around and look at closely."
     }
   },
   "notFound": {
@@ -116,34 +83,6 @@
       "nw": "north-west"
     }
   },
-  "globe": {
-    "scaleNote": "The satellites are drawn far larger than they are. Drag to turn the scene, and tap a satellite or a place.",
-    "onlyUp": "Only satellites above the horizon",
-    "chooseCityFirst": "Choose your city to see whether this satellite is above its horizon.",
-    "up": "From {place}, this satellite is above the horizon.",
-    "notUp": "From {place}, this satellite is below the horizon and cannot be received.",
-    "listFailed": "The satellite list is not available right now. The globe and the city search still work.",
-    "listEmpty": "No satellites have been added yet. They will appear on the globe as soon as they are.",
-    "everyPurpose": "Other kinds of satellites too",
-    "panelLabel": "City and satellites",
-    "listTitle": "Satellites",
-    "listVisible": "{visible} of {all} orbital positions are above the horizon of {place}.",
-    "listAll": "{all} orbital positions, from west to east",
-    "back": "Back",
-    "alone": "Hide the other satellites",
-    "fullPage": "Full page",
-    "neighbours": "At the same position",
-    "detailsLoading": "Loading the details…",
-    "detailsFailed": "The other details are not available right now.",
-    "model": {
-      "own": "The 3D model is made after this satellite or its series.",
-      "family": "The 3D model shows a relative of this satellite: {model}.",
-      "general": "We do not know the exact shape of this satellite, so the 3D model shows a typical one of its kind."
-    },
-    "viewsLabel": "Lists",
-    "everySatellite": "All satellites",
-    "suggested": "For my city"
-  },
   "suggestions": {
     "title": "Suggestions for {place}",
     "note": "Sources say that these positions broadcast to viewers in {country} or its region, and they are above your horizon. The networks are examples from the whole position, and some may be encrypted or not reach your city. These sources do not give a dish size either, so ask a local installer before you buy.",
@@ -187,25 +126,6 @@
       "latin-america": "Latin America",
       "caribbean": "the Caribbean"
     }
-  },
-  "satellites": {
-    "intro": "Satellites that seem to stand still above the equator, from west to east. One position can hold several satellites.",
-    "unavailable": "The satellite list is not available right now. Try again in a little while.",
-    "empty": "No satellites have been added yet.",
-    "stripLabel": "Satellite positions from 180 degrees west to 180 degrees east",
-    "count": "{satellites} satellites in {positions} positions",
-    "clear": "Clear filters",
-    "noMatch": "No satellite matches these filters.",
-    "filters": {
-      "q": "Search",
-      "position": "Position",
-      "band": "Band",
-      "operator": "Operator",
-      "status": "Status",
-      "all": "All",
-      "kind": "Kind"
-    },
-    "allLink": "Every kind of satellite, in every orbit"
   },
   "satelliteStatus": {
     "active": "Active",
@@ -410,30 +330,12 @@
       "vazirmatn": "The typeface of this site.",
       "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
       "iss": "The path of the International Space Station, public domain.",
+      "satnogs": "The orbits of passing satellites, such as those for weather and Earth observation.",
+      "gps": "The almanac of the GPS satellites, public domain.",
       "stars": "The places of the stars and the lines of the constellations, from the XHIP catalogue."
     },
     "rowsTitle": "Sources of the satellite entries",
     "rowsIntro": "The source of each satellite is also given on its own page."
-  },
-  "allSatellites": {
-    "title": "Every kind of satellite",
-    "intro": "Working satellites in every orbit: communications, navigation, weather, science, space stations and more. Large fleets such as Starlink share one page.",
-    "filters": {
-      "q": "Search",
-      "country": "Owner's country",
-      "all": "All",
-      "submit": "Show",
-      "kind": "Kind",
-      "layer": "Orbit layer"
-    },
-    "count": "{count} entries",
-    "empty": "Nothing matches these filters.",
-    "notLoaded": "The list of other orbits is not loaded yet. It fills a few minutes after a deploy.",
-    "members": "{count} satellites",
-    "next": "Next page",
-    "previous": "Previous page",
-    "page": "Page {page} of {pages}",
-    "dishList": "TV satellites by position"
   },
   "spacecraft": {
     "metaDescription": "{name}, operated by {operator}: purpose, orbit, owner's country and details.",
@@ -524,6 +426,7 @@
       "low": "It is bright enough, but so close to the horizon that buildings hide it.",
       "inShadow": "The eye cannot see it: it is in the Earth's shadow, where no sunlight reaches it.",
       "brightSky": "The eye cannot see it: the sky is still too bright.",
+      "faint": "Do not expect to see it with your eyes: it is small or far away, or nobody has published how bright it is. Its place in the sky is real.",
       "below": "It is below the horizon now.",
       "worldVisible": "You can see it with your eyes now if the sky is clear.",
       "worldDay": "It is above the horizon, but lost in the bright sky.",
@@ -532,8 +435,10 @@
     "nextPass": "Next pass you can see with your eyes: {time}",
     "nowTitle": "Over {place} now",
     "nowEmpty": "None of the satellites whose orbits we have is above the horizon now.",
-    "nowNote": "These are the bright satellites on CelesTrak's list and the space station, not every satellite that passes over you.",
-    "nowStationOnly": "For now we only have the path of the space station. Other passing satellites appear once CelesTrak answers.",
+    "filterEmpty": "No satellite of this choice has a known place in this sky.",
+    "noPlace": "We do not have this satellite's place in the sky.",
+    "nowNote": "These are the space station, GPS satellites and a selection of the others whose orbits are published, not every satellite that passes over you.",
+    "nowStationOnly": "For now we only have the path of the space station. Other passing satellites appear once the sources of their orbits answer.",
     "loading": "Loading the paths of the satellites…",
     "failed": "The paths of passing satellites could not be loaded. The fixed satellites, the Moon, the planets and the stars are right without them.",
     "beltCount": "{count, plural, =0 {No fixed satellite is above the horizon here.} one {One position with fixed satellites is above the horizon.} other {{shown} positions with fixed satellites are above the horizon.}}",
@@ -542,6 +447,7 @@
       "low": "Near the horizon",
       "inShadow": "In the Earth's shadow",
       "brightSky": "Sky too bright",
+      "faint": "Too faint for the eye",
       "below": "Below the horizon"
     },
     "passesTitle": "When should I look up?",
@@ -549,6 +455,7 @@
     "passesNone": "No pass can be seen with the eye in the next three days.",
     "passesLoading": "Working out the passes…",
     "passFromTo": "From the {from} to the {to}",
+    "aboveHorizon": "{height} above the horizon",
     "passHighest": "up to {height} above the horizon",
     "minutes": "{count, plural, one {# minute} other {# minutes}}",
     "watch": "Watch it now",
@@ -638,32 +545,6 @@
       "general": "This model is a typical satellite of this kind."
     }
   },
-  "models": {
-    "intro": "Turn each model by hand, or come closer to see its details. Satellites and buildings are drawn from their known shapes and sizes, so small details may differ from the real ones.",
-    "viewer": "3D model: {name}",
-    "closer": "Closer",
-    "farther": "Farther",
-    "night": "Night",
-    "place": "{city}, {height} high",
-    "all": "See all models",
-    "groups": {
-      "own": "Well-known craft and stations",
-      "family": "Families of communications satellites",
-      "general": "General models",
-      "iran": "Cities of Iran",
-      "world": "Cities of the world"
-    },
-    "note": {
-      "own": "Made after the real shape of this craft.",
-      "family": "Made after the platform that many satellites share.",
-      "general": "Shows a kind of craft, not one of them exactly."
-    },
-    "fit": {
-      "own": "Model of {name}, made after its real shape. Small details may differ.",
-      "family": "Model of the {name} family, which this satellite belongs to or resembles. Its own details differ.",
-      "general": "General model: {name}. It is not the exact shape of this one."
-    }
-  },
   "kind": {
     "tv": "TV",
     "telecom": "Telecom",
@@ -694,5 +575,57 @@
     "geostationary": "35,786 km: most TV satellites",
     "high": "its height changes greatly on every turn",
     "beyond": "around the Moon, the Sun and planets"
+  },
+  "explorer": {
+    "site": "Satopedia",
+    "menu": "Menu",
+    "open": "Filters and list",
+    "close": "Close",
+    "views": "Lists",
+    "filter": "All satellites",
+    "suggestions": "For my city",
+    "search": "Satellite, operator or position",
+    "onlyUp": "Geostationary ones only if they are above my horizon",
+    "list": "List of satellites",
+    "clear": "Clear the filters",
+    "entries": "{count} entries",
+    "members": "{count} satellites",
+    "more": "Show more",
+    "loading": "Loading the list of satellites…",
+    "failed": "A part of the list is not available right now. Open the page again.",
+    "details": "More details",
+    "rest": "and {count} more in this orbit",
+    "needsCity": "Choose your city first, so that the camera can come down there.",
+    "file": "About the satellite",
+    "eye": "Through my eyes",
+    "up": "Back up",
+    "skip": "See it from above",
+    "signal": "See its signal up close",
+    "altitude": "Altitude",
+    "vertical": "Vertical wave (V)",
+    "horizontal": "Horizontal wave (H)",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "note": "The heights and tilts of the lines are real, and each line stands for several satellites. The satellites are drawn far larger than they are.",
+    "notHere": "The height and tilt of this orbit are real, but the place of the satellite on it is an example, not where it is right now.",
+    "rightNow": "where it is right now",
+    "wasHere": "The model stands where the satellite really was when you opened this.",
+    "dots": "The bright points are where satellites with a known orbit are right now.",
+    "neighbours": "Others at",
+    "detailsLoading": "Loading the details…",
+    "detailsFailed": "The details of this satellite are not available right now. Open it again in a moment.",
+    "model": {
+      "own": "The 3D model is made after this satellite or its series.",
+      "family": "The 3D model shows a relative of this satellite: {model}.",
+      "general": "We do not know the exact shape of this satellite, so the 3D model shows a typical one of its kind."
+    },
+    "pause": "Pause",
+    "resume": "Play"
+  },
+  "layers": {
+    "kind": "Kind of satellite",
+    "everyKind": "All kinds",
+    "layer": "Layer of orbits, from the top down",
+    "everyLayer": "All layers"
   }
 }

@@ -3,11 +3,12 @@ import type { SatelliteDetails } from "@/lib/satellites";
 
 const known = new Map<string, SatelliteDetails>();
 
-/** The details of a satellite, downloaded when it is first chosen. */
-export function useDetails(slug: string | null): SatelliteDetails | "loading" | "failed" {
+/** Everything about a satellite: from the page that was opened with it, or downloaded when it is first chosen. */
+export function useDetails(slug: string | null, opened: SatelliteDetails | null): SatelliteDetails | "loading" | "failed" {
   const [answer, setAnswer] = useState<{ slug: string; details: SatelliteDetails | "failed" } | null>(null);
+  const isOpened = slug !== null && opened?.slug === slug;
   useEffect(() => {
-    if (!slug || known.has(slug)) return;
+    if (!slug || isOpened || known.has(slug)) return;
     const request = new AbortController();
     fetch(`/api/satellites/${encodeURIComponent(slug)}`, { signal: request.signal })
       .then(async (response) => {
@@ -20,6 +21,7 @@ export function useDetails(slug: string | null): SatelliteDetails | "loading" | 
         if (!request.signal.aborted) setAnswer({ slug, details: "failed" });
       });
     return () => request.abort();
-  }, [slug]);
+  }, [slug, isOpened]);
+  if (isOpened) return opened!;
   return (slug && known.get(slug)) || (answer?.slug === slug ? answer.details : "loading");
 }

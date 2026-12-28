@@ -118,9 +118,11 @@ test("a satellite can be added and edited, and what the admin changed is locked"
 test("the public pages show the new satellite at once, in both languages", async ({ browser, baseURL }) => {
   const visitor = await (await browser.newContext({ baseURL })).newPage();
   for (const [locale, name] of [["fa", "ماهواره آزمایشی"], ["en", "Test Sat"]] as const) {
-    await visitor.goto(`/${locale}/satellites?band=Ku`);
-    await visitor.getByRole("link", { name }).click();
-    await expect(visitor).toHaveURL(`/${locale}/satellites/test-sat`);
+    await visitor.goto(`/${locale}/satellites?layer=geostationary`);
+    await visitor.getByRole("button", { name }).click();
+    await expect(visitor).toHaveURL(`/${locale}/satellites/test-sat?layer=geostationary`);
+    await expect(visitor.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+    await visitor.reload();
     await expect(visitor.locator("h1")).toHaveText(name);
     await expect(visitor.getByText("12345")).toBeVisible();
   }
@@ -252,16 +254,15 @@ test("a sync from files fills the satellite list and reports what is missing", a
 test("satellites of other orbits have a list and pages of their own", async ({ browser, baseURL }) => {
   const visitor = await (await browser.newContext({ baseURL })).newPage();
   await visitor.goto("/fa/satellites");
-  await visitor.getByRole("link", { name: "همه نوع ماهواره، در همه مدارها" }).click();
-  await expect(visitor.getByRole("link", { name: /Starlink/ })).toContainText("100 ماهواره");
-  await visitor.getByRole("navigation", { name: "نوع" }).getByRole("link", { name: "علمی" }).click();
-  await visitor.getByRole("navigation", { name: "لایه مدار" }).getByRole("link", { name: "لایه پایین", exact: true }).click();
+  const list = visitor.getByRole("list", { name: "فهرست ماهواره‌ها" });
+  await expect(list.getByRole("button", { name: /Starlink/ })).toContainText("100 ماهواره");
+  await visitor.getByRole("radio", { name: "علمی" }).check({ force: true });
+  await visitor.getByRole("radio", { name: /^لایه پایین/ }).check({ force: true });
   await expect(visitor.getByText("1 مورد", { exact: true })).toBeVisible();
-  await visitor.getByRole("link", { name: /Test Telescope/ }).click();
-  await expect(visitor.getByRole("heading", { level: 1, name: "Test Telescope" })).toBeVisible();
-  await expect(visitor.getByText("لایه پایین")).toBeVisible();
+  await list.getByRole("button", { name: /Test Telescope/ }).click();
+  await expect(visitor.getByRole("heading", { level: 2, name: "Test Telescope" })).toBeVisible();
   await visitor.goto("/en/satellites/starlink-fleet");
-  await expect(visitor.getByText("A fleet of 100 working satellites")).toBeVisible();
+  await expect(visitor.getByText(/^100 satellites ·/)).toBeVisible();
   await expect(visitor.getByText(/100\W* satellites at/)).toBeVisible();
   const fleet = await (await visitor.request.get("/api/satellites/starlink-fleet")).json();
   expect(fleet).toMatchObject({ members: 100, kinds: ["telecom", "internet"], layer: "low", orbitalPosition: null, coverage: [] });

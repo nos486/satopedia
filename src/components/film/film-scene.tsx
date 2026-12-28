@@ -1,27 +1,58 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { MathUtils } from "three";
-import { look } from "@/lib/look";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { MathUtils, Vector3 } from "three";
+import type { Kind, Layer } from "@/lib/kinds";
+import { ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
+import { placesAboveEarth, tracksFrom } from "@/lib/sky/passers";
 import type { ModelId } from "@/models/catalog";
+import { useSkyData } from "@/state/sky";
 import { Stage } from "../scene/stage";
 import type { Chapter } from "./chapters";
 import { createDirector, type Director } from "./director";
 import { createFilm, type Film, type Labels, type Picked } from "./film";
-import { setStage } from "./shots";
-import type { Berth } from "./space";
+import type { Ring } from "./rings";
+import { setStage, spotAt, spotOnBelt } from "./shots";
+import type { Berth, Dot } from "./space";
 
 /** What the visitor asked for. Every new object is carried out once, even if it asks for the same again. */
-export type Command = { view: "film"; chapter: Chapter } | { view: "explore" };
-export type SceneHandle = { zoom: (factor: number) => void };
+export type Command =
+  | {
+      view: "film";
+      chapter: Chapter;
+      /** Stays at the start of the chapter instead of playing on. */
+      isHeld?: boolean;
+    }
+  | { view: "explore" };
+export type SceneHandle = {
+  zoom: (factor: number) => void;
+  /** Follows a point of the scene, for the short information beside it. */
+  mark: (at: Vector3 | null) => void;
+};
 
 type Props = {
   ref: Ref<SceneHandle>;
   place: { lat: number; lon: number } | null;
   berths: readonly Berth[];
-  /** The orbital position of the chosen satellite. */
-  selected: number | null;
+  /** Where the chosen satellite stands, and whether it is above the horizon of the place. */
+  spot: {
+    position: number | null;
+    /** An example of a place on its orbit, for one that is not on the belt. */
+    at: readonly [number, number, number];
+    /** The page of a single satellite, by which its real place is found. */
+    slug: string | null;
+  } | null;
+  /** Says whether the chosen satellite stands where it really was when it was chosen. */
+  onPlaced: (isReal: boolean) => void;
+  /** Whether a satellite passes the filter. */
+  isShown: (one: { kinds: readonly Kind[]; layer: Layer | null }) => boolean;
+  isUp: boolean;
+  /** The orbits of the other layers. */
+  rings: readonly Ring[];
+  isBeltShown: boolean;
+  /** See Goal. */
+  reach: number | null;
   /** The model that looks most like it. */
   craft: ModelId | null;
   command: Command;
@@ -34,6 +65,10 @@ type Props = {
   /** Called after every picture, with what the labels on it need. */
   onTick: (time: number, labels: Labels) => void;
   onPick: (picked: Picked) => void;
+  /** The mouse rests on something, or on nothing any more. */
+  onHover: (picked: Picked) => void;
+  /** A double click on what was picked before. */
+  onOpen: () => void;
   /** The visitor starts to turn the globe during the film. */
   onGrab: () => void;
 };
@@ -46,6 +81,9 @@ export default function FilmScene({ ref, ...props }: Props) {
   );
 }
 
+/** From kilometres with z to the north pole to the axes of the globe. */
+const toGlobe = ([x, y, z]: readonly number[]) => new Vector3(x, z, -y!).multiplyScalar(ORBIT_RADIUS / ORBIT_RADIUS_KM);
+
 /** Frames slower than this many seconds, on average, make the picture coarser. */
 const SLOW = 1 / 33;
 const MEASURED = 24;
@@ -53,8 +91,8 @@ const MEASURED = 24;
 type PlayerProps = Omit<Props, "ref"> & { handle: Ref<SceneHandle> };
 
 function Player(props: PlayerProps) {
-  const { handle, place, berths, selected, craft, command, offset, isPlaying, isInstant } = props;
-  const { onReady, onTick, onPick, onGrab } = props;
+  const { handle, place, berths, spot, isUp, rings, isBeltShown, reach, craft, command, offset, isPlaying, isInstant } = props;
+  const { onReady, onTick, onPick, onHover, onOpen, onGrab, onPlaced, isShown } = props;
   const renderer = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
   const setDpr = useThree((state) => state.setDpr);
@@ -83,17 +121,51 @@ function Player(props: PlayerProps) {
     };
   }, [renderer, invalidate]);
 
+  const sky = useSkyData();
+  const tracks = useMemo(() => (sky.state === "ready" ? tracksFrom(sky.data) : []), [sky]);
+  const pages = sky.state === "ready" ? sky.data.pages : null;
+  /** The satellites that pass the filter and whose place is known, where they are now. */
+  const locate = useCallback((): Dot[] => {
+    const places = placesAboveEarth(tracks, Date.now());
+    return tracks.flatMap((track, index) => {
+      const place = places[index];
+      const page = pages?.[track.id];
+      const { kinds = [], layer = null, slug = null } = page ?? {};
+      if (!place || !isShown({ kinds, layer })) return [];
+      return { name: track.name, slug, kinds, layer, at: toGlobe(place) };
+    });
+  }, [tracks, pages, isShown]);
+  const located = useRef(-1);
+  useEffect(() => {
+    // The next picture shows the new choice.
+    located.current = -1;
+    invalidate();
+  }, [locate, invalidate]);
+  /** Where the chosen satellite was when it was chosen, if that is known. */
+  const chosen = useRef<{ spot: Props["spot"]; tracks: unknown; real: Vector3 | null }>({ spot: null, tracks: null, real: null });
+
+  // Before the camera sets off to them.
+  useLayoutEffect(() => film?.setRings(rings), [film, rings]);
+
   useLayoutEffect(() => {
     if (!film) return;
     const isFirst = carriedOut.current === null;
+    if (chosen.current.spot !== spot || chosen.current.tracks !== tracks) {
+      const index = spot?.slug ? tracks.findIndex((track) => pages?.[track.id]?.slug === spot.slug) : -1;
+      const found = index < 0 ? null : placesAboveEarth([tracks[index]!], Date.now())[0];
+      chosen.current = { spot, tracks, real: found ? toGlobe(found) : null };
+      onPlaced(found != null);
+    }
+    const { real } = chosen.current;
+    const target = spot && (spot.position === null ? spotAt(real ?? new Vector3(...spot.at)) : spotOnBelt(spot.position));
     const stage = setStage(
       place,
       berths.map((berth) => berth.position),
-      selected,
+      spot?.position ?? null,
     );
     const setUp = () => {
       film.setFleet(berths);
-      film.aim(stage, command.view === "explore" ? selected : null, place !== null);
+      film.aim(stage, command.view === "explore" ? target : null, place !== null);
       invalidate();
     };
     const isOtherCity = director.stage.place.lat !== stage.place.lat || director.stage.place.lon !== stage.place.lon;
@@ -103,15 +175,14 @@ function Player(props: PlayerProps) {
       return;
     }
     if (command.view === "explore") {
-      const isUp = place !== null && selected !== null && look(place.lat, place.lon, selected).elevation > 0;
-      director.explore({ place, satellite: selected, isClose: selected !== null, isUp, offset }, isInstant || isFirst);
+      director.explore({ place, satellite: target, isClose: spot !== null, reach, isUp, isBeltShown, rings, offset }, isInstant || isFirst);
     } else if (carriedOut.current !== command && !(isFirst && command.chapter === "home")) {
       director.open(command.chapter, isInstant || isFirst);
     }
     carriedOut.current = command;
     director.restage(stage);
     setUp();
-  }, [film, director, place, berths, selected, command, offset, isInstant, invalidate]);
+  }, [film, director, place, berths, spot, tracks, pages, onPlaced, isUp, rings, isBeltShown, reach, command, offset, isInstant, invalidate]);
 
   // In the film the large satellite is a general one.
   const model = command.view === "explore" ? craft : null;
@@ -122,9 +193,13 @@ function Player(props: PlayerProps) {
       director.zoom(factor);
       invalidate();
     },
+    mark(at) {
+      film?.mark(at);
+      invalidate();
+    },
   }));
 
-  useGestures(film, director, { isExploring: command.view === "explore", onPick, onGrab });
+  useGestures(film, director, { isExploring: command.view === "explore", onPick, onHover, onOpen, onGrab });
 
   useFrame((state, delta) => {
     if (!film) return;
@@ -141,9 +216,13 @@ function Player(props: PlayerProps) {
         pace.current = { frames: 0, seconds: 0 };
       }
     }
+    if (command.view === "explore" && state.clock.elapsedTime - located.current > 0.1) {
+      located.current = state.clock.elapsedTime;
+      film.setDots(locate());
+    }
     const { frame, isMoving } = director.advance(
       seconds,
-      isPlaying && !isInstant,
+      isPlaying && !isInstant && !(command.view === "film" && command.isHeld),
       state.size.width / state.size.height,
       isInstant,
     );
@@ -156,13 +235,13 @@ function Player(props: PlayerProps) {
 }
 
 /**
- * Dragging turns the globe, two fingers or a pinch on the touchpad zoom, and a tap picks. An upward or
- * downward swipe and the mouse wheel still scroll the page, which would otherwise get stuck here.
+ * Dragging turns the globe, two fingers, the wheel or a pinch on the touchpad zoom, and a tap picks. The scene
+ * fills the page, so there is nothing to scroll.
  */
 function useGestures(
   film: Film | null,
   director: Director,
-  now: { isExploring: boolean } & Pick<Props, "onPick" | "onGrab">,
+  now: { isExploring: boolean } & Pick<Props, "onPick" | "onHover" | "onOpen" | "onGrab">,
 ) {
   const canvas = useThree((state) => state.gl.domElement);
   const invalidate = useThree((state) => state.invalidate);
@@ -204,26 +283,52 @@ function useGestures(
     };
     const up = (event: PointerEvent) => {
       if (!fingers.delete(event.pointerId) || travelled >= 6 || event.type === "pointercancel") return;
-      const box = canvas.getBoundingClientRect();
-      const picked = film.pick(event.clientX - box.left, event.clientY - box.top);
-      if (picked) latest.current.onPick(picked);
+      latest.current.onPick(point(event));
     };
+    const point = (event: MouseEvent) => {
+      const box = canvas.getBoundingClientRect();
+      return film.pick(event.clientX - box.left, event.clientY - box.top);
+    };
+    let resting: ReturnType<typeof setTimeout> | undefined;
+    const hover = (event: PointerEvent) => {
+      clearTimeout(resting);
+      if (event.pointerType !== "mouse" || fingers.size > 0 || !latest.current.isExploring) return;
+      // Looking through all the orbits takes a moment, so it waits until the mouse is still.
+      resting = setTimeout(() => {
+        const picked = point(event);
+        const isSatellite = picked !== null && "at" in picked;
+        canvas.style.cursor = isSatellite ? "pointer" : "";
+        latest.current.onHover(isSatellite ? picked : null);
+      }, 60);
+    };
+    const leave = () => {
+      clearTimeout(resting);
+      latest.current.onHover(null);
+    };
+    const open = () => latest.current.isExploring && latest.current.onOpen();
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey || !latest.current.isExploring) return;
+      if (!latest.current.isExploring) return;
       event.preventDefault();
-      director.zoom(Math.exp(MathUtils.clamp(event.deltaY, -40, 40) * 0.01));
+      director.zoom(Math.exp(MathUtils.clamp(event.deltaY, -40, 40) * (event.ctrlKey ? 0.01 : 0.004)));
       invalidate();
     };
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("pointermove", hover);
+    canvas.addEventListener("pointerleave", leave);
+    canvas.addEventListener("dblclick", open);
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => {
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
+      clearTimeout(resting);
+      canvas.removeEventListener("pointermove", hover);
+      canvas.removeEventListener("pointerleave", leave);
+      canvas.removeEventListener("dblclick", open);
       canvas.removeEventListener("wheel", wheel);
     };
   }, [film, director, canvas, invalidate]);

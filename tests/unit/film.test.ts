@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHAPTER_START, chapterAt, CHAPTERS, TIMES } from "@/components/film/chapters";
 import { createDirector, type Exploring } from "@/components/film/director";
-import { altitudeKm, filmSatellite, METRE, placeLandmark, setStage, viewAt, type View } from "@/components/film/shots";
+import { altitudeKm, filmSatellite, METRE, placeLandmark, setStage, spotOnBelt, viewAt, type View } from "@/components/film/shots";
 import { formatAltitude } from "@/lib/format";
 import { look, ORBIT_RADIUS } from "@/lib/look";
 
@@ -68,11 +68,15 @@ it("writes heights with the digits that matter", () => {
 describe("the flights between the film and the globe", () => {
   const { Tehran, Sydney } = places;
   const centred = { x: 0, y: 0 };
+  const rings: Exploring["rings"] = [];
   const goal = (place: Exploring["place"], satellite: number | null): Exploring => ({
     place,
-    satellite,
+    satellite: satellite === null ? null : spotOnBelt(satellite),
     isClose: satellite !== null,
     isUp: satellite !== null,
+    reach: null,
+    isBeltShown: true,
+    rings,
     offset: centred,
   });
 

@@ -1,4 +1,5 @@
-import { json2satrec, propagate, type OMMJsonObject, type SatRec } from "satellite.js";
+import { json2satrec, propagate, twoline2satrec, type OMMJsonObject, type SatRec } from "satellite.js";
+import type { Kind, Layer } from "@/lib/kinds";
 import { angleBetween, dot, elevationOf, lengthOf, minus, scaled, type Vec } from "./directions";
 import { frameAt, sunDirection, turnToSky, type Frame, type Point } from "./heavens";
 
@@ -8,11 +9,37 @@ export type SkyData = {
   station: StationPath | null;
   /** Orbital elements with the names of the CCSDS message that CelesTrak sends. */
   others: OMMJsonObject[];
-  /** The pages of these satellites on this site, by catalogue number. */
-  pages: Record<string, { slug: string; purpose: string | null }>;
+  /** Satellites that few people could see, such as those for weather and internet, as two-line elements. */
+  faint: Listed[];
+  gps: GpsOrbit[];
+  /** What this site knows about these satellites, by catalogue number. Single GPS satellites have no page here. */
+  pages: Record<string, { slug: string | null; purpose: string | null; kinds: Kind[]; layer: Layer | null }>;
+};
+
+/** One satellite's two-line elements, as SatNOGS passes them on. */
+export type Listed = { id: number; name: string; line1: string; line2: string };
+
+/** One satellite of the almanac that the GPS satellites send themselves. Angles in radians. */
+export type GpsOrbit = {
+  prn: number;
+  /** Epoch ms for which the almanac was made. */
+  at: number;
+  /** The same moment in seconds of the GPS week, from which the node is counted. */
+  weekSeconds: number;
+  eccentricity: number;
+  inclination: number;
+  nodeRate: number;
+  /** √m */
+  rootOfAxis: number;
+  node: number;
+  perigee: number;
+  anomaly: number;
 };
 
 export const STATION_ID = 25544;
+/** The almanac numbers GPS satellites by their signal. Below zero, so that no catalogue number is the same. */
+export const gpsId = (prn: number) => -prn;
+export const isGps = (id: number) => id < 0;
 
 /** Values in common use among observers. The others in the list are only known to be bright enough. */
 const STANDARD_MAGNITUDES: Record<number, number> = { [STATION_ID]: -1.8 };
@@ -21,6 +48,8 @@ const EARTH_RADIUS_KM = 6378.137;
 const SUN_KM = 149_597_870.7;
 /** Elements describe a low orbit well for a few days; after this many the place in the sky is a guess. */
 export const FRESH_DAYS = 10;
+/** High up, where no air slows them, the almanac stays right to within a degree or so for longer. */
+const FRESH_GPS_DAYS = 30;
 const DAY = 86_400_000;
 
 /** NASA gives a point every four minutes. Across a longer gap the curve would be made up. */
@@ -55,9 +84,12 @@ function earthAngle(at: number): number {
   return 280.46061837 + 360.98564736629 * days + 0.000387933 * centuries ** 2;
 }
 
-/** From the axes of the elements, which turn slowly with the equinox, into the visitor's sky, in km. */
-function elementsToSky(place: Point, at: number, { x, y, z }: { x: number; y: number; z: number }): Vec {
-  const [lat, local] = [(place.lat * Math.PI) / 180, ((earthAngle(at) + place.lon) * Math.PI) / 180];
+/**
+ * Into the visitor's sky, in km. `turned` is how many degrees the Earth has turned from the x axis of the position:
+ * 0 for axes that turn with the Earth, and `earthAngle` for those of the elements, which follow the equinox.
+ */
+function toSky(place: Point, turned: number, { x, y, z }: { x: number; y: number; z: number }): Vec {
+  const [lat, local] = [(place.lat * Math.PI) / 180, ((turned + place.lon) * Math.PI) / 180];
   // The visitor stands on the flattened Earth.
   const flat = 0.00669437999;
   const normal = EARTH_RADIUS_KM / Math.sqrt(1 - flat * Math.sin(lat) ** 2);
@@ -67,22 +99,79 @@ function elementsToSky(place: Point, at: number, { x, y, z }: { x: number; y: nu
   return [east, Math.cos(lat) * outward + Math.sin(lat) * polar, Math.sin(lat) * outward - Math.cos(lat) * polar];
 }
 
+/** Where a GPS satellite is, in km on axes that turn with the Earth, by the steps of IS-GPS-200, table 20-IV. */
+export function gpsPosition(orbit: GpsOrbit, at: number): { x: number; y: number; z: number } {
+  const MU = 398_600.5; // km³/s²
+  const EARTH_RATE = 7.2921151467e-5; // rad/s
+  const t = (at - orbit.at) / 1000;
+  const axis = orbit.rootOfAxis ** 2 / 1000;
+  const e = orbit.eccentricity;
+  const mean = orbit.anomaly + Math.sqrt(MU / axis ** 3) * t;
+  let E = mean;
+  for (let i = 0; i < 6; i++) E = mean + e * Math.sin(E);
+  const along = Math.atan2(Math.sqrt(1 - e * e) * Math.sin(E), Math.cos(E) - e) + orbit.perigee;
+  const r = axis * (1 - e * Math.cos(E));
+  const [u, v] = [r * Math.cos(along), r * Math.sin(along)];
+  const node = orbit.node + (orbit.nodeRate - EARTH_RATE) * t - EARTH_RATE * orbit.weekSeconds;
+  const tilted = v * Math.cos(orbit.inclination);
+  return {
+    x: u * Math.cos(node) - tilted * Math.sin(node),
+    y: u * Math.sin(node) + tilted * Math.cos(node),
+    z: v * Math.sin(orbit.inclination),
+  };
+}
+
+/** The moment that two-line elements are for: the year in two digits, then the day of the year with its fraction. */
+export function epochOf(line1: string): number {
+  const year = Number(line1.slice(18, 20));
+  return Date.UTC(year < 57 ? 2000 + year : 1900 + year, 0, 1) + (Number(line1.slice(20, 32)) - 1) * DAY;
+}
+
 /** A satellite that crosses the sky. */
 export type Track = {
   id: number;
   name: string;
+  /** Whether it is known to be bright enough for the eye when sunlight falls on it. */
+  isBright: boolean;
   /** Brightness at 1000 km when half lit, where it is known. */
   standardMagnitude: number | null;
   /** From the visitor, in km, or null when the data does not reach that moment. */
   seenAt: (frame: Frame, place: Point) => Vec | null;
 };
 
-export function tracksFrom({ station, others }: Pick<SkyData, "station" | "others">): Track[] {
+export function tracksFrom({ station, others, faint = [], gps = [] }: Pick<SkyData, "station" | "others"> & Partial<SkyData>): Track[] {
   const tracks: Track[] = [];
+  const known = new Set<number>();
+  const add = (track: Track) => {
+    if (known.has(track.id)) return;
+    known.add(track.id);
+    tracks.push(track);
+  };
+  const addElements = (id: number, name: string, isBright: boolean, epoch: number, read: () => SatRec) => {
+    let orbit: SatRec;
+    try {
+      orbit = read();
+    } catch {
+      return; // one damaged row must not empty the sky
+    }
+    add({
+      id,
+      name,
+      isBright,
+      standardMagnitude: STANDARD_MAGNITUDES[id] ?? null,
+      seenAt: (frame, place) => {
+        const at = frame.time.date.getTime();
+        if (!(Math.abs(at - epoch) <= FRESH_DAYS * DAY)) return null;
+        const result = propagate(orbit, frame.time.date);
+        return result ? toSky(place, earthAngle(at), result.position) : null;
+      },
+    });
+  };
   if (station) {
-    tracks.push({
+    add({
       id: STATION_ID,
       name: "ISS",
+      isBright: true,
       standardMagnitude: STANDARD_MAGNITUDES[STATION_ID]!,
       seenAt: (frame) => {
         const at = stationAt(station, frame.time.date.getTime());
@@ -91,28 +180,39 @@ export function tracksFrom({ station, others }: Pick<SkyData, "station" | "other
     });
   }
   for (const elements of others) {
-    const id = Number(elements.NORAD_CAT_ID);
-    if (station && id === STATION_ID) continue;
-    let orbit: SatRec;
-    try {
-      orbit = json2satrec(elements);
-    } catch {
-      continue; // one damaged row must not empty the sky
-    }
     const epoch = Date.parse(`${elements.EPOCH.replace(/Z$/, "").slice(0, 23)}Z`);
-    tracks.push({
-      id,
-      name: elements.OBJECT_NAME,
-      standardMagnitude: STANDARD_MAGNITUDES[id] ?? null,
+    addElements(Number(elements.NORAD_CAT_ID), elements.OBJECT_NAME, true, epoch, () => json2satrec(elements));
+  }
+  for (const { id, name, line1, line2 } of faint) {
+    addElements(id, name, id in STANDARD_MAGNITUDES, epochOf(line1), () => twoline2satrec(line1, line2));
+  }
+  for (const orbit of gps) {
+    add({
+      id: gpsId(orbit.prn),
+      name: `GPS PRN ${orbit.prn}`,
+      isBright: false,
+      standardMagnitude: null,
       seenAt: (frame, place) => {
-        const { date } = frame.time;
-        if (Math.abs(date.getTime() - epoch) > FRESH_DAYS * DAY) return null;
-        const result = propagate(orbit, date);
-        return result ? elementsToSky(place, date.getTime(), result.position) : null;
+        const at = frame.time.date.getTime();
+        return Math.abs(at - orbit.at) > FRESH_GPS_DAYS * DAY ? null : toSky(place, 0, gpsPosition(orbit, at));
       },
     });
   }
   return tracks;
+}
+
+const CROSSING: Point = { lat: 0, lon: 0 };
+/**
+ * Where satellites are above the turning Earth, in km: x towards 0° of longitude on the equator, y towards 90° east
+ * and z to the north pole. For drawing them around a globe. Those without data for that moment are null.
+ */
+export function placesAboveEarth(tracks: readonly Track[], at: number): (Vec | null)[] {
+  const frame = frameAt(CROSSING, new Date(at));
+  return tracks.map((track) => {
+    // Someone at 0°, 0° has x overhead, y to the east and z to the north.
+    const seen = track.seenAt(frame, CROSSING);
+    return seen && [seen[1] + EARTH_RADIUS_KM, seen[0], -seen[2]];
+  });
 }
 
 export type Sighting = {
@@ -148,10 +248,11 @@ export const DARK_ENOUGH = -6;
 /** Below this, buildings and haze hide a satellite. */
 export const HIGH_ENOUGH = 10;
 
-export type Visibility = "visible" | "low" | "inShadow" | "brightSky" | "below";
+export type Visibility = "visible" | "low" | "inShadow" | "brightSky" | "faint" | "below";
 
-export function visibilityOf({ elevation, isLit }: Sighting, sunElevation: number): Visibility {
+export function visibilityOf({ isBright }: Pick<Track, "isBright">, { elevation, isLit }: Sighting, sunElevation: number): Visibility {
   if (elevation <= 0) return "below";
+  if (!isBright) return "faint";
   if (sunElevation > DARK_ENOUGH) return "brightSky";
   if (!isLit) return "inShadow";
   return elevation < HIGH_ENOUGH ? "low" : "visible";
@@ -185,7 +286,7 @@ export function visiblePasses(track: Track, place: Point, from: number, hours: n
     const elevation = position ? elevationOf(position) : -90;
     const sun = position && elevation > 0 ? sunDirection(frame) : null;
     const seen = position && sun ? sight(track, position, sun) : null;
-    if (position && sun && seen && visibilityOf(seen, elevationOf(sun)) === "visible") {
+    if (position && sun && seen && visibilityOf(track, seen, elevationOf(sun)) === "visible") {
       if (!current) {
         current = {
           id: track.id,

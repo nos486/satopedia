@@ -18,16 +18,29 @@ import {
 } from "three";
 import type { ModelId } from "@/models/catalog";
 import { loadLandmark, loadModel } from "@/models/load";
+import { ORBIT_RADIUS } from "@/lib/look";
 import { inOrbit, isBehindEarth } from "../globe/geometry";
 import { createCities, createStars, createTown } from "./lights";
 import { createNeighbourhood } from "./neighbourhood";
-import { altitudeKm, METRE, placeLandmark, type Stage, type View } from "./shots";
+import { onRing, reachOf, type Ring, type RingLayer } from "./rings";
+import { altitudeKm, METRE, placeLandmark, type Spot, type Stage, type View } from "./shots";
 import { createSky } from "./sky";
-import { createSpace, SWING, type Berth, type Show } from "./space";
+import { createSpace, SWING, type Berth, type Dot, type Show } from "./space";
 
 const between = (value: number, low: number, high: number) => MathUtils.smoothstep(value, low, high);
 const SPACE_KM = 150;
 const CENTRE = new Vector3(0, 1, 0);
+
+/** Pieces of an orbit that a tap is compared with. */
+const PICKED_STEPS = 72;
+
+/** Where around the Earth the name of a layer can stand, in degrees from the right of the picture, the best place first. */
+const NAMES_AT: Record<RingLayer, readonly number[]> = {
+  lowest: [270],
+  low: [90],
+  medium: [35, 145, 60, 120, 325, 215],
+  high: [110, 70, 150, 30, 250, 290],
+};
 
 /** Everything that decides one picture. */
 export type Frame = {
@@ -40,6 +53,8 @@ export type Frame = {
 /** Points on the screen in pixels, for text on the page; null when they cannot be seen. */
 export type Labels = {
   altitudeKm: number;
+  /** At the edge of the orbits of each layer. */
+  layers: Record<RingLayer | "geostationary", Vector2 | null>;
   vertical: Vector2 | null;
   horizontal: Vector2 | null;
   home: Vector2 | null;
@@ -47,9 +62,12 @@ export type Labels = {
   landmark: Vector2 | null;
   /** Over the top of the large satellite. */
   satellite: Vector2 | null;
+  /** At what `mark` named. */
+  marked: Vector2 | null;
 };
 
-export type Picked = { position: number } | { lat: number; lon: number } | null;
+/** `at` is a point on the axes of the globe. */
+export type Picked = { position: number; at: Vector3 } | { ring: Ring; at: Vector3 } | { dot: Dot; at: Vector3 } | { lat: number; lon: number } | null;
 
 /** Frees what the graphics card holds for a part of the scene. */
 function release(root: Object3D) {
@@ -83,8 +101,14 @@ export function createFilm(onChange: () => void = () => {}) {
   /** What the large satellite looks like as long as there is no model of its own. */
   const generalCraft = [...space.hero.children];
   let craft: ModelId | null = null;
-  let heroAt = 0;
+  let heroAt: number | null = null;
+  let heroSize = 1;
+  let rings: readonly Ring[] = [];
+  let dots: readonly Dot[] = [];
+  /** The point that the short information about a satellite stands beside. */
+  let marked: Vector3 | null = null;
   let berths: readonly Berth[] = [];
+  let reach: Partial<Record<RingLayer, number>> = {};
   let cities: ReturnType<typeof createCities> | null = null;
   let earth: Texture | null = null;
   let isDisposed = false;
@@ -201,7 +225,7 @@ export function createFilm(onChange: () => void = () => {}) {
     if (isFar) {
       const shown = between(Math.log10(height), 2.2, 3.5);
       // Closer than the ground below, or the Earth would not hide the satellites behind it.
-      lens(Math.min(0.05, altitude * 0.4), 80);
+      lens(Math.min(0.05, altitude * 0.4), 120);
       eyeOnGlobe.copy(stage!.toGlobe(view.eye));
       if (cities) {
         cities.uniforms.uScale.value = pixel;
@@ -217,17 +241,47 @@ export function createFilm(onChange: () => void = () => {}) {
       renderer.render(far, camera);
     }
 
+    // The middle of what no panel covers, and how far from it a name is still easy to read.
+    const middle = new Vector2(((1 + offset.x) / 2) * screen.x, ((1 - offset.y) / 2) * screen.y);
+    const roomy = (at: Vector2 | null) =>
+      at && Math.abs(at.x - middle.x) < (screen.x / 2) * (1 - Math.abs(offset.x)) - 64 && at.y > 130 && at.y < screen.y * (1 - offset.y) - 100 ? at : null;
+    const [right, above] = [new Vector3(), new Vector3()];
+    camera.matrixWorld.extractBasis(right, above, new Vector3());
+    const nameAt = (layer: RingLayer) => {
+      const radius = reach[layer];
+      if (!isFar || show.layers < 0.5 || radius === undefined) return null;
+      for (const degrees of NAMES_AT[layer]) {
+        const angle = MathUtils.degToRad(degrees);
+        const out = right.clone().multiplyScalar(Math.cos(angle)).addScaledVector(above, Math.sin(angle));
+        const at = roomy(place(out.multiplyScalar(radius).sub(CENTRE)));
+        if (at) return at;
+      }
+      return null;
+    };
+    // The belt is a flat ring, so its name goes where it reaches farthest to the side.
+    const aside = right.clone().addScaledVector(stage!.north, -right.dot(stage!.north)).setLength(ORBIT_RADIUS);
+    const nearest = right.clone().cross(stage!.north).negate().setLength(ORBIT_RADIUS);
     const isHomeHidden = isBehindEarth(eyeOnGlobe, CENTRE.clone().applyMatrix4(stage!.back).multiplyScalar(1.01));
     return {
       altitudeKm: height,
+      layers: {
+        lowest: nameAt("lowest"),
+        low: nameAt("low"),
+        medium: nameAt("medium"),
+        high: nameAt("high"),
+        geostationary: isFar && show.layers > 0.5 && show.belt > 0.5
+            ? (roomy(place(aside.clone().sub(CENTRE))) ?? roomy(place(aside.clone().negate().sub(CENTRE))) ?? roomy(place(nearest.sub(CENTRE))))
+            : null,
+      },
       vertical: isFar && show.swing > SWING * 0.8 ? place(space.crest("vertical", 1.75, SWING * 1.12)) : null,
       horizontal: isFar && show.horizontal > 3 ? place(space.crest("horizontal", 1.2, SWING * 1.05)) : null,
       landmark:
         height < 3 && landmark.children.length > 0
           ? place(landmark.position.clone().add(new Vector3(0, building.height * landmark.scale.y, 0)))
           : null,
+      marked: isFar && marked && !isBehindEarth(eyeOnGlobe, marked) ? place(stage!.fromGlobe(marked)) : null,
       home: isFar && !isHomeHidden ? place(new Vector3()) : null,
-      satellite: isFar && show.hero > 0.5 ? place(space.target.clone().addScaledVector(stage!.north, 0.66 * show.hero)) : null,
+      satellite: isFar && show.hero > 0.5 ? place(space.target.clone().addScaledVector(stage!.north, 0.66 * heroSize * show.hero)) : null,
     };
   }
 
@@ -251,6 +305,13 @@ export function createFilm(onChange: () => void = () => {}) {
   /** What a visitor means who taps the picture. Satellites are small, so the nearest one counts. */
   function pick(x: number, y: number): Picked {
     if (!isInSpace()) return null;
+    let closest: { dot: Dot; away: number } | null = null;
+    for (const dot of dots) {
+      const at = isBehindEarth(eyeOnGlobe, dot.at) ? null : place(stage!.fromGlobe(dot.at));
+      const away = at ? Math.hypot(at.x - x, at.y - y) : Infinity;
+      if (away < (closest?.away ?? 14)) closest = { dot, away };
+    }
+    if (closest) return { dot: closest.dot, at: closest.dot.at.clone() };
     let nearest: { position: number; away: number } | null = null;
     for (const { position } of berths) {
       const point = inOrbit(position);
@@ -259,7 +320,25 @@ export function createFilm(onChange: () => void = () => {}) {
       const away = at ? Math.hypot(at.x - x, at.y - y) : Infinity;
       if (away < (nearest?.away ?? 28)) nearest = { position, away };
     }
-    if (nearest) return { position: nearest.position };
+    if (nearest) return { position: nearest.position, at: inOrbit(nearest.position) };
+    let line: { ring: Ring; at: Vector3; away: number } | null = null;
+    for (const ring of rings) {
+      if (ring.isFaint) continue;
+      let before: { at: Vector3; on: Vector2 } | null = null;
+      for (let step = 0; step <= PICKED_STEPS; step++) {
+        const at = new Vector3(...onRing(ring, step / PICKED_STEPS));
+        const on = isBehindEarth(eyeOnGlobe, at) ? null : place(stage!.fromGlobe(at));
+        if (on && before) {
+          // The nearest point of this short piece, which is almost straight.
+          const piece = on.clone().sub(before.on);
+          const along = MathUtils.clamp(new Vector2(x, y).sub(before.on).dot(piece) / (piece.lengthSq() || 1), 0, 1);
+          const away = before.on.clone().addScaledVector(piece, along).distanceTo(new Vector2(x, y));
+          if (away < (line?.away ?? 9)) line = { ring, at: before.at.clone().lerp(at, along), away };
+        }
+        before = on && { at, on };
+      }
+    }
+    if (line) return { ring: line.ring, at: line.at };
     const ray = new Raycaster();
     ray.setFromCamera(new Vector2((x / screen.x) * 2 - 1, 1 - (y / screen.y) * 2), camera);
     const hit = ray.ray.intersectSphere(new Sphere(CENTRE.clone().negate(), 1), new Vector3());
@@ -278,19 +357,35 @@ export function createFilm(onChange: () => void = () => {}) {
       space.setFleet(next);
     },
 
+    setRings(next: readonly Ring[]) {
+      rings = next;
+      reach = reachOf(next.filter((ring) => !ring.isFaint));
+      space.setRings(next);
+    },
+
+    setDots(next: readonly Dot[]) {
+      dots = next;
+      space.setDots(next);
+    },
+
+    mark(at: Vector3 | null) {
+      marked = at;
+    },
+
     /**
-     * Sets everything up for a home. The line and the large satellite go to `position`, or to the
+     * Sets everything up for a home. The line and the large satellite go to `spot`, or to the
      * satellite of the film.
      */
-    aim(next: Stage, position: number | null, isHomeShown: boolean) {
+    aim(next: Stage, spot: Spot | null, isHomeShown: boolean) {
       stage = next;
-      heroAt = position ?? next.satellite;
+      heroAt = spot ? spot.position : next.satellite;
+      heroSize = spot?.size ?? 1;
       sky.uniforms.uSun.value.copy(next.sun);
       sky.uniforms.uToGlobe.value.setFromMatrix4(next.back);
       cities?.uniforms.uSun.value.copy(next.sun).applyMatrix4(next.back);
       quarter.aim(next);
       town.points.rotation.y = quarter.group.rotation.y;
-      space.aim(next, position, isHomeShown);
+      space.aim(next, spot, isHomeShown);
       void build();
     },
 
