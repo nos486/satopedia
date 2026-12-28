@@ -1,5 +1,6 @@
 import { MathUtils, Matrix4, Vector3 } from "three";
 import { look, ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
+import { landmarkFor } from "@/models/landmarks";
 import { onGlobe } from "../globe/geometry";
 import { TIMES } from "./chapters";
 
@@ -39,30 +40,40 @@ export function toward(azimuth: number, elevation: number): Vector3 {
   return new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
 }
 
+const CENTRE_TO_HOME = new Vector3(0, 1, 0);
+
 export type Stage = ReturnType<typeof setStage>;
 
-/** Where things stand for a home and a satellite. */
-export function setStage(home: Point | null, positions: readonly number[] = []) {
+/** Where things stand for a home and a satellite, which is the film's own choice unless `chosen` can be seen. */
+export function setStage(home: Point | null, positions: readonly number[] = [], chosen: number | null = null) {
   // On a pole there is no south to face, and no geostationary satellite to see.
   const place = home && Math.abs(home.lat) < 75 ? home : TEHRAN;
-  const satellite = filmSatellite(place, positions);
+  const usual = filmSatellite(place, positions);
+  const satellite = chosen !== null && look(place.lat, place.lon, chosen).elevation > 0 ? chosen : usual;
   const up = onGlobe(place.lat, place.lon);
   const lon = place.lon * MathUtils.DEG2RAD;
   const east = new Vector3(-Math.sin(lon), 0, -Math.cos(lon));
   const south = east.clone().cross(up);
   /** Turns the axes of the globe scene into those of the film. */
   const turn = new Matrix4().makeBasis(east, up, south).transpose();
-  const fromGlobe = (point: Vector3) => point.clone().applyMatrix4(turn).sub(new Vector3(0, 1, 0));
+  const back = turn.clone().transpose();
+  const fromGlobe = (point: Vector3) => point.clone().applyMatrix4(turn).sub(CENTRE_TO_HOME);
+  const toGlobe = (point: Vector3) => point.clone().add(CENTRE_TO_HOME).applyMatrix4(back);
   const north = new Vector3(0, 1, 0).applyMatrix4(turn);
   const target = fromGlobe(onGlobe(0, satellite, ORBIT_RADIUS));
   const { azimuth, elevation } = look(place.lat, place.lon, satellite);
-  // The camera stands to one side of where the dishes look, so that their bowls and arms can be read.
-  const cameraAzimuth = azimuth - 40;
+  // The camera stands to one side of where the dishes usually look, so that their bowls and arms can be read.
+  // It stays there for every satellite, and so does the sunset behind it.
+  const cameraAzimuth = look(place.lat, place.lon, usual).azimuth - 40;
   return {
     place,
+    /** The building that stands behind the roofs, in the cities that have one. */
+    landmark: home && landmarkFor(home),
     satellite,
     turn,
+    back,
     fromGlobe,
+    toGlobe,
     north,
     target,
     dish: { azimuth, elevation },
@@ -74,9 +85,35 @@ export function setStage(home: Point | null, positions: readonly number[] = []) 
 
 const HOME = new Vector3(0, 6.2 * METRE, 0);
 
+/** How high the landmark of a city stands over the roofs, as an angle. */
+const LANDMARK_ANGLE = 14 * MathUtils.DEG2RAD;
+/** The widest angle a landmark takes, so that a narrow screen still holds most of it. */
+const LANDMARK_WIDTH = 0.5;
+
+/**
+ * Where a landmark stands, in metres, and how much it is enlarged. A tower keeps its true size and stands
+ * as far away as it has to. What is low would hide behind the houses, so it is enlarged just beyond them.
+ */
+export function placeLandmark(stage: Stage, { height, width }: { height: number; width: number }) {
+  const beyond = 520 + width / 2;
+  const away = Math.max(beyond, height / Math.tan(LANDMARK_ANGLE));
+  const scale = Math.max(1, Math.min((away * Math.tan(LANDMARK_ANGLE)) / height, (away * LANDMARK_WIDTH) / width));
+  const at = toward(stage.cameraAzimuth + 184, 0).multiplyScalar(away);
+  // Out of sight behind the last roofs, what is low also stands a little higher.
+  if (scale > 1) at.y = away * 0.02;
+  return { at, scale };
+}
+
 function shotsOf(stage: Stage, aspect: number): [number, Shot][] {
   const { cameraAzimuth, north, target, place, satellite, fromGlobe } = stage;
   const level = new Vector3(0, 1, 0);
+  // Where a landmark stands on the horizon, the camera looks up a little more to it from the same place.
+  const lookUp = stage.landmark ? (aspect < 0.85 ? 14 : 9.5) : 0;
+  const fromRoof = (azimuth: number, elevation: number, distance: number): Shot => {
+    const eye = HOME.clone().addScaledVector(toward(azimuth, elevation), distance * METRE);
+    const direction = toward(azimuth, elevation - lookUp);
+    return { focus: eye.addScaledVector(direction, -distance * METRE), direction, distance: distance * METRE, up: level, fov: 40 };
+  };
   // A narrow screen needs more distance to hold the same width.
   const widen = Math.max(1, 1 / aspect);
   const between = MathUtils.euclideanModulo(satellite - place.lon + 180, 360) - 180;
@@ -100,8 +137,8 @@ function shotsOf(stage: Stage, aspect: number): [number, Shot][] {
   const along = (distance: number) => target.clone().addScaledVector(ray, distance);
 
   return [
-    [0, { focus: HOME, direction: toward(cameraAzimuth, 9), distance: 35 * METRE, up: level, fov: 40 }],
-    [TIMES.zoomOut, { focus: HOME, direction: toward(cameraAzimuth + 9, 11), distance: 29 * METRE, up: level, fov: 40 }],
+    [0, fromRoof(cameraAzimuth, 9, 35)],
+    [TIMES.zoomOut, fromRoof(cameraAzimuth + 9, 11, 29)],
     [TIMES.orbit, { ...orbit, direction: fromEarth(20 * above, place.lon + side * 34), distance: 11.5 * widen }],
     [TIMES.dive, { ...orbit, direction: fromEarth(17 * above, place.lon + side * 46), distance: 10.6 * widen }],
     [TIMES.signal, { focus: along(aspect < 1 ? 0.9 : 1.35), direction: beside(turnAway * 0.8, 0.3), distance: 3.5 * widen ** 0.6, up: north, fov: 40 }],
@@ -119,6 +156,96 @@ function turnBetween(a: Vector3, b: Vector3, amount: number): Vector3 {
     .clone()
     .multiplyScalar(Math.sin((1 - amount) * angle) / Math.sin(angle))
     .addScaledVector(b, Math.sin(amount * angle) / Math.sin(angle));
+}
+
+const FLIGHT_FOCUS = 1.4;
+
+/**
+ * A view on the way from one to another. Distances run from metres to tens of thousands of kilometres,
+ * so they change by factors, not by steps.
+ */
+export function blendViews(from: View, to: View, amount: number): View {
+  if (amount <= 0) return from;
+  if (amount >= 1) return to;
+  const [start, end] = [from.eye.distanceTo(from.focus), to.eye.distanceTo(to.focus)];
+  let distance = start * (end / start) ** amount;
+  const factor = end / start;
+  // A camera that comes closer has to turn to its goal while it is still far, and one that leaves, late.
+  const reached = factor > 4 || factor < 0.25 ? (distance - start) / (end - start) : amount;
+  const focus = from.focus.clone().lerp(to.focus, factor > 4 ? reached ** FLIGHT_FOCUS : reached);
+  // Between two near things that are far apart, it steps back on the way. A way up or down needs no such step.
+  const apart = from.focus.distanceTo(to.focus);
+  distance += Math.sin(Math.PI * amount) * Math.max(0, apart - Math.max(start, end)) * 0.8 * Math.min(factor, 1 / factor);
+  const direction = turnBetween(
+    from.eye.clone().sub(from.focus).normalize(),
+    to.eye.clone().sub(to.focus).normalize(),
+    amount,
+  );
+  const eye = focus.clone().addScaledVector(direction.normalize(), distance);
+
+  // The straight way can lead through the Earth. Then the camera goes over it.
+  const floor = Math.min(0.15 * distance, 0.6) * Math.sin(Math.PI * amount);
+  const height = altitudeKm(eye) / EARTH_RADIUS_KM;
+  if (height < floor) {
+    const outward = eye.clone().add(CENTRE_TO_HOME);
+    if (outward.lengthSq() < 1e-6) outward.set(0, 1, 0);
+    eye.copy(outward.setLength(1 + floor)).sub(CENTRE_TO_HOME);
+  }
+  return { focus, eye, up: turnBetween(from.up, to.up, amount).normalize(), fov: mix(from.fov, to.fov, amount) };
+}
+
+/** High over the middle between a home and another city. */
+export function overview(stage: Stage, other: Point): View {
+  const [here, there] = [onGlobe(stage.place.lat, stage.place.lon), onGlobe(other.lat, other.lon)];
+  const middle = here.clone().add(there);
+  // Opposite cities have no middle.
+  if (middle.length() < 0.2) middle.add(new Vector3(1, 0, 0));
+  middle.y = MathUtils.clamp(middle.y, -0.7, 0.7);
+  middle.normalize();
+  const eye = middle.clone().multiplyScalar(2.6 + here.distanceTo(there));
+  return { focus: stage.fromGlobe(middle), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };
+}
+
+/** What the globe shows while the visitor looks around. */
+export type Goal = { place: Point | null; satellite: number | null; isClose: boolean };
+/** How far the visitor turned and moved the camera from there: radians, and a factor for the distance. */
+export type Turned = { yaw: number; pitch: number; zoom: number };
+
+/**
+ * The view for a goal: the whole belt, a city and its line to a satellite seen from the side, or the
+ * satellite itself with the Earth behind it.
+ */
+export function exploreView(stage: Stage, aspect: number, { place, satellite, isClose }: Goal, turned: Turned): View {
+  const widen = Math.max(1, 1 / aspect);
+  const above = place && place.lat < 0 ? -1 : 1;
+  let focus: Vector3;
+  let direction: Vector3;
+  let distance: number;
+  if (isClose && satellite !== null) {
+    const at = onGlobe(0, satellite, ORBIT_RADIUS);
+    const side = place && MathUtils.euclideanModulo(satellite - place.lon + 180, 360) - 180 > 0 ? -1 : 1;
+    focus = onGlobe(0, satellite, ORBIT_RADIUS - 0.12);
+    direction = onGlobe(14 * above, satellite + side * 38).multiplyScalar(2.2).addScaledVector(at, 0.1).normalize();
+    distance = 2.3 * widen ** 0.5;
+  } else if (!place && satellite === null) {
+    focus = new Vector3();
+    direction = onGlobe(24, 80);
+    distance = 14 * widen;
+  } else {
+    // From beside the line between the city and the satellite, so that it is not seen end on.
+    const start = place?.lon ?? satellite!;
+    const between = satellite === null ? 0 : MathUtils.euclideanModulo(satellite - start + 180, 360) - 180;
+    const middle = start + between * 0.6;
+    focus = onGlobe(0, middle, 2.6);
+    direction = onGlobe(22 * above, middle + (between > 0 ? -1 : 1) * 54);
+    distance = 11 * widen;
+  }
+
+  const lat = MathUtils.clamp(Math.asin(direction.y) + turned.pitch, -1.45, 1.45) * MathUtils.RAD2DEG;
+  const lon = (Math.atan2(-direction.z, direction.x) + turned.yaw) * MathUtils.RAD2DEG;
+  const eye = onGlobe(lat, lon).multiplyScalar(distance * turned.zoom).add(focus);
+  if (eye.length() < 1.25) eye.setLength(1.25);
+  return { focus: stage.fromGlobe(focus), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };
 }
 
 /** Where the camera is at a moment of the film. */

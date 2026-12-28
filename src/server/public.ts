@@ -7,6 +7,7 @@ import { articles, content, coverage, orbits, photos, satellites, spacecraft } f
 import { isAtPosition } from "@/lib/coverage";
 import { ORBIT_GROUPS, orbitGroups, type OrbitGroup } from "@/lib/spacecraft";
 import type { SatelliteSummary } from "@/lib/satellites";
+import type { CoverageSummary } from "@/lib/suggest";
 import type { Satellite } from "./changes";
 import { likePattern } from "./satellites";
 
@@ -64,6 +65,30 @@ export const readCoverage = cache((position: number) =>
       .filter((row) => isAtPosition(row.positions, position))
       .sort((a, b) => (b.tvChannels ?? 0) - (a.tvChannels ?? 0) || b.networks.length - a.networks.length);
   }),
+);
+
+/** Every visible row, for the suggestions, which the browser picks by itself. */
+export const readCoverageSummaries = cache(() =>
+  read<CoverageSummary[]>(() =>
+    getDb()
+      .select({
+        id: coverage.id,
+        positions: coverage.positions,
+        areaEn: coverage.areaEn,
+        areaFa: coverage.areaFa,
+        countries: coverage.countries,
+        regions: coverage.regions,
+        tvChannels: coverage.tvChannels,
+        networks: coverage.networks,
+        platforms: coverage.platforms,
+        sourceName: coverage.sourceName,
+        sourceUrl: coverage.sourceUrl,
+        asOf: coverage.asOf,
+      })
+      .from(coverage)
+      .where(eq(coverage.visible, true))
+      .orderBy(asc(coverage.id)),
+  ),
 );
 
 /** Every distinct source, for the credits. */

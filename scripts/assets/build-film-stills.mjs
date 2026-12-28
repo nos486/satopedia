@@ -21,17 +21,25 @@ const { outputFiles } = await build({
     contents: `
       import { WebGLRenderer } from "three";
       import { CHAPTER_STILL } from "@/components/film/chapters";
+      import { filmFrame } from "@/components/film/director";
       import { createFilm } from "@/components/film/film";
+      import { setStage } from "@/components/film/shots";
       window.still = async (chapter, width, height) => {
         const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
         renderer.setPixelRatio(1.5);
-        const film = createFilm(null, ${JSON.stringify(positions)});
+        const positions = ${JSON.stringify(positions)};
+        const stage = setStage(null, positions);
+        const time = CHAPTER_STILL[chapter];
+        const frame = filmFrame(stage, width / height, time);
+        const film = createFilm();
+        film.setFleet(positions.map((position) => ({ position, count: 1, isUp: true })));
+        film.aim(stage, null, false);
         await film.load(true, 4);
         // The picture of the Earth fades in over a few frames, which can be small.
         renderer.setSize(8, 8);
-        for (let i = 0; i < 30; i++) film.draw(renderer, CHAPTER_STILL[chapter]);
+        for (let i = 0; i < 30; i++) film.draw(renderer, frame, time);
         renderer.setSize(width / 1.5, height / 1.5);
-        film.draw(renderer, CHAPTER_STILL[chapter]);
+        film.draw(renderer, frame, time);
         return renderer.domElement.toDataURL("image/webp", 0.78).split(",")[1];
       };`,
     resolveDir: root,
