@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { countryName } from "@/lib/country";
-import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
+import { formatPosition, isolate, localName } from "@/lib/format";
 import { LOW_ELEVATION } from "@/lib/look";
 import { isOld, suggest, type CoverageSummary, type Suggestion } from "@/lib/suggest";
 import { wrapLongitude } from "@/lib/satellites";
@@ -99,7 +99,6 @@ function Item({
   compact: boolean;
 }) {
   const t = useTranslations("suggestions");
-  const tLook = useTranslations("look");
   const locale = useLocale();
   const { positions, satellites, reasons, unplaced, namesCountry, direction } = suggestion;
   const rows = [...reasons.map(({ row }) => row), ...unplaced];
@@ -129,13 +128,7 @@ function Item({
             ))}
           </ul>
         )}
-        <p className="mt-3">
-          {t("direction", {
-            wind: tLook(`winds.${windOf(direction.azimuth)}`),
-            elevation: isolate(formatAngle(direction.elevation)),
-          })}
-        </p>
-        {direction.elevation < LOW_ELEVATION && <p className="mt-1 text-sm text-alert">{tLook("low")}</p>}
+        {direction.elevation < LOW_ELEVATION && <p className="mt-2 text-sm text-alert">{t("low")}</p>}
       </div>
 
       <div>

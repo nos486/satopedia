@@ -15,7 +15,7 @@ export default async function AlignPage() {
   return (
     <>
       <PageIntro title={t("sections.align.title")}>{t("align.intro")}</PageIntro>
-      <ClientMessages of={["align", "look", "place", "satellitePicker", "scene", "suggestions"]}>
+      <ClientMessages of={["align", "look", "place", "satellitePicker", "scene"]}>
         <Suspense fallback={<div className="min-h-[40rem]" />}>
           <AlignTool />
         </Suspense>

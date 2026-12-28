@@ -27,38 +27,6 @@ async function useSatellites(page: Page) {
   );
 }
 
-const source = (id: string, positions: number[], more = {}) => ({
-  id,
-  positions,
-  areaEn: `Area of ${id}`,
-  areaFa: null,
-  countries: [],
-  regions: [],
-  tvChannels: null,
-  networks: [],
-  platforms: [],
-  sourceName: `Source of ${id}`,
-  sourceUrl: "https://example.com/",
-  asOf: null,
-  ...more,
-});
-
-async function useCoverage(page: Page) {
-  await page.route("/api/coverage", (route) =>
-    route.fulfill({
-      json: [
-        source("region", [42], { regions: ["middle-east"], tvChannels: 900 }),
-        source("named", [13], {
-          countries: ["IR"],
-          networks: [{ name: "Test Network", country: "IR", sourceUrl: null }],
-        }),
-        source("elsewhere", [19.2], { countries: ["DE"], tvChannels: 999 }),
-        source("below", [-100], { countries: ["IR"] }),
-      ],
-    }),
-  );
-}
-
 async function chooseCity(page: Page, query: string) {
   const field = page.getByRole("combobox", { name: "Your city" });
   await field.click();
@@ -124,46 +92,6 @@ test("the home page lists what is above the city, and keeps the city in the brow
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Your city" })).toHaveValue("Tehran");
   expect(requests.filter((request) => /tehran|35\.6|51\.3/i.test(request))).toEqual([]);
-});
-
-test("a city gets suggestions from sources that name its country or region", async ({ page }) => {
-  const requests: string[] = [];
-  page.on("request", (request) => requests.push(request.url() + (request.postData() ?? "")));
-  await useSatellites(page);
-  await useCoverage(page);
-  await page.goto("/en/align");
-  await chooseCity(page, "Tehran");
-  const suggestions = page.getByRole("region", { name: "Suggestions for Tehran" });
-  await expect(suggestions.getByRole("heading", { level: 3 })).toHaveText(["13°E", "42°E"]);
-  await expect(suggestions).toContainText("The source names Iran among the countries it serves.");
-  await expect(suggestions).toContainText("Test Network");
-  await expect(suggestions).toContainText("The source names the region (the Middle East), not Iran itself.");
-  expect(requests.filter((request) => /tehran|35\.6|51\.3|=IR/i.test(request))).toEqual([]);
-
-  await suggestions.getByRole("button", { name: /Choose.*42°E/ }).click();
-  await expect(page).toHaveURL("/en/align?sat=south-sat");
-  await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("195.8°");
-  await expect(suggestions).toHaveCount(0);
-});
-
-test("a suggested position without a listed satellite can be chosen too", async ({ page }) => {
-  await useSatellites(page);
-  await useCoverage(page);
-  await page.goto("/en/align");
-  await chooseCity(page, "Tehran");
-  await page.getByRole("button", { name: /Choose.*13°E/ }).click();
-  await expect(page).toHaveURL("/en/align?pos=13");
-  await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("233.6°");
-});
-
-test("a place that no source names gets no guess", async ({ page }) => {
-  await useSatellites(page);
-  await page.route("/api/coverage", (route) => route.fulfill({ json: [source("elsewhere", [42], { countries: ["DE"] })] }));
-  await page.goto("/en/align");
-  await chooseCity(page, "Tehran");
-  await expect(page.getByRole("region", { name: "Suggestions for Tehran" })).toContainText(
-    "None of our sources names a satellite for Iran or its region.",
-  );
 });
 
 test("the globe draws, and a satellite below the horizon says so", async ({ page }) => {

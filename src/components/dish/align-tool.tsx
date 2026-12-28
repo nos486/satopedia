@@ -6,12 +6,11 @@ import { useState, type ReactNode } from "react";
 import { declination } from "@/lib/declination";
 import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
 import { compassAzimuth, lnbRotation, look, LOW_ELEVATION, plateAngle } from "@/lib/look";
-import { isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
+import { wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import { useObserver, useSavedDishOffset, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { CityPicker, usePlaceName } from "../city-picker";
 import { SatellitePicker } from "../satellite-picker";
-import { Suggestions } from "../suggestions";
 import { Choice, Ltr, Notice, styles } from "../ui";
 import { diagrams } from "./dish-diagrams";
 import { DishTrainer } from "./dish-trainer";
@@ -54,16 +53,6 @@ export function AlignTool() {
     setTyped(next);
     const degrees = Number(next.degrees);
     remember(next.degrees.trim() && Number.isFinite(degrees) ? `?pos=${next.side === "W" ? -degrees : degrees}` : "");
-  }
-
-  function choosePosition(position: number) {
-    const here =
-      list.state === "ready" &&
-      list.satellites.find((s) => s.orbitalPosition === position && s.status !== "retired" && isForCommunications(s));
-    if (here) return chooseSatellite(here);
-    const degrees = wrapLongitude(position);
-    setIsTyping(true);
-    typePosition({ degrees: String(Math.abs(degrees)), side: degrees < 0 ? "W" : "E" });
   }
 
   function switchField() {
@@ -116,12 +105,7 @@ export function AlignTool() {
 
       <div className="mt-8">
         {!place || position === null ? (
-          <>
-            <Notice>{!place ? t("needPlace") : t("needSatellite")}</Notice>
-            <div className="mt-10">
-              <Suggestions onChoose={choosePosition} />
-            </div>
-          </>
+          <Notice>{!place ? t("needPlace") : t("needSatellite")}</Notice>
         ) : (
           <Result
             // A new target starts from the beginning.

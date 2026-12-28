@@ -141,7 +141,7 @@
     "noCountry": "No country was found for this point. Choose the nearest city from the list to get suggestions.",
     "more": "{count} more suggestions",
     "less": "Show fewer",
-    "direction": "Facing {wind}, {elevation} above the horizon",
+    "low": "It is less than 10 degrees above your horizon, so buildings, trees or hills can easily block it.",
     "namesCountry": "The source names {country} among the countries it serves.",
     "namesRegion": "The source names the region ({region}), not {country} itself.",
     "networks": "Well-known networks",
