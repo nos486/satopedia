@@ -1,19 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gt, isNotNull, notExists, sql } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import type { SYNC_SOURCES } from "@/db/options";
-import { orbits, reviewItems, satellites, syncRuns, transponders } from "@/db/schema";
+import { articles, orbits, photos, reviewItems, satellites, spacecraft, syncRuns, transponders } from "@/db/schema";
+import { subjectOf } from "@/lib/spacecraft";
 import { COVERAGE_VERSION } from "@/data/coverage";
 import { syncCoverage } from "../coverage";
 import { applyChanges, insertStatements, isOneOf } from "../changes";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
 import { planCatalogue } from "./plan";
+import { readSpacecraft } from "./spacecraft";
 import { SourceError } from "./source-error";
+import { readArticles } from "./wikimedia";
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
-export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined };
+export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined };
 export type SyncResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string };
 
 /** The author of changes that a scheduled sync makes. */
@@ -27,14 +31,18 @@ const CELESTRAK_PAUSE = 120 * MINUTE;
 const ERROR_PAUSE = 15 * MINUTE;
 /** A real list is far longer. A shorter one is a broken download. */
 const MIN_SATELLITES = 100;
+const JSON_ROWS = 150;
 
 export type Fetcher = (url: string) => Promise<string>;
+
+/** Wikimedia turns away requests that do not say what sends them. */
+const USER_AGENT = "satellite-encyclopedia/1.0 (scheduled update)";
 
 export const fetchText: Fetcher = async (url) => {
   let response: Response;
   try {
     // A redirect means that the address is out of date, which a person has to look at.
-    response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
+    response = await fetch(url, { redirect: "manual", headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(90_000) });
   } catch {
     throw new SourceError("network", new URL(url).hostname);
   }
@@ -91,6 +99,8 @@ export async function runSync<S extends SyncSource>(
         ? await syncCoverage(db, userId)
         : source === "gcat"
         ? await syncGcat(db, userId, (files as GcatFiles | undefined) ?? (await fetchGcat(fetcher)))
+        : source === "wikimedia"
+        ? await syncWikimedia(db, fetcher)
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
     await finish({ status: "ok", counts });
     return { ok: true, counts };
@@ -128,7 +138,76 @@ async function syncGcat(db: Db, userId: string, files: GcatFiles) {
     db.delete(reviewItems).where(isOneOf(reviewItems.id, open)),
     ...insertStatements(db, reviewItems, reviews.map((item) => ({ ...item, dismissed: false, updatedAt }))),
   ]);
-  return counts;
+  return { ...counts, others: await syncSpacecraft(db, files) };
+}
+
+/** Inserts many rows in few statements: D1 allows 100 parameters each, and JSON is one. */
+function insertAsJson<T extends SQLiteTable>(db: Db, table: T, rows: T["$inferInsert"][]) {
+  const keys = Object.keys(getTableColumns(table));
+  const values = sql.join(keys.map((key) => sql.raw(`json_extract(value, '$.${key}')`)), sql`, `);
+  return Array.from({ length: Math.ceil(rows.length / JSON_ROWS) }, (_, i) => {
+    const part = JSON.stringify(rows.slice(i * JSON_ROWS, (i + 1) * JSON_ROWS));
+    return db.insert(table).select(sql`SELECT ${values} FROM json_each(${part})`);
+  });
+}
+
+async function syncSpacecraft(db: Db, files: GcatFiles): Promise<number> {
+  const [saved, listed] = await db.batch([
+    db.select({ slug: spacecraft.slug, noradId: spacecraft.noradId }).from(spacecraft),
+    db.select({ slug: satellites.slug }).from(satellites),
+  ]);
+  const rows = readSpacecraft(files, saved, new Set(listed.map((row) => row.slug)));
+  if (rows.length === 0) return 0; // files without other orbits leave the saved list alone
+  await db.batch([db.delete(spacecraft), ...insertAsJson(db, spacecraft, rows)]);
+  return rows.length;
+}
+
+async function syncWikimedia(db: Db, fetcher: Fetcher) {
+  const [geostationary, others] = await db.batch([
+    db.select({ name: satellites.nameEn, noradId: satellites.noradId, cosparId: satellites.cosparId }).from(satellites),
+    db.select({ name: spacecraft.name, noradId: spacecraft.noradId, cosparId: spacecraft.cosparId }).from(spacecraft),
+  ]);
+  const subjects = [...geostationary.filter((row) => row.noradId !== null), ...others].map((row) => ({
+    ...row,
+    subject: subjectOf(row),
+  }));
+  const { articles: rows, read } = await readArticles(fetcher, subjects);
+  await db.batch([db.delete(articles), ...insertAsJson(db, articles, rows)]);
+  return { read, articles: rows.length, photos: rows.filter((row) => row.photo).length };
+}
+
+const PHOTOS_PER_RUN = 40;
+const PHOTO_BYTES = 1_500_000; // D1 keeps at most 2 MB in a row
+
+export type PhotoFetcher = (url: string) => Promise<{ type: string; data: Uint8Array } | "refused">;
+
+const fetchPhoto: PhotoFetcher = async (url) => {
+  const response = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(30_000) });
+  if (response.status === 404 || response.status === 410) return "refused";
+  if (response.status !== 200) throw new SourceError("http", `${response.status} ${new URL(url).hostname}`);
+  return { type: response.headers.get("Content-Type")?.split(";")[0] ?? "", data: new Uint8Array(await response.arrayBuffer()) };
+};
+
+/** Copies some of the pictures that are still missing. Many short runs spare Wikimedia's servers. */
+export async function copyPhotos(db: Db, fetcher: PhotoFetcher = fetchPhoto): Promise<number> {
+  const missing = await db
+    .selectDistinct({ name: articles.photo, url: articles.photoUrl })
+    .from(articles)
+    .where(and(isNotNull(articles.photo), notExists(db.select().from(photos).where(eq(photos.name, articles.photo)))))
+    .orderBy(sql`random()`) // so that one that keeps failing does not hold up the others
+    .limit(PHOTOS_PER_RUN);
+  let copied = 0;
+  for (const { name, url } of missing) {
+    if (!name || !url) continue;
+    const photo = new URL(url).hostname === "upload.wikimedia.org" ? await fetcher(url) : "refused";
+    const usable = photo !== "refused" && /^image\/(jpeg|png|webp)$/.test(photo.type) && photo.data.length <= PHOTO_BYTES;
+    await db
+      .insert(photos)
+      .values({ name, type: usable ? photo.type : null, data: usable ? Buffer.from(photo.data) : null })
+      .onConflictDoNothing();
+    if (usable) copied++;
+  }
+  return copied;
 }
 
 async function syncCelestrak(db: Db, text: string) {
@@ -138,14 +217,42 @@ async function syncCelestrak(db: Db, text: string) {
   return { read: rows.length };
 }
 
-/** What the daily cron run has to do. A new site gets its first list without waiting for the weekly run. */
+const isLoaded = (run: SyncRun) => run.counts?.version === COVERAGE_VERSION;
+/** Whether a run already knew the satellites of every orbit. */
+const hasEveryOrbit = (run: SyncRun) => run.counts?.others !== undefined;
+
+/** Articles are looked up for the satellites that GCAT listed, so its list comes first. */
+const lacksArticles = (gcat: SyncRun[], wikimedia: SyncRun[]) =>
+  gcat.some(hasEveryOrbit) && !wikimedia.some((run) => run.status === "ok");
+
+/** What the daily cron run has to do. A first list that failed to load is tried again, up to three times. */
 export async function dailySources(db: Db): Promise<SyncSource[]> {
-  const [published, gcat] = await Promise.all([lastRuns(db, "published", 5), lastRuns(db, "gcat", 5)]);
-  const loaded = published.some((run) => run.counts?.version === COVERAGE_VERSION);
+  const [published, gcat, wikimedia] = await Promise.all([
+    lastRuns(db, "published", 5),
+    lastRuns(db, "gcat", 5),
+    lastRuns(db, "wikimedia", 5),
+  ]);
   return [
-    ...(loaded ? [] : (["published"] as const)),
-    ...(gcat.some((run) => run.status === "ok") ? [] : (["gcat"] as const)),
+    ...(published.some(isLoaded) ? [] : (["published"] as const)),
+    ...(gcat.some(hasEveryOrbit) ? [] : (["gcat"] as const)),
+    ...(lacksArticles(gcat, wikimedia) ? (["wikimedia"] as const) : []),
     "celestrak",
+  ];
+}
+
+/** What a fresh deploy still lacks. A source that failed waits for the daily run instead of being asked every ten minutes. */
+export async function catchUpSources(db: Db): Promise<SyncSource[]> {
+  const [published, gcat, celestrak, wikimedia] = await Promise.all([
+    lastRuns(db, "published", 5),
+    lastRuns(db, "gcat", 5),
+    lastRuns(db, "celestrak", 1),
+    lastRuns(db, "wikimedia", 5),
+  ]);
+  return [
+    ...(published.some(isLoaded) ? [] : (["published"] as const)),
+    ...(gcat.some(hasEveryOrbit) || gcat[0]?.status === "failed" ? [] : (["gcat"] as const)),
+    ...(celestrak.length > 0 ? [] : (["celestrak"] as const)),
+    ...(lacksArticles(gcat, wikimedia) && wikimedia.length === 0 ? (["wikimedia"] as const) : []),
   ];
 }
 

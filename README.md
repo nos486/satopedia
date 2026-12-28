@@ -51,6 +51,8 @@ Every change to satellites and transponders goes through `applyChanges` in `src/
 
 The list comes from [GCAT](https://planet4589.org/space/gcat/) (J. McDowell, CC BY 4.0) and measured positions from [CelesTrak](https://celestrak.org/). The code is in `src/server/sync/`: it reads the files, matches them with the saved satellites and leaves uncertain matches to the admin at `/admin/sync`. Fields that an admin edited are never overwritten. The schedules are in `schedule.config.ts`.
 
+The table `satellites` holds the geostationary ring. Satellites of every other orbit are in `spacecraft`, which each GCAT sync replaces; families of 100 or more, such as Starlink, are one row with `members` set. Descriptions come from Wikipedia and pictures from Wikimedia Commons, found through Wikidata by launch number (`src/server/sync/wikimedia.ts`). Only pictures in the public domain or under CC0, CC BY or CC BY-SA are used, and the site serves its own copies from `photos`. What an admin writes, uploads or chooses at `/admin/encyclopedia` is in `content` and wins over all of these.
+
 ## Text
 
 All visible text lives in `messages/fa.json` and `messages/en.json`. Both files must have the same keys.

@@ -19,6 +19,9 @@ const COLUMNS = {
     "Manu",
     "LaunchMass",
     "Category",
+    "Perigee",
+    "Apogee",
+    "Inc",
     "GeoLong",
     "OpOrbit",
   ],
@@ -49,7 +52,7 @@ export function gcatFileKind(text: string): keyof GcatFiles | null {
 }
 
 /** GCAT tables are tab-separated. The first line names the columns, and other lines starting with # are comments. */
-function* readTable<K extends keyof GcatFiles>(kind: K, text: string) {
+export function* readTable<K extends keyof GcatFiles>(kind: K, text: string) {
   if (gcatFileKind(text) !== kind) throw new SourceError("format", `${kind}.tsv`);
   const lines = text.split(/\r?\n/);
   const header = lines[0]!.replace(/^\uFEFF?#/, "").split("\t").map((name) => name.trim());
@@ -85,7 +88,7 @@ export function eastPositive(value: string): number | null {
   return match[2] === "W" ? -Number(match[1]) + 0 : Number(match[1]);
 }
 
-const PURPOSE_OF: Record<string, GcatSatellite["purpose"]> = {
+export const PURPOSE_OF: Record<string, GcatSatellite["purpose"]> = {
   COM: "communications",
   MET: "weather",
   "MET-RO": "weather",
@@ -98,15 +101,30 @@ const PURPOSE_OF: Record<string, GcatSatellite["purpose"]> = {
   AST: "science",
   SCI: "science",
   GEOD: "science",
+  BIO: "science",
+  MGRAV: "science",
   TECH: "technology",
+  CAL: "technology",
+  SS: "crewed",
+  PLAN: "probe",
+  EDU: "education",
 };
+
+/** Names of organisations by their code. Two partners are written as "A/B"; the first one leads. */
+export function organizationNames(orgs: string): (codes: string) => string | null {
+  const names = new Map(
+    [...readTable("orgs", orgs)].map((row) => [row.Code, row.ShortEName || row.ShortName || row.Code]),
+  );
+  return (codes) => {
+    const code = codes.split("/")[0]!;
+    return names.get(code) || code || null;
+  };
+}
 
 /** The working payloads in geosynchronous orbit. */
 export function readGcat(files: GcatFiles): GcatSatellite[] {
   const orbits = new Map([...readTable("geotab", files.geotab)].map((row) => [row.JCAT, row]));
-  const organizations = new Map(
-    [...readTable("orgs", files.orgs)].map((row) => [row.Code, row.ShortEName || row.ShortName || row.Code]),
-  );
+  const organization = organizationNames(files.orgs);
   const found: GcatSatellite[] = [];
   for (const row of readTable("active", files.active)) {
     // S is the US catalogue, whose number is the NORAD ID. Other letters have no NORAD ID.
@@ -117,11 +135,6 @@ export function readGcat(files: GcatFiles): GcatSatellite[] {
     if (orbit && (orbit.TF !== "P" || orbit.TDate !== "*")) continue;
     const position = eastPositive(orbit?.Longitude ?? "") ?? eastPositive(row.GeoLong);
     if (position === null) continue;
-    // Two partners are written as "A/B"; the first one leads.
-    const organization = (codes: string) => {
-      const code = codes.split("/")[0]!;
-      return organizations.get(code) || code || null;
-    };
     const measuredAt = gcatDate(orbit?.ODate ?? "");
     found.push({
       noradId: Number(number),

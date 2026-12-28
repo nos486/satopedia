@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { Network } from "@/lib/coverage";
 import {
   BANDS,
@@ -11,6 +11,7 @@ import {
   QUALITIES,
   AUDIT_ACTIONS,
   PURPOSES,
+  REGIONS,
   REVIEW_KINDS,
   SYNC_SOURCES,
 } from "./options";
@@ -52,6 +53,7 @@ export const coverage = sqliteTable("coverage", {
   areaEn: text("area_en").notNull(),
   areaFa: text("area_fa"),
   countries: text("countries", { mode: "json" }).$type<string[]>().notNull(), // main ones, as ISO 3166 codes
+  regions: text("regions", { mode: "json" }).$type<(typeof REGIONS)[number][]>().notNull().default([]), // where the source names no countries
   tvChannels: integer("tv_channels"),
   hdChannels: integer("hd_channels"),
   radioStations: integer("radio_stations"),
@@ -133,7 +135,7 @@ export const auditLog = sqliteTable(
     userId: text("user_id").notNull(),
     at: text("at").notNull(),
     action: text("action", { enum: AUDIT_ACTIONS }).notNull(),
-    entity: text("entity", { enum: ["satellite", "transponder", "coverage"] }).notNull(),
+    entity: text("entity", { enum: ["satellite", "transponder", "coverage", "content"] }).notNull(),
     entityId: text("entity_id").notNull(),
     before: text("before", { mode: "json" }).$type<unknown>(),
     after: text("after", { mode: "json" }).$type<unknown>(),
@@ -165,6 +167,66 @@ export const orbits = sqliteTable("orbits", {
   longitude: real("longitude").notNull(), // degrees at the epoch, east positive
   inclination: real("inclination").notNull(),
   driftDegPerDay: real("drift_deg_per_day").notNull(), // east positive
+});
+
+/** Working satellites outside the geostationary ring, from GCAT. Replaced as a whole by each sync. */
+export const spacecraft = sqliteTable(
+  "spacecraft",
+  {
+    slug: text("slug").primaryKey(),
+    noradId: integer("norad_id"), // null for a fleet
+    name: text("name").notNull(),
+    members: integer("members"), // how many satellites a fleet has
+    operator: text("operator").notNull(),
+    country: text("country"), // as in satellites
+    manufacturer: text("manufacturer"),
+    launchDate: text("launch_date"), // a fleet's first launch
+    lastLaunchDate: text("last_launch_date"),
+    cosparId: text("cospar_id"),
+    purpose: text("purpose", { enum: PURPOSES }),
+    launchMassKg: real("launch_mass_kg"),
+    orbit: text("orbit").notNull(), // GCAT's class, such as LEO/S
+    perigeeKm: real("perigee_km"),
+    apogeeKm: real("apogee_km"),
+    inclination: real("inclination"),
+  },
+  (t) => [index("spacecraft_norad").on(t.noradId)],
+);
+
+/** Introductions from Wikipedia and the credit of a freely licensed picture. Replaced as a whole by each sync. */
+export const articles = sqliteTable("articles", {
+  subject: text("subject").primaryKey(), // norad:20580 or fleet:Starlink
+  titleEn: text("title_en"),
+  textEn: text("text_en"),
+  titleFa: text("title_fa"),
+  textFa: text("text_fa"),
+  photo: text("photo"), // file name on Wikimedia Commons
+  photoUrl: text("photo_url"),
+  photoPage: text("photo_page"),
+  photoCredit: text("photo_credit"),
+  photoLicence: text("photo_licence"),
+  photoLicenceUrl: text("photo_licence_url"),
+});
+
+/** What an admin wrote or chose for a satellite or fleet of either list. It wins over the outside sources. */
+export const content = sqliteTable("content", {
+  slug: text("slug").primaryKey(),
+  nameFa: text("name_fa"),
+  textFa: text("text_fa"),
+  textEn: text("text_en"),
+  model: text("model"), // a 3D model's id, or null to choose by the satellite's details
+  photo: text("photo"), // an uploaded picture's name in photos
+  photoCredit: text("photo_credit"),
+  photoLicence: text("photo_licence"),
+  photoPage: text("photo_page"),
+  hidePhoto: integer("hide_photo", { mode: "boolean" }).notNull(), // do not show the picture from Commons
+});
+
+/** Copies of the pictures, so that visitors never contact another site. Several satellites can share one. */
+export const photos = sqliteTable("photos", {
+  name: text("name").primaryKey(),
+  type: text("type"), // null when the download was not usable, so that it is not tried again
+  data: blob("data", { mode: "buffer" }),
 });
 
 /** What a sync found but must not decide by itself. A dismissed item stays, so that it is not asked again. */
