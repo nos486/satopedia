@@ -64,7 +64,7 @@ const INTERNET =
 /** Companies whose satellites carry their own TV service. */
 const TV_COMPANY = /^(directv|dish network)/i;
 /** Military and relay satellites can share a position with TV satellites. */
-const NOT_TV = /^(nro|us[as]f|pla|vvko|kvr|paradigm|hisdesat|it-amtbw|cnes|gsfc|spawar)\b/i;
+const NOT_TV = /^(nro|us[as]f|us space force|pla|vvko|kvr|paradigm|hisdesat|it-amtbw|cnes|nasa|spawar)\b/i;
 
 const KIND_OF: Record<(typeof PURPOSES)[number], Kind> = {
   communications: "telecom",

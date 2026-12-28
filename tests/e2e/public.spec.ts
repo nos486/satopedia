@@ -55,7 +55,7 @@ const details = (slug: string) => ({
   members: slug === "test-fleet" ? 5000 : null,
   country: null, manufacturer: "Maker", launchMassKg: null, noradId: null, cosparId: null, verifiedAt: null, note: null,
   sourceName: "Test", sourceUrl: null, lastLaunchDate: null, perigeeKm: null, apogeeKm: null, inclination: null, inclinations: null,
-  confidence: "official", measured: null, descriptionEn: "About it.", descriptionFa: null, articleEn: null, articleFa: null,
+  confidence: "official", trust: { service: "guess", position: "published", orbit: null }, service: null, measured: null, descriptionEn: "About it.", descriptionFa: null, articleEn: null, articleFa: null,
   photo: null, model: null, coverage: [],
 });
 

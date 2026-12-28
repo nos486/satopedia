@@ -172,28 +172,68 @@ test("a satellite in the ring is found there although GCAT still lists its way u
     { norad: 44624, name: "EUTELSAT 5WB", orbit: "VHEO", launch: "2019 Oct 9" },
     { norad: 44034, name: "SGS-1", orbit: "MEO", launch: "2019 Feb 5" },
     { norad: 49332, name: "SES-17", orbit: "HEO", launch: "2021 Oct 24" },
-    { norad: 39256, name: "AEHF SV-3", orbit: "HEO", launch: "2013 Sep 18" },
+    { norad: 58698, name: "Ovzon 3", orbit: "HEO", launch: "2024 Jan 3" },
   ];
   expect(await sync(rows)).toMatchObject({ counts: { created: 121, updated: 3, review: 0, others: 1 } });
   expect(await saved("turksat-5b")).toMatchObject({ noradId: 50212, orbitalPosition: 42, purpose: "communications" });
   expect(await saved("eutelsat-5-west-b")).toMatchObject({ noradId: 44624 });
   expect(await saved("hellas-sat-4")).toMatchObject({ noradId: 44034, orbitalPosition: 38.9 });
   expect(await saved("ses-17")).toMatchObject({ orbitalPosition: -67.1, note: "Position: Wikipedia: SES-17", verifiedAt: null });
-  const [aehf] = await ctx.db.select().from(spacecraft);
-  expect(aehf).toMatchObject({ slug: "aehf-sv-3", orbit: "GEO", perigeeKm: null, inclination: null });
+  const [ovzon] = await ctx.db.select().from(spacecraft);
+  expect(ovzon).toMatchObject({ slug: "ovzon-3", orbit: "GEO", perigeeKm: null, inclination: null });
   expect(await sync(rows)).toMatchObject({ counts: { created: 0, updated: 0, review: 0 } });
 });
 
-test("a satellite whose service has ended says so, and an admin's note stays", async () => {
-  const rows = [{ norad: 32404, name: "Thuraya 3", lon: "63.80E" }];
+test("a satellite whose service has ended is not shown as working, unless an admin says so", async () => {
+  await importSatellites(header + "badr-6,Badr-6,Arabsat,26,2008-07-07\nintelsat-25,Intelsat 25,Intelsat,-31.5,2008-07-07\n");
+  const rows = [
+    { norad: 32404, name: "Thuraya 3", lon: "63.80E" },
+    { norad: 43226, name: "GOES 17", lon: "89.5W" },
+  ];
   await sync(rows);
-  expect((await saved("thuraya-3")).note).toContain("Out of service");
-  await ctx.db.update(satellites).set({ note: null }).where(eq(satellites.slug, "thuraya-3"));
-  await sync(rows);
-  expect((await saved("thuraya-3")).note).toContain("Out of service");
-  await ctx.db.update(satellites).set({ note: "Mine" }).where(eq(satellites.slug, "thuraya-3"));
+  expect(await saved("thuraya-3")).toMatchObject({ status: "retired" });
+  expect(await saved("goes-17")).toMatchObject({ status: "backup" });
+  expect(await saved("badr-6")).toMatchObject({ status: "retired" }); // GCAT does not list it at all
+  expect(await saved("intelsat-25")).toMatchObject({ status: "unknown" }); // no source says so
+  await ctx.db.update(satellites).set({ status: "active" }).where(eq(satellites.slug, "thuraya-3"));
   expect(await sync(rows)).toMatchObject({ counts: { updated: 0 } });
-  expect((await saved("thuraya-3")).note).toBe("Mine");
+  expect((await saved("thuraya-3")).status).toBe("active");
+});
+
+test("a satellite saved under its old name and its new one becomes one", async () => {
+  const old = [
+    { norad: 39163, name: "EUTELSAT 3D", launch: "2013 May 14", lon: "16.0E" },
+    { norad: 28526, name: "AMC 12", launch: "2005 Feb 3", lon: "37.5W" },
+    { norad: 43632, name: "Azerspace-2", launch: "2018 Sep 25", lon: "45.1E" },
+  ];
+  await sync(old);
+  // As the site had it before it knew the new names.
+  for (const [slug, nameEn] of [["eutelsat-7b", "EUTELSAT 3D"], ["nss-10", "AMC 12"]] as const) {
+    await ctx.db.update(satellites).set({ slug: `old-${slug}`, nameEn }).where(eq(satellites.slug, slug));
+  }
+  const slug = (await ctx.db.select().from(satellites).where(eq(satellites.noradId, 43632)))[0]!.slug;
+  await importSatellites(
+    header +
+      "eutelsat-7b,Eutelsat 7B,Eutelsat,7,2013-05-14\n" +
+      "nss-10,NSS-10,SES,-37.5,\n" +
+      "intelsat-38,Intelsat 38,Intelsat,45,2018-09-18\n",
+  );
+
+  expect(await sync(old)).toMatchObject({ counts: { merged: 3, created: 0, review: 0 } });
+  expect(await saved("eutelsat-7b")).toMatchObject({ noradId: 39163, orbitalPosition: 16, operator: "Eutelsat" });
+  expect(await saved("nss-10")).toMatchObject({ noradId: 28526, launchDate: "2005-02-03" });
+  expect(await saved(slug)).toMatchObject({ nameEn: "Azerspace-2 (Intelsat 38)" });
+  for (const gone of ["old-eutelsat-7b", "old-nss-10", "intelsat-38"]) expect(await getSatellite(ctx.db, gone)).toBeNull();
+  expect(await sync(old)).toMatchObject({ counts: { merged: 0, created: 0, updated: 0 } });
+});
+
+test("a second row that an admin edited stays", async () => {
+  await sync([{ norad: 43632, name: "Azerspace-2", launch: "2018 Sep 25", lon: "45.1E" }]);
+  await importSatellites(header + "intelsat-38,Intelsat 38,Intelsat,45,2018-09-25\n");
+  const { slug: _slug, lockedFields: _locked, ...fields } = await saved("intelsat-38");
+  await updateSatellite(ctx.db, user, "intelsat-38", { ...fields, operator: "Mine" });
+  expect(await sync([{ norad: 43632, name: "Azerspace-2", launch: "2018 Sep 25", lon: "45.1E" }])).toMatchObject({ counts: { merged: 0 } });
+  expect((await saved("intelsat-38")).operator).toBe("Mine");
 });
 
 test("a satellite on its way to another position is not added yet", async () => {
