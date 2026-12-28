@@ -1,4 +1,5 @@
 import { changedFields, type Change, type Satellite } from "../changes";
+import { OUT_OF_SERVICE } from "@/data/ring";
 import type { GcatSatellite } from "./gcat";
 import { compare, distance, identityOf, type Identity } from "./identity";
 
@@ -70,7 +71,7 @@ export function satelliteFrom(source: GcatSatellite, slug: string, positions: Se
     polSkewOffsetDeg: null,
     status: "unknown",
     confidence: "secondary",
-    note: source.positionSource && `Position: ${source.positionSource}`,
+    note: OUT_OF_SERVICE[source.noradId] ?? (source.positionSource && `Position: ${source.positionSource}`),
     lockedFields: [],
     sourceName: GCAT_NAME,
     sourceUrl: GCAT_PAGE,
@@ -88,6 +89,8 @@ export function updateFrom(before: Satellite, source: GcatSatellite, positions: 
     manufacturer: source.manufacturer,
     launchMassKg: source.launchMassKg,
     country: source.country,
+    // An older note stays, because it may be an admin's.
+    note: before.note ? null : (OUT_OF_SERVICE[source.noradId] ?? null),
   };
   // Rows from elsewhere keep their own spelling of the name and operator.
   if (before.sourceName === GCAT_NAME) Object.assign(wanted, { nameEn: source.name, operator: source.operator });

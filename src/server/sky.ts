@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { skyOrbits, spacecraft } from "@/db/schema";
+import { groupOf } from "@/lib/groups";
 import { kindsOf, layerOf } from "@/lib/kinds";
 import { epochOf, FRESH_DAYS, gpsId, STATION_ID, type Fleet, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
 import { isOneOf } from "./changes";
@@ -32,8 +33,11 @@ export async function skyData(db: Db): Promise<SkyData> {
     if (gps.length > 0 && row.purpose === "navigation" && layer === "medium" && /^(usa|gps|navstar)\b/i.test(row.name)) return [];
     return [{ row, one: row.noradId === null ? one : { ...one, name: row.name } }];
   });
-  const page = (row: (typeof rows)[number]) => ({ slug: row.slug, purpose: row.purpose, kinds: kindsOf(row), layer: layerOf(row.orbit) });
-  const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium" };
+  const page = (row: (typeof rows)[number]) => {
+    const about = { kinds: kindsOf(row), layer: layerOf(row.orbit) };
+    return { slug: row.slug, purpose: row.purpose, ...about, group: groupOf({ name: row.name, ...about }) };
+  };
+  const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium", group: "gps" };
   return {
     station: (saved.get("station") as StationPath | undefined) ?? null,
     others,

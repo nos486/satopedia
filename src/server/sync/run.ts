@@ -285,9 +285,14 @@ const isLoaded = (run: SyncRun) => run.counts?.version === COVERAGE_VERSION;
 /** Whether a run made the list of every orbit the way this version of the site does. */
 const hasEveryOrbit = (run: SyncRun) => run.counts?.version === CATALOGUE_VERSION;
 const RETRY_PAUSE = 60 * MINUTE;
-/** One more try an hour after a failure. After a second one the daily run takes over. */
-const mayRetry = (runs: SyncRun[]) =>
-  runs[0]?.status !== "failed" || (runs[1]?.status !== "failed" && runs[0].startedAt < Date.now() - RETRY_PAUSE);
+/** Wikimedia is often busy for a while, so it is tried every hour for longer than the others. */
+const WIKIMEDIA_TRIES = 8;
+/** More tries an hour after each failure. After the last one the daily run takes over. */
+function mayRetry(runs: SyncRun[], tries = 2) {
+  const works = runs.findIndex((run) => run.status !== "failed");
+  const failures = works === -1 ? runs.length : works;
+  return failures === 0 || (failures < tries && runs[0]!.startedAt < Date.now() - RETRY_PAUSE);
+}
 
 /** Articles are looked up for the satellites that GCAT listed, so its list comes first. */
 const lacksArticles = (gcat: SyncRun[], wikimedia: SyncRun[]) =>
@@ -319,7 +324,7 @@ export async function catchUpSources(db: Db): Promise<SyncSource[]> {
     lastRuns(db, "published", 5),
     lastRuns(db, "gcat", 5),
     lastRuns(db, "celestrak", 1),
-    lastRuns(db, "wikimedia", 5),
+    lastRuns(db, "wikimedia", WIKIMEDIA_TRIES),
     lastRuns(db, "station", 1),
     lastRuns(db, "visual", 1),
     lastRuns(db, "satnogs", 1),
@@ -335,13 +340,14 @@ export async function catchUpSources(db: Db): Promise<SyncSource[]> {
     ...(satnogs.length > 0 ? [] : (["satnogs"] as const)),
     ...(gps.length > 0 ? [] : (["gps"] as const)),
     ...(starlink.length > 0 ? [] : (["starlink"] as const)),
-    ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia) ? (["wikimedia"] as const) : []),
+    ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia, WIKIMEDIA_TRIES) ? (["wikimedia"] as const) : []),
   ];
 }
 
-/** For the cron trigger. After three failures in a row it waits for an admin to look. */
+/** For the cron trigger. After three failures in a row, or eight of Wikimedia, it waits for an admin to look. */
 export async function runScheduledSync(db: Db, source: SyncSource, fetcher?: Fetcher): Promise<SyncResult | null> {
-  const recent = await lastRuns(db, source, 3);
-  if (recent.length === 3 && recent.every((run) => run.status === "failed")) return null;
+  const tries = source === "wikimedia" ? WIKIMEDIA_TRIES : 3;
+  const recent = await lastRuns(db, source, tries);
+  if (recent.length === tries && recent.every((run) => run.status === "failed")) return null;
   return runSync(db, SCHEDULE_USER, source, undefined, fetcher);
 }
