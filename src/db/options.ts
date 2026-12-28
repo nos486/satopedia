@@ -18,3 +18,25 @@ export const PURPOSES = [
   "science",
   "technology",
 ] as const;
+/** Parts of the world that a source can name in place of countries. */
+export const REGIONS = [
+  "middle-east",
+  "north-africa",
+  "west-africa",
+  "east-africa",
+  "southern-africa",
+  "sub-saharan-africa",
+  "europe",
+  "central-europe",
+  "eastern-europe",
+  "nordics",
+  "baltics",
+  "central-asia",
+  "south-asia",
+  "southeast-asia",
+  "east-asia",
+  "oceania",
+  "latin-america",
+  "caribbean",
+] as const;
+export type Region = (typeof REGIONS)[number];

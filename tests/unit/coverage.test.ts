@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { COVERAGE } from "../../src/data/coverage";
-import { auditLog, coverage } from "../../src/db/schema";
+import { auditLog, coverage, syncRuns } from "../../src/db/schema";
 import { formatNetwork, isAtPosition, parseNetwork } from "../../src/lib/coverage";
 import { countryName, ownerName } from "../../src/lib/country";
 import { clearData, coverageGapsCsv, findUncovered } from "../../src/server/catalogue";
@@ -9,7 +9,7 @@ import { revertEntries } from "../../src/server/changes";
 import { createCoverage, getCoverage, listCoverage, updateCoverage } from "../../src/server/coverage";
 import { exportCoverage, planImport, runImport } from "../../src/server/csv";
 import { createSatellite } from "../../src/server/satellites";
-import { dailySources, runScheduledSync, runSync } from "../../src/server/sync/run";
+import { catchUpSources, dailySources, runScheduledSync, runSync } from "../../src/server/sync/run";
 import { coverageFields, satelliteFields, slugSchema } from "../../src/server/validation";
 import { setUpTestDb } from "./test-db";
 
@@ -71,6 +71,19 @@ test("the daily run fills a new site and then only asks CelesTrak", async () => 
   expect(await dailySources(t.db)).toEqual(["gcat", "celestrak"]);
 });
 
+test("after a deploy each source is asked once, whether it answers or not", async () => {
+  expect(await catchUpSources(t.db)).toEqual(["published", "gcat", "celestrak"]);
+  await runScheduledSync(t.db, "published");
+  await runScheduledSync(t.db, "gcat", () => Promise.reject(new Error("offline")));
+  expect(await catchUpSources(t.db)).toEqual(["celestrak"]);
+});
+
+test("rows from an older version of the site are loaded again", async () => {
+  await runScheduledSync(t.db, "published");
+  await t.db.update(syncRuns).set({ counts: { version: 1 } });
+  expect(await catchUpSources(t.db)).toContain("published");
+});
+
 test("clearing removes the rows and undo brings them back", async () => {
   await runSync(t.db, USER, "published");
   const saved = await listCoverage(t.db);
@@ -103,7 +116,7 @@ test("positions without a source are listed in a file that can be filled in", as
   await createSatellite(t.db, USER, "b", satellite(-12.5));
   await runSync(t.db, USER, "published");
   expect(await findUncovered(t.db)).toEqual([{ position: -12.5, satellites: ["Sat -12.5"] }]);
-  const filled = (await coverageGapsCsv(t.db)).trim().replace(/Sat -12\.5,.*/, "Sat -12.5,Somewhere,,BR,7,,,,,Mine,,2026");
+  const filled = (await coverageGapsCsv(t.db)).trim().replace(/Sat -12\.5,.*/, "Sat -12.5,Somewhere,,BR,,7,,,,,Mine,,2026");
   const plan = await planImport(t.db, "coverage", filled);
   if (!plan.ok) throw new Error(plan.reason);
   expect(plan.plan).toMatchObject({ rows: [{ kind: "new" }], ignoredColumns: [] });
@@ -113,8 +126,8 @@ test("positions without a source are listed in a file that can be filled in", as
 });
 
 test("a row an admin adds is not created twice", async () => {
-  const fields = coverageFields.parse({ positions: "10; -10", areaEn: "A", sourceName: "S", countries: "tr; TR", visible: "on" });
-  expect(fields).toMatchObject({ positions: [10, -10], countries: ["TR"] });
+  const fields = coverageFields.parse({ positions: "10; -10", areaEn: "A", sourceName: "S", countries: "tr; TR", regions: ["middle-east", "middle-east"], visible: "on" });
+  expect(fields).toMatchObject({ positions: [10, -10], countries: ["TR"], regions: ["middle-east"] });
   expect(await createCoverage(t.db, USER, "x", fields)).toBe("created");
   expect(await createCoverage(t.db, USER, "x", fields)).toBe("exists");
   expect(coverageFields.safeParse({ positions: "", areaEn: "A", sourceName: "S" }).success).toBe(false);

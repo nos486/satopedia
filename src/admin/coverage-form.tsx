@@ -1,10 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
+import { REGIONS } from "@/db/options";
 import { formatNetwork } from "@/lib/coverage";
 import type { Coverage } from "@/server/changes";
 import { saveCoverageAction } from "./actions";
-import { fieldName, text } from "./text";
+import { fieldName, optionName, text } from "./text";
 import { Button, Notice, TextArea, TextField } from "./ui";
 import { UnlockFields } from "./unlock-fields";
 
@@ -23,6 +24,7 @@ export function CoverageForm({ row, saved }: { row: Coverage | null; saved?: boo
     defaultValue: typed ? String(typed[name] ?? "") : savedText(row, name),
     invalid: state?.invalid?.includes(name),
   });
+  const regions: readonly string[] = typed ? [typed.regions ?? []].flat() : (row?.regions ?? []);
 
   return (
     <form action={action} key={state?.id} className="grid gap-6">
@@ -49,6 +51,18 @@ export function CoverageForm({ row, saved }: { row: Coverage | null; saved?: boo
         <TextArea {...field("networks")} dir="ltr" rows={8} hint={text.coverage.networksHint} />
         <TextArea {...field("platforms")} dir="ltr" rows={8} hint={text.coverage.platformsHint} />
       </div>
+      <fieldset>
+        <legend className="mb-1 text-sm text-muted">{fieldName("regions")}</legend>
+        <p className="text-xs text-muted">{text.coverage.regionsHint}</p>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 py-2">
+          {REGIONS.map((region) => (
+            <label key={region} className="flex items-center gap-2">
+              <input type="checkbox" name="regions" value={region} defaultChecked={regions.includes(region)} />
+              {optionName(region)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="flex items-center gap-2">
         <input type="checkbox" name="visible" defaultChecked={typed ? typed.visible === "on" : (row?.visible ?? true)} />
         {fieldName("visible")}

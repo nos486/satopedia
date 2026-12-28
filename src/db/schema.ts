@@ -11,6 +11,7 @@ import {
   QUALITIES,
   AUDIT_ACTIONS,
   PURPOSES,
+  REGIONS,
   REVIEW_KINDS,
   SYNC_SOURCES,
 } from "./options";
@@ -52,6 +53,7 @@ export const coverage = sqliteTable("coverage", {
   areaEn: text("area_en").notNull(),
   areaFa: text("area_fa"),
   countries: text("countries", { mode: "json" }).$type<string[]>().notNull(), // main ones, as ISO 3166 codes
+  regions: text("regions", { mode: "json" }).$type<(typeof REGIONS)[number][]>().notNull().default([]), // where the source names no countries
   tvChannels: integer("tv_channels"),
   hdChannels: integer("hd_channels"),
   radioStations: integer("radio_stations"),

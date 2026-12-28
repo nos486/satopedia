@@ -107,6 +107,7 @@ export const text = {
     exists: "ردیفی با این شناسه وجود دارد.",
     positionsHint: "شرق مثبت، غرب منفی. چند موقعیت را با ; جدا کن.",
     countriesHint: "کد دو حرفی کشورها، مثل TR; AZ",
+    regionsHint: "فقط وقتی منبع منطقه را نام می‌برد",
     networksHint: "هر خط یک شبکه: نام | کد کشور | نشانی منبع. فقط نام لازم است، مثل TRT 1 | TR",
     platformsHint: "هر خط یک سرویس، مثل Digiturk",
   },
@@ -306,6 +307,24 @@ export const text = {
     official: "منبع رسمی",
     secondary: "منبع ثانویه",
     conflict: "منابع متناقض",
+    "middle-east": "خاورمیانه",
+    "north-africa": "شمال آفریقا",
+    "west-africa": "غرب آفریقا",
+    "east-africa": "شرق آفریقا",
+    "southern-africa": "جنوب آفریقا (منطقه)",
+    "sub-saharan-africa": "آفریقای جنوب صحرا",
+    europe: "اروپا",
+    "central-europe": "اروپای مرکزی",
+    "eastern-europe": "اروپای شرقی",
+    nordics: "شمال اروپا",
+    baltics: "کشورهای بالتیک",
+    "central-asia": "آسیای مرکزی",
+    "south-asia": "جنوب آسیا",
+    "southeast-asia": "جنوب شرق آسیا",
+    "east-asia": "شرق آسیا",
+    oceania: "اقیانوسیه",
+    "latin-america": "آمریکای لاتین",
+    caribbean: "کارائیب",
     draft: "پیش‌نویس",
     published: "منتشرشده",
     archived: "بایگانی‌شده",
@@ -324,6 +343,7 @@ export const text = {
     areaEn: "منطقه به انگلیسی",
     areaFa: "منطقه به فارسی",
     countries: "کشورهای اصلی",
+    regions: "منطقه‌ها",
     tvChannels: "تعداد شبکه تلویزیونی",
     hdChannels: "تعداد شبکه HD",
     radioStations: "تعداد ایستگاه رادیویی",
@@ -388,7 +408,7 @@ export function displayValue(value: unknown): string {
   if (Array.isArray(value)) {
     if (value.length === 0) return text.common.none;
     return value
-      .map((item) => (typeof item === "object" ? String((item as { name: string }).name) : fieldName(String(item))))
+      .map((item) => (typeof item === "object" ? String((item as { name: string }).name) : optionName(fieldName(String(item)))))
       .join("، ");
   }
   return typeof value === "string" ? optionName(value) : String(value);
