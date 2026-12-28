@@ -27,6 +27,32 @@ async function useSatellites(page: Page) {
   );
 }
 
+const source = (id: string, positions: number[], more = {}) => ({
+  id,
+  positions,
+  areaEn: `Area of ${id}`,
+  areaFa: null,
+  countries: [],
+  regions: [],
+  tvChannels: null,
+  networks: [],
+  platforms: [],
+  sourceName: `Source of ${id}`,
+  sourceUrl: "https://example.com/",
+  asOf: null,
+  ...more,
+});
+
+/** Opens the suggestions for Tehran, from these sources only. */
+async function suggestForTehran(page: Page, sources: ReturnType<typeof source>[]) {
+  await page.route("/api/coverage", (route) => route.fulfill({ json: sources }));
+  await page.goto("/en");
+  await chooseCity(page, "Tehran");
+  await scene(page).getByRole("button", { name: "Satellites", exact: true }).click();
+  await panel(page).getByRole("button", { name: "For my city" }).click();
+  return panel(page).getByRole("region", { name: "Suggestions for Tehran" });
+}
+
 async function chooseCity(page: Page, query: string) {
   const field = page.getByRole("combobox", { name: "Your city" });
   await field.click();
@@ -81,6 +107,37 @@ test("the details of a satellite open beside the scene, and lead back to the lis
   await panel(page).getByRole("button", { name: "All satellites" }).click();
   await expect(page).toHaveURL("/en");
   await expect(panel(page).getByRole("list", { name: "Satellites" })).toContainText("West Sat");
+});
+
+test("a city gets suggestions from sources that name its country or region", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url() + (request.postData() ?? "")));
+  await useSatellites(page);
+  const suggestions = await suggestForTehran(page, [
+    source("region", [42], { regions: ["middle-east"], tvChannels: 900 }),
+    source("named", [13], { countries: ["IR"], networks: [{ name: "Test Network", country: "IR", sourceUrl: null }] }),
+    source("elsewhere", [19.2], { countries: ["DE"], tvChannels: 999 }),
+    source("below", [-100], { countries: ["IR"] }),
+  ]);
+  await expect(suggestions.getByRole("heading", { level: 3 })).toHaveText(["13°E", "42°E"]);
+  await expect(suggestions).toContainText("The source names Iran among the countries it serves.");
+  await expect(suggestions).toContainText("Test Network");
+  await expect(suggestions).toContainText("The source names the region (the Middle East), not Iran itself.");
+  expect(requests.filter((request) => /tehran|35\.6|51\.3|=IR/i.test(request))).toEqual([]);
+
+  // No satellite is listed at 13°E, so there are no details to open.
+  await suggestions.getByRole("button", { name: /Choose.*13°E/ }).click();
+  await expect(page).toHaveURL("/en");
+  await suggestions.getByRole("button", { name: /Choose.*42°E/ }).click();
+  await expect(page).toHaveURL("/en?sat=south-sat");
+  await expect(panel(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
+});
+
+test("a city that no source names gets no guess", async ({ page }) => {
+  await useSatellites(page);
+  const suggestions = await suggestForTehran(page, [source("elsewhere", [42], { countries: ["DE"] })]);
+  await expect(suggestions).toContainText("None of our sources names a satellite for Iran or its region.");
+  await expect(suggestions.getByRole("heading", { level: 3 })).toHaveCount(0);
 });
 
 test("a link to a satellite opens its details, and one below the horizon says so", async ({ page }) => {

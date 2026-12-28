@@ -22,7 +22,7 @@ type OnChoose = (position: number) => void;
  * The positions worth receiving at the visitor's city, each with its well-known networks and the source that
  * says so. It shows nothing before a city is chosen, and fits a narrow column as well as a page. `onChoose`
  * gets the exact position of a satellite there, or the position that the source names when none is listed.
- * `compact` is for a side panel: smaller headings and fewer suggestions at first.
+ * `compact` is for a side panel: smaller headings, fewer suggestions at first, and the note below them.
  */
 export function Suggestions({ onChoose, compact = false }: { onChoose: OnChoose; compact?: boolean }) {
   const place = useSavedPlace();
@@ -55,14 +55,15 @@ function Found({ place, onChoose, compact }: { place: Place; onChoose: OnChoose;
     return found.length === 0 ? t("none", { country: countryName(country, locale) }) : null;
   }
   const message = status();
+  const note = country && t("note", { country: countryName(country, locale) });
 
   return (
     <section id="suggestions" aria-labelledby="suggestions-title" className="@container scroll-mt-6">
       <h2 id="suggestions-title" className={`font-bold ${compact ? "text-lg" : "text-2xl"}`}>
         {t("title", { place: placeName(place) })}
       </h2>
-      <p role="status" className="mt-2 max-w-prose text-muted">
-        {message ?? t("note", { country: countryName(country!, locale) })}
+      <p role="status" className="mt-2 max-w-prose text-muted empty:hidden">
+        {message ?? (!compact && note)}
       </p>
       {found.length > 0 && (
         <ol className="mt-5 border-b border-line">
@@ -81,6 +82,7 @@ function Found({ place, onChoose, compact }: { place: Place; onChoose: OnChoose;
           {showsAll ? t("less") : t("more", { count: String(found.length - shownFirst) })}
         </button>
       )}
+      {compact && !message && <p className="mt-4 text-sm text-muted">{note}</p>}
     </section>
   );
 }
