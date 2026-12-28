@@ -1,0 +1,458 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Locale } from "@/i18n/routing";
+import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
+import type { Kind, Layer as OrbitLayer } from "@/lib/kinds";
+import { look } from "@/lib/look";
+import { groupByPosition } from "@/lib/satellites";
+import { azimuthOf, elevationOf } from "@/lib/sky/directions";
+import { frameAt, heavensAt, sunDirection } from "@/lib/sky/heavens";
+import { famousName } from "@/lib/sky/names";
+import { sight, tracksFrom, visibilityOf, type Pass, type Track } from "@/lib/sky/passers";
+import type { modelFor } from "@/models/catalog";
+import type { Place } from "@/state/observer";
+import { useSatellites } from "@/state/satellites";
+import { useSkyData } from "@/state/sky";
+import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
+import { useReducedMotion } from "../scene/use-reduced-motion";
+import { Slider } from "../ui";
+import { atSpeed, liveClock, startAt, timeOf } from "./clock";
+import { Eyelids } from "./eyelids";
+import { mayFollowPhone, nextNight, satellitesOver, usePasses, usePhone, useSkyClock } from "./hooks";
+import { EyeIcon, Icon } from "./icons";
+import { SkyMap } from "./sky-map";
+import { SceneSurface } from "./surface";
+import type { Settings, SkyView as Engine, Target } from "./view";
+
+/** The models come with three.js, which only a visitor with 3D downloads. */
+const craftModel = (craft: Parameters<typeof modelFor>[0]) => import("./models").then((module) => module.craftModel(craft));
+const Scene = lazy(() => import("./sky-scene"));
+
+const HOUR = 3_600_000;
+const FAST = 60;
+const WATCHING = 8;
+const DOT = " · ";
+
+const isOf = (one: { kinds: readonly Kind[]; layer: OrbitLayer | null }, kind: Kind | null, layer: OrbitLayer | null) =>
+  (kind === null || one.kinds.includes(kind)) && (layer === null || one.layer === layer);
+
+export type SkyViewProps = {
+  place: Place;
+  /** The slug of the chosen satellite. */
+  selected: string | null;
+  onSelect: (slug: string | null) => void;
+  /** Show only satellites of this kind or in this layer. Null shows all. */
+  kind: Kind | null;
+  layer: OrbitLayer | null;
+  /** Opens like an eye. Leave it out where something else leads into the view. */
+  intro?: boolean;
+};
+
+/**
+ * The sky as the visitor sees it from the roofs of their city, to be mounted inside another scene's page. It fills its
+ * parent. Its controls stand in the bottom left corner, and what it says about the chosen satellite under the top bar.
+ */
+export default function SkyView({ place, selected, onSelect, kind, layer, intro = false }: SkyViewProps) {
+  const t = useTranslations("sky");
+  const tWind = useTranslations("look.winds");
+  const tScene = useTranslations("scene");
+  const locale = useLocale() as Locale;
+  const placeName = localName({ nameEn: place.nameEn ?? "", nameFa: place.nameFa ?? null }, locale);
+  const list = useSatellites();
+  const sky = useSkyData();
+  const webGl = useWebGl();
+  const still = useReducedMotion();
+  const [hasFailed, setHasFailed] = useState(false);
+  const [isReady, setIsReady] = useState(false);
+  const [onlyEyes, setOnlyEyes] = useState(false);
+  const [open, setOpen] = useState<"time" | "passes" | null>(null);
+  const [phone, setPhone] = useState<"off" | "on" | "failed">("off");
+  const [isWide, setIsWide] = useState(true);
+  /** What the visitor tapped. A page can stand for many satellites, and the Moon has none. */
+  const [picked, setPicked] = useState<{ target: Target; slug: string | null } | null>(null);
+  const viewRef = useRef<Engine | null>(null);
+  const labelsRef = useRef<HTMLDivElement>(null);
+  const { clockRef, now, ahead, live, speed, setClock } = useSkyClock();
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 48rem)");
+    const follow = () => setIsWide(media.matches);
+    follow();
+    media.addEventListener("change", follow);
+    return () => media.removeEventListener("change", follow);
+  }, []);
+
+  const tracks = useMemo(() => (sky.state === "ready" ? tracksFrom(sky.data) : []), [sky]);
+  const pages = sky.state === "ready" ? sky.data.pages : null;
+  const groups = useMemo(
+    () => (list.state === "ready" ? groupByPosition(list.satellites.filter((s) => s.status !== "retired")) : []),
+    [list],
+  );
+
+  const target = useMemo<Target | null>(() => {
+    if (picked && picked.slug === selected) return picked.target;
+    if (!selected) return null;
+    const position = groups.find(({ satellites }) => satellites.some(({ slug }) => slug === selected))?.position;
+    if (position !== undefined) return { kind: "belt", position };
+    const id = pages && Object.entries(pages).find(([, page]) => page.slug === selected)?.[0];
+    return id ? { kind: "passer", id: Number(id) } : null;
+  }, [picked, selected, groups, pages]);
+
+  const shownGroups = useMemo(
+    () =>
+      groups.flatMap(({ position, satellites }) => {
+        const fitting = satellites.filter((s) => isOf(s, kind, layer));
+        if (target?.kind === "belt" && target.position === position) return [{ position, satellites: fitting.length > 0 ? fitting : satellites }];
+        return fitting.length > 0 ? [{ position, satellites: fitting }] : [];
+      }),
+    [groups, kind, layer, target],
+  );
+  const positions = useMemo(() => shownGroups.map(({ position, satellites }) => ({ position, count: satellites.length })), [shownGroups]);
+  const shownTracks = useMemo(
+    () =>
+      tracks.filter(({ id }) => {
+        if (target?.kind === "passer" && target.id === id) return true;
+        const page = pages?.[id];
+        // Without a page nobody has said what it is for or where it belongs.
+        return page ? isOf(page, kind, layer) : kind === null && layer === null;
+      }),
+    [tracks, pages, kind, layer, target],
+  );
+
+  const passerName = useCallback(
+    (track: Pick<Track, "id" | "name">) => {
+      const famous = famousName(track.id);
+      return famous ? t(`famous.${famous}`) : track.name;
+    },
+    [t],
+  );
+
+  const settings = useMemo<Settings>(
+    () => ({
+      place,
+      positions,
+      tracks: shownTracks,
+      drawn: !onlyEyes,
+      layers: { belt: layer === null || layer === "geostationary", passers: true, stars: true, names: true },
+      target,
+      still,
+      card: isWide ? "right" : "bottom",
+      loadModel: (chosen) => {
+        if (chosen.kind === "world") return null;
+        if (chosen.kind === "belt") {
+          const here = groups.find(({ position }) => position === chosen.position)?.satellites;
+          const one = here?.find(({ slug }) => slug === selected) ?? here?.[0];
+          return one ? craftModel({ nameEn: one.nameEn, purpose: one.purpose }) : null;
+        }
+        const track = tracks.find(({ id }) => id === chosen.id);
+        return track ? craftModel({ nameEn: track.name, noradId: track.id, purpose: pages?.[track.id]?.purpose ?? null }) : null;
+      },
+      text: {
+        wind: (azimuth) => tWind(windOf(azimuth)),
+        star: (name) => t(`stars.${name}`),
+        figure: (name) => t(`figures.${name}`),
+        world: (name) => t(`planets.${name}`),
+        passer: passerName,
+        position: (position) => {
+          const here = shownGroups.find((group) => group.position === position)?.satellites ?? [];
+          const name = here[0] ? localName(here[0], locale) : formatPosition(position);
+          return here.length > 1 ? `${name} +${here.length - 1}` : name;
+        },
+      },
+    }),
+    [place, positions, shownTracks, onlyEyes, layer, target, still, isWide, groups, shownGroups, tracks, pages, selected, t, tWind, passerName, locale],
+  );
+
+  // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
+  const pace = speed === 1 ? 5000 : 30_000;
+  const moment = now === null ? null : Math.floor(now / pace) * pace;
+  const over = useMemo(() => (moment === null || !onlyEyes ? null : satellitesOver(shownTracks, place, moment)), [shownTracks, place, moment, onlyEyes]);
+  const passes = usePasses(tracks, place);
+
+  function choose(next: Target | null) {
+    if (phone === "on") setPhone("off");
+    setOpen(null);
+    let slug: string | null = null;
+    if (next?.kind === "belt") slug = shownGroups.find(({ position }) => position === next.position)?.satellites[0]?.slug ?? null;
+    if (next?.kind === "passer") slug = pages?.[next.id]?.slug ?? null;
+    setPicked(next && { target: next, slug });
+    if (slug !== selected) onSelect(slug);
+  }
+
+  function watch(pass: Pass) {
+    setClock(startAt(pass.start - 20_000, WATCHING));
+    choose({ kind: "passer", id: pass.id });
+  }
+
+  usePhone(phone === "on", viewRef, () => setPhone("failed"));
+  async function togglePhone() {
+    if (phone === "on") return setPhone("off");
+    const isAllowed = await mayFollowPhone();
+    choose(null);
+    setPhone(isAllowed ? "on" : "failed");
+  }
+
+  const clockText = useMemo(
+    () => new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-nu-latn" : "en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit" }),
+    [locale],
+  );
+  const sunHeight = useMemo(() => (moment === null ? null : elevationOf(sunDirection(frameAt(place, new Date(moment))))), [place, moment]);
+  const visibleCount = over?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
+  const canDraw = webGl === true && !hasFailed;
+  const isEmpty = (kind !== null || layer !== null) && sky.state !== "loading" && positions.length === 0 && shownTracks.length === 0;
+
+  return (
+    <div role="region" aria-label={t("title")} className="absolute inset-0 overflow-hidden bg-night">
+      {canDraw ? (
+        <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && setPhone("off")}>
+          <SceneErrorBoundary fallback={null} onFail={() => setHasFailed(true)}>
+            <Suspense fallback={null}>
+              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} onReady={() => setIsReady(true)} />}
+            </Suspense>
+          </SceneErrorBoundary>
+          <div ref={labelsRef} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" />
+          {intro && <Eyelids isOpen={isReady} still={still} />}
+        </SceneSurface>
+      ) : (
+        webGl !== null && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 pt-20 pb-24">
+            <p className="text-sm text-muted">{tScene("noWebGl")}</p>
+            {now !== null && <SkyMap place={place} at={now} tracks={shownTracks} positions={positions} layers={settings.layers} drawn={!onlyEyes} />}
+          </div>
+        )
+      )}
+
+      <div className={`pointer-events-none absolute inset-x-3 top-18 z-10 flex justify-center ${target ? "md:right-[26.250rem]" : ""}`}>
+        {target ? (
+          <Seen
+            target={target}
+            place={place}
+            at={now}
+            tracks={tracks}
+            passes={passes}
+            name={target.kind === "passer" && !selected ? passerName(tracks.find(({ id }) => id === target.id) ?? { id: target.id, name: "" }) : null}
+            onClose={selected ? null : () => choose(null)}
+          />
+        ) : (
+          <p role="status" className="max-w-md rounded-sm bg-night/75 px-3 py-1 text-center text-sm empty:hidden">
+            {isEmpty
+              ? t("filterEmpty")
+              : onlyEyes && sunHeight !== null
+                ? `${t(`eyeNote.${sunHeight > -1 ? "day" : sunHeight > -12 ? "twilight" : "night"}`)} ${sky.state === "ready" ? t("eyeNote.satellites", { count: visibleCount, shown: String(visibleCount) }) : ""}`
+                : selected && list.state !== "loading" && sky.state !== "loading"
+                  ? t("noPlace")
+                  : null}
+          </p>
+        )}
+      </div>
+
+      <div className="absolute bottom-4 left-3 z-20 flex max-w-[calc(100%-1.500rem)] flex-col items-start gap-2 sm:left-4">
+        {open === "time" && (
+          <Panel title={t("time.label")} onClose={() => setOpen(null)}>
+            <Slider
+              label={t("time.slider")}
+              shown={now === null ? "" : clockText.format(now)}
+              min={0}
+              max={24}
+              step={1 / 60}
+              value={ahead}
+              onChange={(event) => {
+                const hours = Number(event.target.value);
+                setClock(hours === 0 ? liveClock() : startAt(Date.now() + hours * HOUR));
+              }}
+            />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" disabled={live} onClick={() => setClock(liveClock())} className={button}>
+                {t("time.live")}
+              </button>
+              <button type="button" onClick={() => setClock(atSpeed(clockRef.current, speed === 1 ? FAST : 1))} className={button}>
+                {speed === 1 ? t("time.fast") : t("time.normal")}
+              </button>
+              {sunHeight !== null && sunHeight > -8 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const night = nextNight(place, timeOf(clockRef.current));
+                    if (night) setClock(night);
+                  }}
+                  className={button}
+                >
+                  {t("time.tonight")}
+                </button>
+              )}
+            </div>
+            <p className="mt-2 text-sm text-muted">{t("time.deviceClock")}</p>
+          </Panel>
+        )}
+        {open === "passes" && (
+          <Panel title={t("passesTitle")} onClose={() => setOpen(null)}>
+            {sky.state === "loading" || (sky.state === "ready" && passes === null) ? (
+              <p className="text-muted">{t("passesLoading")}</p>
+            ) : sky.state === "failed" || tracks.length === 0 ? (
+              <p className="text-muted">{t("failed")}</p>
+            ) : passes!.length === 0 ? (
+              <p>{t("passesNone")}</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {passes!.slice(0, 6).map((pass) => (
+                  <li key={`${pass.id} ${pass.start}`} className="flex items-center justify-between gap-3 py-2">
+                    <div>
+                      <p className="font-bold">
+                        <bdi>{clockText.format(pass.start)}</bdi>
+                      </p>
+                      <p className="text-sm">
+                        {passerName(pass)}
+                        {DOT}
+                        {t("minutes", { count: Math.max(1, Math.round((pass.end - pass.start) / 60_000)) })}
+                      </p>
+                      <p className="text-sm text-muted">
+                        {t("passFromTo", { from: tWind(windOf(azimuthOf(pass.startDirection))), to: tWind(windOf(azimuthOf(pass.endDirection))) })}
+                      </p>
+                    </div>
+                    {canDraw && (
+                      <button type="button" onClick={() => watch(pass)} className={button}>
+                        {t("watch")}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        )}
+        {phone === "failed" && (
+          <p role="status" className="w-64 rounded-sm bg-night/90 p-2 text-sm text-muted">
+            {t("phone.failed")}
+          </p>
+        )}
+        {canDraw && (
+          <Tool className="hidden pointer-coarse:inline-flex" label={phone === "on" ? t("phone.stop") : t("phone.start")} pressed={phone === "on"} onClick={togglePhone}>
+            <Icon name="phone" />
+          </Tool>
+        )}
+        <Tool label={t("passesTitle")} expanded={open === "passes"} onClick={() => setOpen(open === "passes" ? null : "passes")}>
+          <Icon name="passes" />
+        </Tool>
+        <Tool
+          label={t("modes.eye")}
+          pressed={onlyEyes}
+          onClick={() => {
+            if (!onlyEyes) choose(null);
+            setOnlyEyes(!onlyEyes);
+          }}
+        >
+          <EyeIcon isOpen />
+        </Tool>
+        <button
+          type="button"
+          aria-expanded={open === "time"}
+          onClick={() => setOpen(open === "time" ? null : "time")}
+          className={`${button} min-h-11 gap-2 font-bold aria-expanded:border-signal`}
+        >
+          <Icon name="time" />
+          <span className="sr-only">{t("time.label")} </span>
+          {now !== null && <bdi className="tabular-nums">{clockText.format(now)}</bdi>}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const button =
+  "inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-sm border border-muted bg-night/80 px-3 text-sm hover:border-ink disabled:cursor-default disabled:border-line disabled:text-muted";
+
+/** A round-the-corner control: only a picture on a phone, with its name beside it where there is room. */
+function Tool({ label, pressed, expanded, onClick, className = "inline-flex", children }: { label: string; pressed?: boolean; expanded?: boolean; onClick: () => void; className?: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      aria-expanded={expanded}
+      onClick={onClick}
+      className={`${className} min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-sm border border-muted bg-night/80 px-3 text-sm hover:border-ink aria-expanded:border-signal aria-pressed:border-signal aria-pressed:bg-signal aria-pressed:text-night`}
+    >
+      {children}
+      <span className="max-md:sr-only">{label}</span>
+    </button>
+  );
+}
+
+function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const t = useTranslations("sky");
+  return (
+    <section aria-label={title} className="max-h-[50svh] w-80 max-w-full overflow-y-auto rounded-sm border border-line bg-night/95 p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="font-bold">{title}</h2>
+        <button type="button" onClick={onClose} aria-label={t("close")} className="-m-2 grid size-11 cursor-pointer place-items-center hover:text-signal">
+          <Icon name="close" />
+        </button>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Whether the visitor can see the chosen thing with their own eyes, and where to look. `name` is for what has no page. */
+function Seen({ target, place, at, tracks, passes, name, onClose }: { target: Target; place: Place; at: number | null; tracks: readonly Track[]; passes: Pass[] | null; name: string | null; onClose: (() => void) | null }) {
+  const t = useTranslations("sky");
+  const tWind = useTranslations("look.winds");
+  const locale = useLocale();
+  if (at === null) return null;
+  const when = new Intl.DateTimeFormat(locale === "fa" ? "fa-IR-u-nu-latn" : "en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  const frame = frameAt(place, new Date(at));
+  let title = name;
+  let status = "";
+  let where: { azimuth: number; elevation: number } | null = null;
+  let next: Pass | undefined;
+  if (target.kind === "belt") {
+    where = look(place.lat, place.lon, target.position);
+    status = where.elevation > 0 ? t("status.belt") : t("status.below");
+  } else if (target.kind === "passer") {
+    const track = tracks.find(({ id }) => id === target.id);
+    const position = track?.seenAt(frame, place);
+    if (!track || !position) status = t("noPlace");
+    else {
+      const sun = sunDirection(frame);
+      const visibility = visibilityOf(track, sight(track, position, sun), elevationOf(sun));
+      where = { azimuth: azimuthOf(position), elevation: elevationOf(position) };
+      status = t(`status.${visibility}`);
+      if (visibility !== "visible") next = passes?.find((pass) => pass.id === track.id && pass.start > at);
+    }
+  } else {
+    const heavens = heavensAt(frame);
+    const planet = heavens.planets.find((one) => one.name === target.name);
+    const direction = planet?.direction ?? heavens.moon.direction;
+    const sunHeight = elevationOf(heavens.sun);
+    title = t(`planets.${target.name}`);
+    where = { azimuth: azimuthOf(direction), elevation: elevationOf(direction) };
+    const isOut = !planet || sunHeight < (planet.magnitude < -1.5 ? -3 : -9);
+    status = t(where.elevation <= 0 ? "status.worldBelow" : isOut ? "status.worldVisible" : "status.worldDay");
+  }
+  return (
+    <aside aria-label={title ?? t("title")} className="pointer-events-auto flex max-w-lg items-start gap-3 rounded-sm border border-line bg-night/88 px-4 py-2 text-sm">
+      <div>
+        {title && (
+          <h2 className="text-base font-bold">
+            <bdi>{title}</bdi>
+          </h2>
+        )}
+        <p>{status}</p>
+        {next && <p className="text-signal">{t("nextPass", { time: isolate(when.format(next.start)) })}</p>}
+        {where && where.elevation > 0 && (
+          <p className="text-muted">
+            {tWind(windOf(where.azimuth))}
+            {DOT}
+            {t("passHighest", { height: isolate(formatAngle(where.elevation, 0)) })}
+          </p>
+        )}
+      </div>
+      {onClose && (
+        <button type="button" onClick={onClose} aria-label={t("close")} className="-me-3 -my-1 grid size-11 shrink-0 cursor-pointer place-items-center hover:text-signal">
+          <Icon name="close" />
+        </button>
+      )}
+    </aside>
+  );
+}

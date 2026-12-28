@@ -7,7 +7,7 @@ import { articles, content, coverage, orbits, photos, satellites, skyOrbits, spa
 import { isAtPosition } from "@/lib/coverage";
 import { ORBIT_GROUPS, orbitGroupOf, orbitGroups, type OrbitGroup } from "@/lib/spacecraft";
 import type { SatelliteSummary } from "@/lib/satellites";
-import { STATION_ID, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
+import { gpsId, STATION_ID, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
 import type { CoverageSummary } from "@/lib/suggest";
 import { isOneOf, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
@@ -252,18 +252,21 @@ export const readSky = () =>
       listed.flatMap((one) => {
         const row = rowOf(one);
         if (!row) return [];
-        return [{ group: `${row.purpose} ${orbitGroupOf(row.orbit)}`, row, one: row.noradId === null ? one : { ...one, name: row.name } }];
+        return [{ group: `${kindsOf(row).join(" ")} ${layerOf(row.orbit)}`, row, one: row.noradId === null ? one : { ...one, name: row.name } }];
       }),
     );
-    const page = ({ slug, purpose }: (typeof rows)[number]) => ({ slug, purpose });
+    const page = (row: (typeof rows)[number]) => ({ slug: row.slug, purpose: row.purpose, kinds: kindsOf(row), layer: layerOf(row.orbit) });
+    const gps = list<GpsOrbit>("gps");
+    const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium" };
     return {
       station: (saved.get("station") as StationPath | undefined) ?? null,
       others,
       faint: faint.map(({ one }) => one),
-      gps: list<GpsOrbit>("gps"),
+      gps,
       pages: Object.fromEntries([
         ...rows.filter((row) => known.has(row.noradId!)).map((row) => [row.noradId, page(row)]),
         ...faint.map(({ one, row }) => [one.id, page(row)]),
+        ...gps.map(({ prn }) => [gpsId(prn), gpsPage]),
       ]),
     };
   });

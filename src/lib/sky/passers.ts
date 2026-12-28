@@ -1,4 +1,5 @@
 import { json2satrec, propagate, twoline2satrec, type OMMJsonObject, type SatRec } from "satellite.js";
+import type { Kind, Layer } from "@/lib/kinds";
 import { angleBetween, dot, elevationOf, lengthOf, minus, scaled, type Vec } from "./directions";
 import { frameAt, sunDirection, turnToSky, type Frame, type Point } from "./heavens";
 
@@ -11,8 +12,8 @@ export type SkyData = {
   /** Satellites that few people could see, such as those for weather and internet, as two-line elements. */
   faint: Listed[];
   gps: GpsOrbit[];
-  /** The pages of these satellites on this site, by catalogue number. */
-  pages: Record<string, { slug: string; purpose: string | null }>;
+  /** What this site knows about these satellites, by catalogue number. Single GPS satellites have no page here. */
+  pages: Record<string, { slug: string | null; purpose: string | null; kinds: Kind[]; layer: Layer | null }>;
 };
 
 /** One satellite's two-line elements, as SatNOGS passes them on. */

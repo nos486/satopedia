@@ -554,6 +554,8 @@
     "nextPass": "Next pass you can see with your eyes: {time}",
     "nowTitle": "Over {place} now",
     "nowEmpty": "None of the satellites whose orbits we have is above the horizon now.",
+    "filterEmpty": "No satellite of this choice has a known place in this sky.",
+    "noPlace": "We do not have this satellite's place in the sky.",
     "nowNote": "These are the bright satellites on CelesTrak's list and the space station, not every satellite that passes over you.",
     "nowStationOnly": "For now we only have the path of the space station. Other passing satellites appear once CelesTrak answers.",
     "loading": "Loading the paths of the satellites…",
