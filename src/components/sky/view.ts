@@ -23,10 +23,11 @@ import { frameAt, heavensAt, starVector, turnToSky, type Frame, type Heavens, ty
 import { famousName, NAMED_FIGURES, NAMED_STARS, type FigureName, type StarName } from "@/lib/sky/names";
 import { sight, visibilityOf, type Sighting, type Track } from "@/lib/sky/passers";
 import { satelliteGeometry } from "../globe/geometry";
-import { createCity, EYE } from "./city";
+
 import { createDome } from "./dome";
 import { createLabels, type Label } from "./labels";
 import { createFigures, createGlints, createMoon, createRibbon, createStars, MOON_ENLARGED, SKY } from "./lights";
+import { createTown, EYE, landmarkAzimuth } from "./town";
 import { createWorld } from "./worlds";
 
 export type Target =
@@ -34,6 +35,9 @@ export type Target =
   | { kind: "passer"; id: number }
   | { kind: "world"; name: Planet | "moon" };
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Where a camera looks, in degrees: from true north, above the horizon, and from the top of the picture to its foot. */
+export type Look = { azimuth: number; elevation: number; fov: number };
 
 export type Layer = "belt" | "passers" | "stars" | "names";
 
@@ -45,6 +49,8 @@ export type Settings = {
   drawn: boolean;
   layers: Record<Layer, boolean>;
   target: Target | null;
+  /** Every known geostationary position, by which the camera from space turns the town. */
+  allPositions: readonly number[];
   /** Draws what a receiver hears from the satellites in `tracks`: all of them, or only the chosen one brightly. */
   hasSignals: boolean;
   /** No movement that the visitor did not ask for. */
@@ -129,7 +135,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   backdrop.add(dome.mesh, heavenly, belt.mesh, path.mesh, ...trails.map((trail) => trail.mesh), moon.mesh, glints.points);
   moon.mesh.renderOrder = 2;
   glints.points.renderOrder = 3;
-  const city = createCity();
+  const city = createTown();
   const labels = createLabels(holder);
 
   let stars: ReturnType<typeof createStars> | null = null;
@@ -180,13 +186,12 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
 
   const isTall = () => screen.x < screen.y;
   const wideView = () => (isTall() ? 84 : 76);
-  /** Moves the picture up, to leave room for the controls at its foot. */
-  const lift = () => (isTall() ? 0.3 : 0.04);
   /** The height to look at so that the roofs fill the foot of the picture. */
   const restingPitch = () =>
-    Math.atan((lift() + (isTall() ? 0.38 : 0.58)) * Math.tan((wideView() / 2) * MathUtils.DEG2RAD)) * MathUtils.RAD2DEG;
+    Math.atan((isTall() ? 0.68 : 0.62) * Math.tan((wideView() / 2) * MathUtils.DEG2RAD)) * MathUtils.RAD2DEG;
 
   function setPlace(place: Point) {
+    city.aim(place, settings.allPositions);
     beltLine = [];
     for (let away = -82; away <= 82; away += 1) {
       const { azimuth, elevation } = look(place.lat, place.lon, place.lon + away);
@@ -372,7 +377,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       const before = settings;
       settings = next;
       const moved = before.place.lat !== next.place.lat || before.place.lon !== next.place.lon;
-      if (moved) setPlace(next.place);
+      if (moved || before.allPositions !== next.allPositions) setPlace(next.place);
       else if (before.tracks !== next.tracks) setTracks();
       if (moved || before.positions !== next.positions) setPositions();
       if (!sameTarget(before.target, next.target)) setTarget(next.target);
@@ -381,8 +386,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       }
     },
 
-    /** `at` is the moment shown, in epoch ms, `speed` how fast it passes and `seconds` the visitor's own time. */
-    draw(renderer: WebGLRenderer, at: number, speed: number, seconds: number, delta: number) {
+    /** `at` is the moment shown, in epoch ms, `speed` how fast it passes and `seconds` the visitor's own time. `drive` is where another camera looks that this one has to agree with. */
+    draw(renderer: WebGLRenderer, at: number, speed: number, seconds: number, delta: number, drive: Look | null = null) {
       renderer.getSize(screen);
       renderer.getDrawingBufferSize(drawing);
       const pixel = drawing.y / screen.y;
@@ -419,12 +424,19 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         aim.yaw = azimuthOf(wanted);
         aim.pitch = Math.max(6, elevationOf(wanted));
       }
-      eye.yaw += turnBetween(eye.yaw, aim.yaw) * jump;
-      eye.pitch += (aim.pitch - eye.pitch) * jump;
-      eye.fov += (aim.fov - eye.fov) * jump;
-      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
-      eye.shiftX += (shiftX - eye.shiftX) * jump;
-      eye.shiftY += (shiftY - eye.shiftY) * jump;
+      if (drive) {
+        [eye.yaw, eye.pitch, eye.fov] = [drive.azimuth, drive.elevation, drive.fov];
+        // From here on it goes by itself, to the usual height unless it follows something.
+        [aim.yaw, aim.pitch, aim.fov] = [drive.azimuth, restingPitch(), wideView()];
+        [eye.shiftX, eye.shiftY] = [0, 0];
+        age = 5;
+      }
+      eye.yaw += drive ? 0 : turnBetween(eye.yaw, aim.yaw) * jump;
+      eye.pitch += drive ? 0 : (aim.pitch - eye.pitch) * jump;
+      eye.fov += drive ? 0 : (aim.fov - eye.fov) * jump;
+      const [shiftX, shiftY] = !target ? [0, 0] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
+      eye.shiftX += drive ? 0 : (shiftX - eye.shiftX) * jump;
+      eye.shiftY += drive ? 0 : (shiftY - eye.shiftY) * jump;
       const shift = (one: PerspectiveCamera) => {
         one.aspect = screen.x / screen.y;
         one.updateProjectionMatrix();
@@ -567,6 +579,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       renderer.clear();
       renderer.render(backdrop, camera);
 
+      city.move(still ? 0 : seconds);
       city.light(sun, height, Math.max(drawnShare * 0.8, isFocused));
       camera.position.set(0, EYE, 0);
       [camera.near, camera.far] = [0.2, 3000];
@@ -662,9 +675,10 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       if (settings.target) setTarget(settings.target);
     },
     setTarget,
+    look: (): Look => ({ azimuth: MathUtils.euclideanModulo(eye.yaw, 360), elevation: eye.pitch, fov: eye.fov }),
     setLandmark(model_: Group | null, height = 0, width = 0) {
       city.clearLandmark();
-      if (model_) city.place(model_, height, width, azimuthOf(middleOfBelt(settings.place)) + (isTall() ? 12 : 27));
+      if (model_) city.place(model_, height, width, settings.place, landmarkAzimuth(azimuthOf(middleOfBelt(settings.place)), isTall()));
     },
     async load() {
       const read = async (name: string) => {

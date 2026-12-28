@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Locale } from "@/i18n/routing";
 import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
 import type { Kind, Layer as OrbitLayer } from "@/lib/kinds";
@@ -25,7 +25,7 @@ import { mayFollowPhone, nextNight, satellitesOver, useOver, usePasses, usePhone
 import { EyeIcon, Icon } from "./icons";
 import { SkyMap } from "./sky-map";
 import { SceneSurface } from "./surface";
-import type { Settings, SkyView as Engine, Target } from "./view";
+import type { Look, Settings, SkyView as Engine, Target } from "./view";
 
 /** The models come with three.js, which only a visitor with 3D downloads. */
 const craftModel = (craft: Parameters<typeof modelFor>[0]) => import("./models").then((module) => module.craftModel(craft));
@@ -53,6 +53,12 @@ export type SkyViewProps = {
   layer: OrbitLayer | null;
   /** The system or brand to show, by its id in `lib/groups`. */
   group?: string | null;
+  /** While it holds a direction, the view looks exactly there, for another camera that hands over to this one. */
+  drive?: RefObject<Look | null>;
+  /** Is kept at where the view looks. */
+  lookRef?: RefObject<Look | null>;
+  /** Called with the first picture. */
+  onReady?: () => void;
   /** Opens like an eye. Leave it out where something else leads into the view. */
   intro?: boolean;
 };
@@ -61,7 +67,7 @@ export type SkyViewProps = {
  * The sky as the visitor sees it from the roofs of their city, to be mounted inside another scene's page. It fills its
  * parent. Its controls stand in the bottom left corner, and what it says about the chosen satellite under the top bar.
  */
-export default function SkyView({ place, selected, member = null, onSelect, kind, layer, group = null, intro = false }: SkyViewProps) {
+export default function SkyView({ place, selected, member = null, onSelect, kind, layer, group = null, drive, lookRef, onReady, intro = false }: SkyViewProps) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const tScene = useTranslations("scene");
@@ -99,6 +105,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     [list],
   );
 
+  const allPositions = useMemo(() => groups.map(({ position }) => position), [groups]);
   const target = useMemo<Target | null>(() => {
     if (picked && picked.slug === selected && (member === null || picked.member === member)) return picked.target;
     if (member !== null) return { kind: "passer", id: member };
@@ -158,6 +165,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       drawn: !onlyEyes,
       layers: { belt: positions.length > 0 || !isFiltered, passers: true, stars: true, names: true },
       target,
+      allPositions,
       hasSignals: isNavigating,
       still,
       card: isWide ? "right" : "bottom",
@@ -184,7 +192,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, target, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -233,6 +241,10 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const sunHeight = useMemo(() => (moment === null ? null : elevationOf(sunDirection(frameAt(place, new Date(moment))))), [place, moment]);
   const visibleCount = seen?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
   const canDraw = webGl === true && !hasFailed;
+  const showReady = () => {
+    setIsReady(true);
+    onReady?.();
+  };
   const isEmpty = isFiltered && sky.state !== "loading" && positions.length === 0 && over !== null && allCount === 0;
 
   return (
@@ -241,7 +253,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && setPhone("off")}>
           <SceneErrorBoundary fallback={null} onFail={() => setHasFailed(true)}>
             <Suspense fallback={null}>
-              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} onReady={() => setIsReady(true)} />}
+              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} driveRef={drive} lookRef={lookRef} onReady={showReady} />}
             </Suspense>
           </SceneErrorBoundary>
           <div ref={labelsRef} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" />
@@ -269,7 +281,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
             onStep={isNavigating && up.length > 1 && chosenTrack ? step : null}
           />
         ) : (
-          <div className="flex max-w-lg flex-col items-center gap-1 rounded-sm bg-night/75 px-3 py-1 text-center text-sm empty:hidden">
+          <div className="flex max-w-lg flex-col items-center gap-1 rounded-sm bg-night/75 px-3 py-1 text-center text-sm has-[>p:only-child:empty]:hidden">
           <p role="status" className="empty:hidden">
             {isEmpty
               ? t("filterEmpty")

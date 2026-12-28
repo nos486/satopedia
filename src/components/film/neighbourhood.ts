@@ -11,28 +11,40 @@ import {
   IcosahedronGeometry,
   InstancedMesh,
   LatheGeometry,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   Object3D,
   PlaneGeometry,
+  RepeatWrapping,
+  Sprite,
+  SpriteMaterial,
   Vector2,
+  Vector3,
   type BufferGeometry,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { random } from "./random";
 import { box, paint, pictureOf } from "./shapes";
-import { setStage, toward, type Stage } from "./shots";
+import { placeLandmark, setStage, toward, type Stage } from "./shots";
 
 /* The quarter around the home, in metres: flat brick roofs, lit windows, and dishes that all look one way. */
 
 type Size = [number, number, number];
 
+const UP = new Vector3(0, 1, 0);
 const LOT = 13;
 const STREET = 8;
 const REACH = 9;
+/** How far the plain blocks of the rest of the town go. */
+const TOWN = 900;
+/** The visitor stands on the roof of the home, whose dish is behind them. */
+export const ROOF = 2 * 3.1;
 const WALLS = ["#a08367", "#8d7660", "#b39a7c", "#77695d", "#a99480", "#8a6a55"];
 const FLOOR = 3.1;
+/** How long a street is before its cars start again, in metres. */
+const STRETCH = 220;
 
 /** Where a row of houses stands: two rows back to back, then a street. */
 const rowAt = (row: number) => row * LOT + Math.floor((row + 1) / 2) * STREET;
@@ -57,6 +69,15 @@ function dishGeometry(): BufferGeometry {
     paint(arm, "#8d979c"),
     paint(new CylinderGeometry(0.07, 0.055, 0.2, 10).rotateX(Math.PI / 2).translate(0, 0, -0.72), "#ffffff"),
   ]);
+}
+
+/**
+ * Where a city's landmark stands for someone on the roof, in metres and in the direction they look first. It is
+ * drawn larger than it is, since it means more to them than the houses before it.
+ */
+export function landmarkFromRoof(stage: Stage, size: { height: number; width: number }, azimuth: number) {
+  const { at, scale } = placeLandmark({ ...stage, cameraAzimuth: azimuth - 184 }, size);
+  return { at, scale: scale * 1.55 };
 }
 
 export function createNeighbourhood() {
@@ -93,7 +114,7 @@ export function createNeighbourhood() {
         continue;
       }
       const isNear = Math.abs(row) < 2 && Math.abs(column) < 3;
-      const floors = isHome ? 2 : isNear ? 1 + Math.floor(next() * 1.7) : 1 + Math.floor(next() * 3.4);
+      const floors = isHome ? 2 : isNear ? 1 + Math.floor(next() * 1.7) : 1 + Math.floor(next() * 4.2);
       const top = floors * FLOOR;
       const width = LOT - between(0.15, 1.4);
       const depth = LOT - between(0.6, 2.4);
@@ -136,7 +157,7 @@ export function createNeighbourhood() {
       for (let i = 0; i < count; i++) {
         const dish = new Object3D();
         const size = isHome ? 1.9 : between(1, 1.45);
-        const spot = isHome ? [0, 1.4] : [between(-0.36, 0.36) * width, between(-0.1, 0.36) * depth];
+        const spot = isHome ? [2.6, -3.4] : [between(-0.36, 0.36) * width, between(-0.1, 0.36) * depth];
         dish.position.set(x + spot[0]!, top + size * 0.85, z + spot[1]!);
         dish.scale.setScalar(size);
         // Nobody aims perfectly.
@@ -175,12 +196,17 @@ export function createNeighbourhood() {
 
   // The rest of the town is plain blocks, too far away to show more.
   const blocks: { at: [number, number]; size: Size; shade: number }[] = [];
-  for (let row = -36; row <= 36; row++) {
-    for (let column = -36; column <= 36; column++) {
+  const towers: { x: number; top: number; z: number }[] = [];
+  for (let row = -52; row <= 52; row++) {
+    for (let column = -66; column <= 66; column++) {
       const [x, z] = [column * LOT + Math.floor(column / 6) * STREET, rowAt(row)];
       const away = Math.hypot(x, z);
-      if (away < 122 || away > 470 || next() < 0.12 + (away / 470) ** 3 * 0.8) continue;
-      blocks.push({ at: [x, z], size: [LOT - 1, FLOOR * (1 + Math.floor(next() ** 2 * 5)), LOT - 2], shade: between(0.6, 1) });
+      if (away < 122 || away > TOWN || next() < 0.08 + (away / TOWN) ** 3 * 0.6) continue;
+      // The farther away, the higher a house may be without hiding the sky.
+      const isTower = away > 170 && next() < 0.07;
+      const floors = isTower ? 6 + Math.floor(next() * (3 + away / 45)) : 1 + Math.floor(next() ** 2 * 6);
+      blocks.push({ at: [x, z], size: [LOT - 1, FLOOR * floors, LOT - 2], shade: between(0.6, 1) });
+      if (isTower && floors > 11) towers.push({ x, top: FLOOR * floors, z });
     }
   }
   const blockShape = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -197,11 +223,17 @@ export function createNeighbourhood() {
       }
     }
   });
-  const town = new InstancedMesh(
-    blockShape,
-    new MeshLambertMaterial({ emissive: "#ffffff", emissiveMap: lit }),
-    blocks.length,
-  );
+  lit.wrapT = RepeatWrapping;
+  const walls = new MeshLambertMaterial({ emissive: "#ffffff", emissiveMap: lit });
+  // Three floors to a picture, however high the house is. The foot of the wall keeps the dark corner of roofs.
+  walls.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <uv_vertex>",
+      `#include <uv_vertex>
+      vEmissiveMapUv = vec2(uv.x, uv.y < 0.01 && normal.y != 0.0 ? 0.002 : uv.y * floor(length(instanceMatrix[1].xyz) / ${(FLOOR * 3).toFixed(1)} + 1.0));`,
+    );
+  };
+  const town = new InstancedMesh(blockShape, walls, blocks.length);
   const block = new Object3D();
   blocks.forEach(({ at: [x, z], size, shade }, i) => {
     block.position.set(x, 0, z);
@@ -214,7 +246,6 @@ export function createNeighbourhood() {
   // The merge only takes shapes of one kind, and some of them come without an index.
   const plain = (parts: BufferGeometry[]) =>
     mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part)));
-  const houses = new Mesh(plain(solid), new MeshLambertMaterial({ vertexColors: true }));
   const panes = new Mesh(plain(windows), new MeshBasicMaterial({ vertexColors: true }));
   const bowls = new InstancedMesh(
     dishGeometry(),
@@ -251,36 +282,68 @@ export function createNeighbourhood() {
   });
   lamps.add(floorGlow, bulbs);
 
-  // Cars, each a body with a pair of lights and the light it throws ahead.
-  const cars = [
-    { row: 1, speed: 7.5, start: -20 },
-    { row: -1, speed: -6, start: 46 },
-    { row: 3, speed: -8, start: 10 },
-    { row: -3, speed: 7, start: -50 },
-  ].map(({ row, speed, start }) => {
-    const car = new Group();
-    const body = mergeGeometries([
-      box([4.2, 0.75, 1.7], [0, 0.3, 0], "#39454c"),
-      box([2.1, 0.6, 1.5], [-0.2, 1.05, 0], "#1c262b"),
-    ]);
-    car.add(new Mesh(body, new MeshLambertMaterial({ vertexColors: true })));
-    const lampOf = (color: string, x: number, size: number, isFlat: boolean, stretch = 1) => {
-      const lamp = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ ...light, color }));
-      if (isFlat) lamp.rotation.x = -Math.PI / 2;
-      else lamp.rotation.y = speed > 0 ? cameraTurn : cameraTurn + Math.PI;
-      lamp.position.set(x, isFlat ? 0.15 : 0.7, 0);
-      lamp.scale.set(size * stretch, size, 1);
-      if (!isFlat) lamp.material.side = DoubleSide;
-      car.add(lamp);
-    };
-    lampOf("#ffe9c0", 6.2, 5, true, 2);
-    lampOf("#fff1d6", 2.2, 2.2, false);
-    lampOf("#ff3d22", -2.2, 1.5, false);
-    car.rotation.y = speed > 0 ? 0 : Math.PI;
+  // Cars, each a body with a pair of lights and the light it throws ahead. All of them are drawn together.
+  const cars: { z: number; speed: number; start: number }[] = [];
+  for (let row = -REACH + 1; row <= REACH; row += 2) {
     const middle = (rowAt(row) + rowAt(row - 1)) / 2;
-    car.position.z = middle + Math.sign(speed) * 1.4;
-    return { car, speed, start };
+    for (const way of [1, -1]) {
+      const count = 2 + Math.floor(next() * 3);
+      const speed = way * between(5, 9);
+      for (let i = 0; i < count; i++) cars.push({ z: middle + way * 1.4, speed, start: (i / count) * STRETCH + between(-12, 12) });
+    }
+  }
+  const bodies = new InstancedMesh(
+    mergeGeometries([box([4.2, 0.75, 1.7], [0, 0.3, 0], "#ffffff"), box([2.1, 0.6, 1.5], [-0.2, 1.05, 0], "#6a747a")]),
+    new MeshLambertMaterial({ vertexColors: true }),
+    cars.length,
+  );
+  cars.forEach((_, i) => bodies.setColorAt(i, new Color(["#39454c", "#8f979a", "#c8c6bf", "#5b2b28", "#28405a"][Math.floor(next() * 5)])));
+  const beam = (color: string, shape: BufferGeometry) => {
+    const lamp = new InstancedMesh(shape, new MeshBasicMaterial({ ...light, color, side: DoubleSide }), cars.length);
+    lamps.add(lamp);
+    return lamp;
+  };
+  const upright = () => new PlaneGeometry(1, 1).rotateY(Math.PI / 2 + 0.35);
+  const beams = [
+    beam("#ffe9c0", new PlaneGeometry(10, 5).rotateX(-Math.PI / 2).translate(6.2, 0.15, 0)),
+    beam("#fff1d6", upright().scale(2.2, 2.2, 2.2).translate(2.2, 0.7, 0)),
+    beam("#ff3d22", upright().scale(1.5, 1.5, 1.5).translate(-2.2, 0.7, 0)),
+  ];
+  for (const one of [bodies, ...beams]) one.frustumCulled = false;
+
+  // Red lights on the high houses, an aircraft on its way, and smoke over a few roofs.
+  const glowing = (count: number, color: string) => {
+    const sprites = Array.from({ length: count }, () => new Sprite(new SpriteMaterial({ ...light, color })));
+    group.add(...sprites);
+    return sprites;
+  };
+  const beacons = glowing(Math.min(towers.length, 40), "#ff3524");
+  beacons.forEach((beacon, i) => beacon.position.set(towers[i]!.x, towers[i]!.top + 1.5, towers[i]!.z));
+  // A string of lamps around the roof of the home, hanging a little between its four poles.
+  const garland = glowing(32, "#ffc36b");
+  const [half, high] = [5.4, ROOF + 2.5];
+  garland.forEach((lamp, i) => {
+    const [side, share] = [Math.floor(i / 8), ((i % 8) + 0.5) / 8];
+    const at = new Vector3(MathUtils.lerp(-half, half, share), high - 0.55 * Math.sin(Math.PI * share), half).applyAxisAngle(UP, (side * Math.PI) / 2);
+    lamp.position.copy(at);
+    lamp.scale.setScalar(0.42);
   });
+  for (const x of [-half, half]) for (const z of [-half, half]) solid.push(box([0.05, 2.5, 0.05], [x, ROOF, z], "#59646a"));
+
+  const [wingLeft, wingRight, strobe] = glowing(3, "#ffffff") as [Sprite, Sprite, Sprite];
+  wingLeft.material.color.set("#ff4030");
+  wingRight.material.color.set("#4dff7a");
+  const smoke = Array.from({ length: 5 }, () => ({ x: between(-90, 90), z: between(-90, 90) }))
+    .filter(({ x, z }) => Math.hypot(x, z) > 35)
+    .flatMap((at) =>
+      Array.from({ length: 7 }, (_, i) => {
+        const puff = new Sprite(new SpriteMaterial({ map: glow, color: "#8d98a0", transparent: true, depthWrite: false, opacity: 0 }));
+        group.add(puff);
+        return { ...at, puff, start: i / 7 };
+      }),
+    );
+
+  const houses = new Mesh(plain(solid), new MeshLambertMaterial({ vertexColors: true }));
 
   // The street itself, fading out where the lights of the town take over.
   const ground = new Mesh(
@@ -315,8 +378,12 @@ export function createNeighbourhood() {
   // A little light from behind the camera, or every wall in the picture would be black.
   const fill = new DirectionalLight("#9dbfd0", 1.5);
   fill.position.copy(toward(cameraAzimuth - 50, 38));
-  group.add(ground, town, houses, panes, bowls, lamps, ...cars.map(({ car }) => car));
-  group.add(new HemisphereLight("#7ea3b8", "#7a5634", 1.25), dusk, fill);
+  group.add(ground, town, houses, panes, bowls, lamps, bodies);
+  const air = new HemisphereLight("#7ea3b8", "#7a5634", 1.25);
+  group.add(air, dusk, fill);
+  const lampsAt = new Map([floorGlow, bulbs, ...beams, ...garland].map(({ material }) => [material, material.color.clone()]));
+  const car = new Object3D();
+  let night = 1;
 
   return {
     group,
@@ -332,9 +399,49 @@ export function createNeighbourhood() {
       });
       bowls.instanceMatrix.needsUpdate = true;
     },
+    /**
+     * The light of a moment, for a Sun in this direction and this many degrees high. Without it, it is dusk.
+     * `share` darkens the whole town, so that what is drawn over it stands out.
+     */
+    light(sun: Vector3, height: number, share = 1) {
+      const day = MathUtils.smoothstep(height, -5, 12);
+      const isDusk = MathUtils.smoothstep(height, -16, -4) * (1 - MathUtils.smoothstep(height, 2, 14));
+      night = 1 - MathUtils.smoothstep(height, -6, 3);
+      dusk.position.copy(sun).applyAxisAngle(UP, -group.rotation.y);
+      dusk.intensity = MathUtils.smoothstep(height, -1, 8) * 3 * share;
+      dusk.color.setRGB(1, MathUtils.lerp(0.62, 0.95, day), MathUtils.lerp(0.36, 0.86, day));
+      fill.intensity = (0.35 + 0.35 * isDusk) * share;
+      air.color.set("#4d6478").lerp(new Color("#cfe2ee"), day);
+      air.groundColor.set("#6e4a34").lerp(new Color("#8a7a68"), day);
+      air.intensity = (1 + 1.1 * day + 0.6 * isDusk) * share;
+      walls.emissiveIntensity = night;
+      panes.material.color.setScalar(0.1 + 0.9 * night);
+      ground.material.color.setScalar(1 + 5 * day);
+      for (const [material, color] of lampsAt) material.color.copy(color).multiplyScalar(night);
+    },
     move(seconds: number) {
-      for (const { car, speed, start } of cars) {
-        car.position.x = ((((start + speed * seconds + 110) % 220) + 220) % 220) - 110;
+      cars.forEach(({ z, speed, start }, i) => {
+        car.position.set(MathUtils.euclideanModulo(start + speed * seconds, STRETCH) - STRETCH / 2, 0, z);
+        car.rotation.y = speed > 0 ? 0 : Math.PI;
+        car.updateMatrix();
+        for (const one of [bodies, ...beams]) one.setMatrixAt(i, car.matrix);
+      });
+      for (const one of [bodies, ...beams]) one.instanceMatrix.needsUpdate = true;
+      beacons.forEach((beacon, i) => beacon.scale.setScalar(5 * night * Math.max(0, Math.sin(seconds * 2.2 + i)) ** 3 + 0.01));
+      // It crosses the sky in two minutes, far behind the roofs, and the next one follows.
+      const along = MathUtils.euclideanModulo(seconds / 120, 1);
+      const at = new Vector3(MathUtils.lerp(-3200, 3200, along), 620 + 260 * along, 1700);
+      wingLeft.position.copy(at).add(new Vector3(0, 0, -9));
+      wingRight.position.copy(at).add(new Vector3(0, 0, 9));
+      strobe.position.copy(at);
+      wingLeft.scale.setScalar(16);
+      wingRight.scale.setScalar(16);
+      strobe.scale.setScalar(MathUtils.euclideanModulo(seconds, 1.3) < 0.09 ? 60 : 9);
+      for (const { x, z, puff, start } of smoke) {
+        const age = MathUtils.euclideanModulo(seconds / 14 + start, 1);
+        puff.position.set(x + age * 9, 9 + age * 17, z + age * 3);
+        puff.scale.setScalar(1.5 + age * 9);
+        puff.material.opacity = 0.16 * Math.sin(Math.PI * age) * (1 - 0.5 * night);
       }
     },
   };
