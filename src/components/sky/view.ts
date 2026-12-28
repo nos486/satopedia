@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   Color,
   DirectionalLight,
   Group,
@@ -6,6 +7,7 @@ import {
   MathUtils,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
   Scene,
@@ -16,7 +18,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import { look } from "@/lib/look";
-import { angleBetween, azimuthOf, elevationOf, toward, unit, type Vec } from "@/lib/sky/directions";
+import { angleBetween, azimuthOf, elevationOf, scaled, toward, unit, type Vec } from "@/lib/sky/directions";
 import { frameAt, heavensAt, starVector, turnToSky, type Frame, type Heavens, type Planet, type Point } from "@/lib/sky/heavens";
 import { famousName, NAMED_FIGURES, NAMED_STARS, type FigureName, type StarName } from "@/lib/sky/names";
 import { sight, visibilityOf, type Sighting, type Track } from "@/lib/sky/passers";
@@ -43,6 +45,8 @@ export type Settings = {
   drawn: boolean;
   layers: Record<Layer, boolean>;
   target: Target | null;
+  /** Draws what a receiver hears from the satellites in `tracks`: all of them, or only the chosen one brightly. */
+  hasSignals: boolean;
   /** No movement that the visitor did not ask for. */
   still: boolean;
   /** Where the details card is, so that the model stands beside it. */
@@ -76,12 +80,31 @@ const PLANET_TINTS: Record<Planet, Color> = {
   saturn: new Color("#f5dca0"),
 };
 const TRAILS = 14;
+const SIGNALS = 48;
+const SIGNAL_POINTS = 24;
 const TRAIL_STEP = 15_000;
 const MINUTE = 60_000;
 
 const closer = (delta: number, pace: number) => 1 - Math.exp(-delta * pace);
 /** The shorter way around between two azimuths. */
 const turnBetween = (from: number, to: number) => MathUtils.euclideanModulo(to - from + 180, 360) - 180;
+
+/** A phone that lies in the hand, 15 cm long, with a map on its screen. */
+function createPhone(): Group {
+  const phone = new Group();
+  const part = (size: [number, number, number], at: [number, number, number], color: string) => {
+    const mesh = new Mesh(new BoxGeometry(...size), new MeshBasicMaterial({ color }));
+    mesh.position.set(...at);
+    phone.add(mesh);
+  };
+  part([0.078, 0.158, 0.008], [0, 0, 0], "#1d262b");
+  part([0.071, 0.15, 0.001], [0, 0, 0.0045], "#bcd3c6");
+  part([0.071, 0.008, 0.001], [0, 0, 0.0052], "#f3ead2");
+  part([0.009, 0.15, 0.001], [0, 0, 0.0052], "#f3ead2");
+  part([0.026, 0.03, 0.001], [0.018, -0.03, 0.0052], "#8fb99a");
+  part([0.011, 0.011, 0.002], [0, 0, 0.0058], "#2f7fd6");
+  return phone;
+}
 
 export function createSkyView(holder: HTMLElement, first: Settings) {
   let settings = first;
@@ -93,6 +116,13 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   const belt = createRibbon(200, "#f0b23e", "belt");
   const path = createRibbon(260, "#ffe3a3", "path");
   const trails = Array.from({ length: TRAILS }, () => createRibbon(16, "#bfe6ff", "trail"));
+  // The phone in the visitor's hand, and what it hears. In front of the roofs, since it is nearer.
+  const signals = Array.from({ length: SIGNALS }, () => createRibbon(SIGNAL_POINTS, "#8fe3c8", "signal"));
+  const hand = new Scene();
+  hand.add(...signals.map((signal) => signal.mesh));
+  const phone = createPhone();
+  const nearby = new Scene();
+  nearby.add(phone);
   const heavenly = new Group(); // turns with the stars
   heavenly.matrixAutoUpdate = false;
   const backdrop = new Scene();
@@ -274,6 +304,46 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     path.set(line);
   }
 
+  /** Lines from the phone at the foot of the picture to every satellite that is up. */
+  function drawSignals(renderer: WebGLRenderer, target: Target | null, seconds: number, focus: number) {
+    // As large and as low in the picture at every zoom.
+    const half = Math.tan((eye.fov / 2) * MathUtils.DEG2RAD);
+    const below = Math.atan((eye.shiftY + 0.56) * half) * MathUtils.RAD2DEG;
+    const from = scaled(toward(eye.yaw, eye.pitch - below), 0.46 / half);
+    let used = 0;
+    for (const { track, now } of moving) {
+      if (!now || now[1] <= 0 || used === SIGNALS) continue;
+      const to = unit(now);
+      const signal = signals[used++]!;
+      const isChosen = target?.kind === "passer" && target.id === track.id;
+      // Straight in space: from the hand on, ever nearer to the direction of the satellite.
+      signal.set(
+        Array.from({ length: SIGNAL_POINTS }, (_, i) => {
+          const share = i / (SIGNAL_POINTS - 1);
+          const far = share / (1.02 - share);
+          return unit([from[0] + to[0] * far, from[1] + to[1] * far, from[2] + to[2] * far]);
+        }),
+        (i) => i / (SIGNAL_POINTS - 1),
+      );
+      signal.uniforms.uTime.value = seconds + used * 0.37;
+      signal.uniforms.uScreen.value.copy(screen);
+      signal.uniforms.uWidth.value = isChosen ? 11 : 7;
+      signal.uniforms.uFade.value = isChosen ? 1.4 : target ? 0.35 - focus * 0.2 : 0.9;
+    }
+    for (const signal of signals.slice(used)) signal.uniforms.uFade.value = 0;
+    phone.position.set(...from);
+    phone.lookAt(0, 0.05, 0);
+    camera.position.set(0, 0, 0);
+    renderer.clearDepth();
+    camera.near = 0.1;
+    camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[8] = -eye.shiftX;
+    camera.projectionMatrix.elements[9] = -eye.shiftY;
+    camera.updateMatrixWorld();
+    renderer.render(nearby, camera);
+    renderer.render(hand, camera);
+  }
+
   function directionOf(target: Target): Vec | null {
     if (target.kind === "belt") {
       const { azimuth, elevation } = look(settings.place.lat, settings.place.lon, target.position);
@@ -352,7 +422,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       eye.yaw += turnBetween(eye.yaw, aim.yaw) * jump;
       eye.pitch += (aim.pitch - eye.pitch) * jump;
       eye.fov += (aim.fov - eye.fov) * jump;
-      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.5] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
+      const [shiftX, shiftY] = !target ? [0, lift()] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
       eye.shiftX += (shiftX - eye.shiftX) * jump;
       eye.shiftY += (shiftY - eye.shiftY) * jump;
       const shift = (one: PerspectiveCamera) => {
@@ -508,6 +578,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       shift(camera);
       camera.updateMatrixWorld();
 
+      if (settings.hasSignals) drawSignals(renderer, target, still ? 0 : seconds, isFocused);
+
       if (model) {
         const hasArrived = still || !wanted || angleBetween(toward(eye.yaw, eye.pitch), isUp ? wanted : toward(aim.yaw, aim.pitch)) < 9;
         if (hasArrived) growth += (1 - growth) * (still ? 1 : closer(delta, 2.6));
@@ -610,7 +682,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       loading++;
       labels.clear();
       dropModel();
-      for (const scene of [backdrop, city.scene, close]) disposeOf(scene);
+      for (const scene of [backdrop, city.scene, close, hand, nearby]) disposeOf(scene);
     },
   };
 }
