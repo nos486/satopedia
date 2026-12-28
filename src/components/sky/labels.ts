@@ -18,6 +18,32 @@ const TONES: Record<Label["tone"], string> = {
   wind: "font-bold text-ink [text-shadow:0_0_8px_#0c1216]",
 };
 
+/** An arrow at the edge of the picture, toward something outside it, with how many degrees away that is. */
+export function createPointer(holder: HTMLElement) {
+  const arrow = document.createElement("div");
+  arrow.className = "absolute top-1/2 left-1/2 -m-5 size-10 bg-signal [clip-path:polygon(50%_0,100%_100%,50%_72%,0_100%)]";
+  const away = document.createElement("bdi");
+  away.className = "absolute top-1/2 left-1/2 -mt-3 -ml-6 w-12 rounded-sm bg-night/80 text-center text-sm font-bold leading-6 text-signal";
+  return {
+    /** `angle` is clockwise from the top of the picture. Null takes the arrow away. */
+    draw(angle: number | null, degrees: number, radius: number) {
+      if (angle === null) {
+        arrow.remove();
+        away.remove();
+        return;
+      }
+      if (!arrow.isConnected) {
+        holder.appendChild(arrow);
+        holder.appendChild(away);
+      }
+      const at = (distance: number) => `translate(${(Math.sin(angle) * distance).toFixed(1)}px, ${(-Math.cos(angle) * distance).toFixed(1)}px)`;
+      arrow.style.transform = `${at(radius)} rotate(${angle.toFixed(3)}rad)`;
+      away.style.transform = at(radius - 42);
+      away.textContent = `${Math.round(degrees)}°`;
+    },
+  };
+}
+
 /** Names in the page itself, on top of the picture. Names that would cover a more important one stay away. */
 export function createLabels(holder: HTMLElement) {
   const shown = new Map<string, { element: HTMLElement; width: number; look: string }>();

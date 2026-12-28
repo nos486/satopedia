@@ -414,6 +414,14 @@
       "normal": "Normal speed",
       "deviceClock": "your device's clock"
     },
+    "sun": "Sun",
+    "camera": {
+      "find": "Find it with my camera",
+      "start": "Show it over my camera",
+      "stop": "Turn the camera off",
+      "failed": "The camera did not open. Allow it for this site in the browser's settings and try again.",
+      "hint": "If the marks are a little off, drag them with a finger until the Sun or the Moon has its mark. The picture never leaves your phone."
+    },
     "phone": {
       "start": "Hold your phone up to the sky",
       "stop": "Stop following the phone",

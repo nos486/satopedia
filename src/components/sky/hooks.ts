@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { azimuthOf, elevationOf } from "@/lib/sky/directions";
+import { elevationOf } from "@/lib/sky/directions";
 import { frameAt, sunDirection } from "@/lib/sky/heavens";
 import { famousName } from "@/lib/sky/names";
 import { sight, visibilityOf, visiblePasses, type Pass, type Sighting, type Track, type Visibility } from "@/lib/sky/passers";
-import { phoneDirection } from "@/lib/sky/phone";
+import { compassError, heldPhone } from "@/lib/sky/phone";
 import { above, STEP_MS, type Swarm } from "@/lib/sky/swarm";
 import type { Place } from "@/state/observer";
 import { isLive, liveClock, startAt, timeOf, type Clock } from "./clock";
@@ -114,34 +114,41 @@ export function usePasses(tracks: readonly Track[], place: Place): Pass[] | null
 }
 
 /** Turns the view with the phone while `isOn`. */
-export function usePhone(isOn: boolean, viewRef: React.RefObject<SkyView | null>, onFail: () => void) {
+export function usePhone(isOn: boolean, { lat, lon }: Place, viewRef: React.RefObject<SkyView | null>, onFail: () => void) {
   const fail = useRef(onFail);
   useEffect(() => void (fail.current = onFail));
   useEffect(() => {
     if (!isOn) return;
     let hasAngles = false;
+    // Phones count from the north of the compass, which is 5 degrees off in Tehran and 13 in New York.
+    let error = 0;
+    void compassError({ lat, lon }, new Date()).then(
+      (found) => (error = found),
+      () => {},
+    );
     const follow = (event: DeviceOrientationEvent) => {
       const heading = (event as { webkitCompassHeading?: number }).webkitCompassHeading;
       const { beta, gamma } = event;
       const alpha = heading === undefined ? (event.absolute ? event.alpha : null) : 360 - heading;
       if (alpha === null || beta === null || gamma === null) return;
       hasAngles = true;
-      const direction = phoneDirection(alpha, beta, gamma);
-      viewRef.current?.point(azimuthOf(direction), elevationOf(direction));
+      viewRef.current?.hold(heldPhone(alpha - error, beta, gamma, window.screen.orientation?.angle ?? 0));
     };
     const name = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
     window.addEventListener(name as "deviceorientation", follow);
     const timer = setTimeout(() => !hasAngles && fail.current(), 2500);
+    const release = () => viewRef.current?.hold(null);
     return () => {
+      release();
       window.removeEventListener(name as "deviceorientation", follow);
       clearTimeout(timer);
     };
-  }, [isOn, viewRef]);
+  }, [isOn, lat, lon, viewRef]);
 }
 
-/** Asks for the phone's sensors where the phone wants the visitor to agree first. */
+/** Asks for the phone's sensors, its compass among them, where the visitor has to agree first. */
 export async function mayFollowPhone(): Promise<boolean> {
-  const event = window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined;
+  const event = window.DeviceOrientationEvent as unknown as { requestPermission?: (absolute: boolean) => Promise<string> } | undefined;
   if (!event) return false;
-  return !event.requestPermission || (await event.requestPermission().catch(() => "denied")) === "granted";
+  return !event.requestPermission || (await event.requestPermission(true).catch(() => "denied")) === "granted";
 }

@@ -19,6 +19,7 @@ import { useSwarm } from "@/state/swarm";
 import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
 import { Slider } from "../ui";
+import { CameraPicture, useCamera } from "./camera";
 import { atSpeed, liveClock, startAt, timeOf } from "./clock";
 import { Eyelids } from "./eyelids";
 import { mayFollowPhone, nextNight, satellitesOver, useOver, usePasses, usePhone, useSkyClock } from "./hooks";
@@ -87,11 +88,16 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const [onlyEyes, setOnlyEyes] = useState(false);
   const [open, setOpen] = useState<"time" | "passes" | null>(null);
   const [phone, setPhone] = useState<"off" | "on" | "failed">("off");
+  const [pictureSize, setPictureSize] = useState<Settings["picture"]>(null);
+  const [isCameraRefused, setIsCameraRefused] = useState(false);
   const [isWide, setIsWide] = useState(true);
   /** What the visitor tapped. A page can stand for many satellites, and the Moon has none. */
   const [picked, setPicked] = useState<{ target: Target; slug: string | null; member: number | null } | null>(null);
   const viewRef = useRef<Engine | null>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const camera = useCamera(() => setPhone("off"));
+  const picture = camera.stream ? pictureSize : null;
   const { clockRef, now, ahead, live, speed, setClock } = useSkyClock();
 
   useEffect(() => {
@@ -111,6 +117,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
 
   const allPositions = useMemo(() => groups.map(({ position }) => position), [groups]);
   const target = useMemo<Target | null>(() => {
+    if (picked && camera.stream) return picked.target;
     if (picked && picked.slug === selected && (member === null || picked.member === member)) return picked.target;
     if (member !== null) return { kind: "passer", id: member };
     if (!selected) return null;
@@ -119,7 +126,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     // Of a fleet no single one is meant.
     const index = swarm?.slugs.indexOf(selected) ?? -1;
     return swarm && index >= 0 && swarm.slugs.indexOf(selected, index + 1) < 0 ? { kind: "passer", id: swarm.ids[index]! } : null;
-  }, [picked, selected, member, groups, swarm]);
+  }, [picked, camera.stream, selected, member, groups, swarm]);
 
   const shownGroups = useMemo(
     () =>
@@ -171,6 +178,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       target,
       allPositions,
       hasSignals: isNavigating,
+      picture,
       still,
       card: isWide ? "top" : "bottom",
       middle,
@@ -186,6 +194,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       },
       text: {
         wind: (azimuth) => tWind(windOf(azimuth)),
+        sun: t("sun"),
         star: (name) => t(`stars.${name}`),
         figure: (name) => t(`figures.${name}`),
         world: (name) => t(`planets.${name}`),
@@ -197,7 +206,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, still, isWide, middle, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, picture, still, isWide, middle, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -207,7 +216,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const passes = usePasses(famous, place);
 
   function choose(next: Target | null) {
-    if (phone === "on") setPhone("off");
+    if (phone === "on" && !camera.stream) setPhone("off");
     setOpen(null);
     let slug: string | null = null;
     if (next?.kind === "belt") slug = shownGroups.find(({ position }) => position === next.position)?.satellites[0]?.slug ?? null;
@@ -217,6 +226,8 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       if (slug && swarm.slugs.indexOf(slug) !== swarm.slugs.lastIndexOf(slug)) number = next.id;
     }
     setPicked(next && { target: next, slug, member: number });
+    // The page about it would cover the camera's picture.
+    if (camera.stream && next) return;
     if (slug !== selected || number !== member) onSelect(slug, number);
   }
 
@@ -231,12 +242,33 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     choose({ kind: "passer", id: pass.id });
   }
 
-  usePhone(phone === "on", viewRef, () => setPhone("failed"));
+  usePhone(phone === "on", place, viewRef, () => {
+    camera.stop();
+    setPhone("failed");
+  });
   async function togglePhone() {
     if (phone === "on") return setPhone("off");
     const isAllowed = await mayFollowPhone();
     choose(null);
     setPhone(isAllowed ? "on" : "failed");
+  }
+
+  /** The camera shows the real sky, so the marks on it have to be those of this moment and of this direction. */
+  async function toggleCamera(find: Target | null = null) {
+    setIsCameraRefused(false);
+    if (camera.stream) {
+      camera.stop();
+      return setPhone("off");
+    }
+    if (!(await mayFollowPhone())) return setPhone("failed");
+    if (!(await camera.start())) return setIsCameraRefused(true);
+    setOpen(null);
+    setClock(liveClock());
+    setPhone("on");
+    if (!find) return;
+    // From here on the camera leads to it, without the page about it.
+    setPicked({ target: find, slug: null, member: null });
+    onSelect(null);
   }
 
   const clockText = useMemo(
@@ -260,10 +292,11 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   return (
     <div role="region" aria-label={t("title")} className="absolute inset-0 overflow-hidden bg-night">
       {canDraw ? (
-        <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && setPhone("off")}>
+        <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && !camera.stream && setPhone("off")}>
+          {camera.stream && <CameraPicture stream={camera.stream} videoRef={videoRef} onSize={setPictureSize} />}
           <SceneErrorBoundary fallback={null} onFail={fail}>
             <Suspense fallback={null}>
-              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} driveRef={drive} lookRef={lookRef} onReady={showReady} />}
+              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} videoRef={videoRef} driveRef={drive} lookRef={lookRef} onReady={showReady} />}
             </Suspense>
           </SceneErrorBoundary>
           <div ref={labelsRef} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" />
@@ -286,12 +319,14 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
             at={now}
             track={chosenTrack}
             passes={passes}
-            name={chosenTrack && (!selected || (picked?.member ?? member) !== null) ? passerName(chosenTrack) : null}
-            onClose={selected && !chosenTrack ? null : () => choose(null)}
+            name={camera.stream && target.kind === "belt" ? settings.text.position(target.position) : chosenTrack && (camera.stream !== null || !selected || (picked?.member ?? member) !== null) ? passerName(chosenTrack) : null}
+            onClose={selected && !chosenTrack && !camera.stream ? null : () => choose(null)}
+            onFind={canDraw && !camera.stream ? () => toggleCamera(target) : null}
             onStep={isNavigating && up.length > 1 && chosenTrack ? step : null}
           />
         ) : (
           <div className="flex max-w-lg flex-col items-center gap-1 rounded-sm bg-night/75 px-3 py-1 text-center text-sm has-[>p:only-child:empty]:hidden">
+          {camera.stream && !isNavigating && <p>{t("camera.hint")}</p>}
           <p role="status" className="empty:hidden">
             {isEmpty
               ? t("filterEmpty")
@@ -389,12 +424,22 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
             )}
           </Panel>
         )}
+        {isCameraRefused && (
+          <p role="status" className="w-64 rounded-sm bg-night/90 p-2 text-sm text-muted">
+            {t("camera.failed")}
+          </p>
+        )}
         {phone === "failed" && (
           <p role="status" className="w-64 rounded-sm bg-night/90 p-2 text-sm text-muted">
             {t("phone.failed")}
           </p>
         )}
         {canDraw && (
+          <Tool className="hidden pointer-coarse:inline-flex" label={camera.stream ? t("camera.stop") : t("camera.start")} pressed={camera.stream !== null} onClick={() => toggleCamera()}>
+            <Icon name="camera" />
+          </Tool>
+        )}
+        {canDraw && !camera.stream && (
           <Tool className="hidden pointer-coarse:inline-flex" label={phone === "on" ? t("phone.stop") : t("phone.start")} pressed={phone === "on"} onClick={togglePhone}>
             <Icon name="phone" />
           </Tool>
@@ -462,7 +507,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 /** Whether the visitor can see the chosen thing with their own eyes, and where to look. `name` is for what has no page. */
-function Seen({ target, place, at, track, passes, name, onClose, onStep }: { target: Target; place: Place; at: number | null; track: Track | null; passes: Pass[] | null; name: string | null; onClose: (() => void) | null; onStep: ((by: 1 | -1) => void) | null }) {
+function Seen({ target, place, at, track, passes, name, onClose, onFind, onStep }: { target: Target; place: Place; at: number | null; track: Track | null; passes: Pass[] | null; name: string | null; onClose: (() => void) | null; onFind: (() => void) | null; onStep: ((by: 1 | -1) => void) | null }) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const locale = useLocale();
@@ -517,6 +562,12 @@ function Seen({ target, place, at, track, passes, name, onClose, onStep }: { tar
             {DOT}
             {t("aboveHorizon", { height: isolate(formatAngle(where.elevation, 0)) })}
           </p>
+        )}
+        {onFind && where && where.elevation > 0 && (
+          <button type="button" onClick={onFind} className={`${button} mt-2 hidden gap-2 pointer-coarse:inline-flex`}>
+            <Icon name="camera" />
+            {t("camera.find")}
+          </button>
         )}
         {onStep && signal && (
           <>
