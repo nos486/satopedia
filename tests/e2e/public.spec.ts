@@ -108,7 +108,7 @@ test("the scene filters by kind, layer, horizon and name, and keeps the city in 
   await openFinder(page);
   for (const name of ["South Sat", "West Sat", "Rain Sat", "Test Fleet", "Lone GPS"]) await expect(list(page)).toContainText(name);
   const lowest = finder(page).getByRole("radio", { name: /^Lowest layer/ });
-  await expect(finder(page).locator("label", { has: lowest })).toContainText("5,000");
+  await expect(finder(page).locator("label").filter({ hasText: "Lowest layer" })).toContainText("5,000");
 
   await finder(page).getByRole("radio", { name: "Weather" }).check({ force: true });
   await expect(list(page).getByRole("button")).toHaveText([/Rain Sat/]);
@@ -150,7 +150,7 @@ test("everything about a satellite opens beside the scene, at an address of its 
   await expect(file(page)).toContainText("Maker");
   await chooseCity(page, "Tehran");
   await expect(file(page)).toContainText("47.");
-  await file(page).getByRole("button", { name: "Close" }).click();
+  await file(page).getByRole("button", { name: "Close", exact: true }).click();
   await expect(page).toHaveURL("/en");
   await expect(file(page)).toHaveCount(0);
   await list(page).getByRole("button", { name: /Test Fleet/ }).click();
