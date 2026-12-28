@@ -7,6 +7,7 @@ import { requireAdmin } from "@/server/session";
 const links = [
   { href: "/admin", label: text.nav.home },
   { href: "/admin/satellites", label: text.nav.satellites },
+  { href: "/admin/coverage", label: text.nav.coverage },
   { href: "/admin/transponders", label: text.nav.transponders },
   { href: "/admin/drafts", label: text.nav.drafts },
   { href: "/admin/sync", label: text.nav.sync },

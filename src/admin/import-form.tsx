@@ -9,6 +9,7 @@ import { Button, Ltr, Notice, Select, Table } from "./ui";
 const KINDS = [
   { value: "transponders", label: text.nav.transponders },
   { value: "satellites", label: text.nav.satellites },
+  { value: "coverage", label: text.nav.coverage },
 ];
 const SHOWN_ROWS = 100;
 

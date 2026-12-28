@@ -1,10 +1,11 @@
 import { getDb } from "@/db";
-import { exportSatellites, exportTransponders } from "@/server/csv";
+import { exportCoverage, exportSatellites, exportTransponders } from "@/server/csv";
 import { denyApiAccess } from "@/server/session";
 
 const exporters: Record<string, typeof exportSatellites> = {
   satellites: exportSatellites,
   transponders: exportTransponders,
+  coverage: exportCoverage,
 };
 
 export async function GET(_request: Request, { params }: { params: Promise<{ kind: string }> }) {

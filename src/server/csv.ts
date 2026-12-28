@@ -2,21 +2,23 @@ import { randomUUID, createHash } from "node:crypto";
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
 import type { Db } from "@/db";
-import { satellites, transponders } from "@/db/schema";
+import { coverage, satellites, transponders } from "@/db/schema";
+import { formatNetwork } from "@/lib/coverage";
 import {
   applyChanges,
   changedFields,
   isOneOf,
   loadTransponders,
   type Change,
+  type Coverage,
   type Satellite,
   type Transponder,
 } from "./changes";
 import { compare, identityOf } from "./sync/identity";
 import { DUPLICATE_RANGE_MHZ } from "./transponders";
-import { invalidFields, satelliteFields, slugSchema, transponderFields } from "./validation";
+import { coverageFields, invalidFields, satelliteFields, slugSchema, transponderFields } from "./validation";
 
-export type ImportKind = "satellites" | "transponders";
+export type ImportKind = "satellites" | "transponders" | "coverage";
 
 const TRANSPONDER_COLUMNS = {
   orbital_position: "orbitalPosition",
@@ -58,14 +60,40 @@ const SATELLITE_COLUMNS = {
   verified_at: "verifiedAt",
 } as const;
 
+const COVERAGE_COLUMNS = {
+  positions: "positions",
+  area_en: "areaEn",
+  area_fa: "areaFa",
+  countries: "countries",
+  tv_channels: "tvChannels",
+  hd_channels: "hdChannels",
+  radio_stations: "radioStations",
+  homes_millions: "homesMillions",
+  viewers_millions: "viewersMillions",
+  networks: "networks",
+  platforms: "platforms",
+  visible: "visible",
+  source: "sourceName",
+  source_url: "sourceUrl",
+  as_of: "asOf",
+} as const;
+
+const COLUMNS: Record<ImportKind, Record<string, string>> = {
+  satellites: SATELLITE_COLUMNS,
+  transponders: TRANSPONDER_COLUMNS,
+  coverage: COVERAGE_COLUMNS,
+};
+
 const REQUIRED: Record<ImportKind, string[]> = {
   satellites: ["slug", "name_en", "operator", "orbital_position"],
   transponders: ["orbital_position", "frequency_mhz", "polarization", "symbol_rate_ks", "system"],
+  coverage: ["id", "positions", "area_en"],
 };
 // Known columns that an import reads but does not take over. New rows are always drafts.
 const INFORMATIONAL: Record<ImportKind, string[]> = {
   satellites: ["locked_fields"],
   transponders: ["band", "status"],
+  coverage: ["locked_fields", "satellites"],
 };
 
 export type Problem =
@@ -123,14 +151,12 @@ export async function planImport(db: Db, kind: ImportKind, text: string): Promis
   if (file.rows.length === 0) return { ok: false, reason: "empty" };
 
   const changes = new Map<number, Change>();
-  const rows =
-    kind === "satellites"
-      ? await planSatellites(db, file.rows, changes)
-      : await planTransponders(db, file.rows, changes);
+  const plan = { satellites: planSatellites, transponders: planTransponders, coverage: planCoverage }[kind];
+  const rows = await plan(db, file.rows, changes);
 
   const known = [
     kind === "satellites" ? "slug" : "id",
-    ...Object.keys(kind === "satellites" ? SATELLITE_COLUMNS : TRANSPONDER_COLUMNS),
+    ...Object.keys(COLUMNS[kind]),
     ...INFORMATIONAL[kind],
   ];
   return {
@@ -219,11 +245,52 @@ async function planSatellites(db: Db, rows: Row[], changes: Map<number, Change>)
       changes.set(line, { entity: "satellite", before, after: { slug: key, ...parsed.data, lockedFields: [] } });
       return { line, kind: "new", label, changes: [], similar: similar.map((row) => row.nameEn), lockedFields: [] };
     }
-    const after: Satellite = { ...before, ...parsed.data };
-    const locked = changedFields(before, after).filter((field) => before.lockedFields.includes(field));
-    for (const field of locked) Object.assign(after, { [field]: before[field as keyof Satellite] });
+    const { after, locked } = keepLocked<Satellite>(before, { ...before, ...parsed.data });
     const differences = describe(before, after);
     if (differences.length > 0) changes.set(line, { entity: "satellite", before, after });
+    return {
+      line,
+      kind: differences.length > 0 ? "changed" : "same",
+      label,
+      changes: differences,
+      similar: [],
+      lockedFields: locked,
+    };
+  });
+}
+
+/** `after` without the changes to fields that an admin locked, and the names of those fields. */
+function keepLocked<T extends { lockedFields: string[] }>(before: T, after: T): { after: T; locked: string[] } {
+  const locked = changedFields(before, after).filter((field) => before.lockedFields.includes(field));
+  const kept = Object.fromEntries(locked.map((field) => [field, before[field as keyof T]]));
+  return { after: { ...after, ...kept }, locked };
+}
+
+async function planCoverage(db: Db, rows: Row[], changes: Map<number, Change>): Promise<PlannedRow[]> {
+  const saved = new Map((await db.select().from(coverage)).map((row) => [row.id, row]));
+  const seen = new Map<string, number>();
+
+  return rows.map(({ line, cells }) => {
+    const label = `${cells.positions}° ${cells.area_en}`;
+    const id = slugSchema.safeParse(cells.id);
+    if (!id.success) return badRow(line, label, { type: "invalid", fields: ["id"] });
+    const firstLine = seen.get(id.data);
+    if (firstLine !== undefined) return badRow(line, label, { type: "repeated", line: firstLine });
+    seen.set(id.data, line);
+
+    const before = saved.get(id.data) ?? null;
+    const parsed = coverageFields.safeParse({
+      ...(before ?? { visible: true, sourceName: "CSV" }),
+      ...filledCells(cells, COVERAGE_COLUMNS),
+    });
+    if (!parsed.success) return badRow(line, label, { type: "invalid", fields: invalidFields(parsed.error) });
+    if (!before) {
+      changes.set(line, { entity: "coverage", before, after: { id: id.data, ...parsed.data, lockedFields: [] } });
+      return { line, kind: "new", label, changes: [], similar: [], lockedFields: [] };
+    }
+    const { after, locked } = keepLocked<Coverage>(before, { ...before, ...parsed.data });
+    const differences = describe(before, after);
+    if (differences.length > 0) changes.set(line, { entity: "coverage", before, after });
     return {
       line,
       kind: differences.length > 0 ? "changed" : "same",
@@ -353,6 +420,23 @@ export async function exportTransponders(db: Db): Promise<string> {
   return toCsv(
     ["id", ...columns.map(([column]) => column), "status"],
     rows.map((row) => [row.id, ...columns.map(([, field]) => row[field]), row.status]),
+  );
+}
+
+export async function exportCoverage(db: Db): Promise<string> {
+  const rows = await db.select().from(coverage).orderBy(coverage.id);
+  const columns = Object.entries(COVERAGE_COLUMNS);
+  return toCsv(
+    ["id", ...columns.map(([column]) => column), "locked_fields"],
+    rows.map((row) => [
+      row.id,
+      ...columns.map(([, field]) => {
+        if (field === "networks") return row.networks.map(formatNetwork).join("; ");
+        const value = row[field];
+        return Array.isArray(value) ? value.join("; ") : typeof value === "boolean" ? String(value) : value;
+      }),
+      row.lockedFields.join(";"),
+    ]),
   );
 }
 

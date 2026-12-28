@@ -3,6 +3,8 @@ import { and, desc, eq, gt, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { SYNC_SOURCES } from "@/db/options";
 import { orbits, reviewItems, satellites, syncRuns, transponders } from "@/db/schema";
+import { COVERAGE_VERSION } from "@/data/coverage";
+import { syncCoverage } from "../coverage";
 import { applyChanges, insertStatements, isOneOf } from "../changes";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
@@ -11,7 +13,7 @@ import { SourceError } from "./source-error";
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
-export type SourceFiles = { gcat: GcatFiles; celestrak: string };
+export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined };
 export type SyncResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string };
 
 /** The author of changes that a scheduled sync makes. */
@@ -85,7 +87,9 @@ export async function runSync<S extends SyncSource>(
     db.update(syncRuns).set({ finishedAt: Date.now(), ...values }).where(eq(syncRuns.id, id));
   try {
     const counts =
-      source === "gcat"
+      source === "published"
+        ? await syncCoverage(db, userId)
+        : source === "gcat"
         ? await syncGcat(db, userId, (files as GcatFiles | undefined) ?? (await fetchGcat(fetcher)))
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
     await finish({ status: "ok", counts });
@@ -132,6 +136,17 @@ async function syncCelestrak(db: Db, text: string) {
   if (rows.length < MIN_SATELLITES) throw new SourceError("tooFew", String(rows.length));
   await db.batch([db.delete(orbits), ...insertStatements(db, orbits, rows)]);
   return { read: rows.length };
+}
+
+/** What the daily cron run has to do. A new site gets its first list without waiting for the weekly run. */
+export async function dailySources(db: Db): Promise<SyncSource[]> {
+  const [published, gcat] = await Promise.all([lastRuns(db, "published", 5), lastRuns(db, "gcat", 5)]);
+  const loaded = published.some((run) => run.counts?.version === COVERAGE_VERSION);
+  return [
+    ...(loaded ? [] : (["published"] as const)),
+    ...(gcat.some((run) => run.status === "ok") ? [] : (["gcat"] as const)),
+    "celestrak",
+  ];
 }
 
 /** For the cron trigger. After three failures in a row it waits for an admin to look. */

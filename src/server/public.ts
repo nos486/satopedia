@@ -3,7 +3,8 @@ import { asc, eq } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getDb } from "@/db";
-import { orbits, satellites } from "@/db/schema";
+import { coverage, orbits, satellites } from "@/db/schema";
+import { isAtPosition } from "@/lib/coverage";
 import type { SatelliteSummary } from "@/lib/satellites";
 import type { Satellite } from "./changes";
 
@@ -53,12 +54,24 @@ export const readOrbit = cache((noradId: number) =>
   read(async () => (await getDb().select().from(orbits).where(eq(orbits.noradId, noradId)))[0] ?? null),
 );
 
+/** What sources publish about a position's channels and viewers, the richest first. */
+export const readCoverage = cache((position: number) =>
+  read(async () => {
+    const rows = await getDb().select().from(coverage).where(eq(coverage.visible, true));
+    return rows
+      .filter((row) => isAtPosition(row.positions, position))
+      .sort((a, b) => (b.tvChannels ?? 0) - (a.tvChannels ?? 0) || b.networks.length - a.networks.length);
+  }),
+);
+
 /** Every distinct source, for the credits. */
 export const readSources = cache(() =>
-  read(() =>
-    getDb()
-      .selectDistinct({ name: satellites.sourceName, url: satellites.sourceUrl })
+  read(() => {
+    const db = getDb();
+    return db
+      .select({ name: satellites.sourceName, url: satellites.sourceUrl })
       .from(satellites)
-      .orderBy(asc(satellites.sourceName)),
-  ),
+      .union(db.select({ name: coverage.sourceName, url: coverage.sourceUrl }).from(coverage).where(eq(coverage.visible, true)))
+      .orderBy(asc(satellites.sourceName));
+  }),
 );

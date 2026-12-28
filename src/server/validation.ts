@@ -10,6 +10,7 @@ import {
   SYSTEMS,
   TRANSPONDER_STATUSES,
 } from "@/db/options";
+import { parseNetwork, splitList } from "@/lib/coverage";
 
 // Every value arrives as text, from a form or a CSV cell. Empty text means "unknown" and becomes null.
 const emptyToNull = (value: unknown) => {
@@ -103,6 +104,44 @@ export const transponderFields = z.object({
   verifiedAt: isoDate,
 });
 
+/** A list that arrives as text, or as it is stored. Repeated items are kept once. */
+const list = <T extends z.ZodType>(item: T, parse: (text: string) => unknown = (text) => text) =>
+  z.preprocess(
+    (value) => (Array.isArray(value) ? value : typeof value === "string" ? splitList(value).map(parse) : []),
+    z
+      .array(item)
+      .max(200)
+      .transform((items) => [...new Map(items.map((entry) => [JSON.stringify(entry), entry])).values()]),
+  );
+const countryCode = z
+  .string()
+  .toUpperCase()
+  .regex(/^[A-Z]{2}$/);
+const count = numeric(z.number().int().min(0).max(1_000_000).nullable());
+const millions = numeric(z.number().positive().max(10_000).nullable());
+
+export const coverageFields = z.object({
+  positions: list(position).pipe(z.array(z.number()).min(1)),
+  areaEn: text(200),
+  areaFa: optionalText(200),
+  countries: list(countryCode),
+  tvChannels: count,
+  hdChannels: count,
+  radioStations: count,
+  homesMillions: millions,
+  viewersMillions: millions,
+  networks: list(
+    z.object({ name: z.string().min(1).max(120), country: countryCode.nullable(), sourceUrl: webAddress }),
+    parseNetwork,
+  ),
+  platforms: list(z.string().max(120)),
+  sourceName: text(200),
+  sourceUrl: webAddress,
+  asOf: partialDate,
+  // A form's checkbox sends "on", a CSV file "true".
+  visible: z.preprocess((value) => value === true || value === "true" || value === "on", z.boolean()),
+});
+
 export const channelList = z
   .array(
     z.object({
@@ -115,6 +154,7 @@ export const channelList = z
   .max(200);
 
 export type SatelliteFields = z.infer<typeof satelliteFields>;
+export type CoverageFields = z.infer<typeof coverageFields>;
 export type TransponderFields = z.infer<typeof transponderFields>;
 
 /** The names of the fields that failed, in form order. */
