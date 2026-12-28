@@ -114,14 +114,14 @@ test("the scene filters by kind, layer, horizon and name, and keeps the city in 
   await finder(page).getByRole("radio", { name: "Weather" }).check({ force: true });
   await expect(list(page).getByRole("button")).toHaveText([/Rain Sat/]);
   await expect(page).toHaveURL("/en?kind=weather");
-  await finder(page).getByRole("radio", { name: "Navigation (GPS)" }).check({ force: true });
+  await finder(page).getByRole("radio", { name: "Navigation", exact: true }).check({ force: true });
   await expect(list(page).getByRole("button")).toHaveText([/Lone GPS/]);
   await finder(page).getByRole("radio", { name: "All kinds" }).check({ force: true });
   await lowest.check({ force: true });
   await expect(list(page).getByRole("button")).toHaveText([/Test Fleet/]);
   await expect(page).toHaveURL("/en?layer=lowest");
   await finder(page).getByRole("button", { name: "Clear the filters" }).click();
-  await finder(page).getByLabel(/only if they are above my horizon/).check();
+  await finder(page).getByLabel(/Only those above my horizon/).check();
   await expect(list(page)).not.toContainText("West Sat");
   await finder(page).getByRole("searchbox").fill("rain");
   await expect(list(page).getByRole("button")).toHaveText([/Rain Sat/]);
@@ -129,6 +129,46 @@ test("the scene filters by kind, layer, horizon and name, and keeps the city in 
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Your city" })).toHaveValue("Tehran");
   expect(requests.filter((request) => /tehran|35\.6|51\.3/i.test(request))).toEqual([]);
+});
+
+test("GPS alone can be chosen, and one of its satellites followed", async ({ page }) => {
+  await useSatellites(page);
+  await page.route("/api/spacecraft", (route) =>
+    route.fulfill({
+      json: [
+        spacecraft({ slug: "gps-iir-2", name: "GPS IIR-2", kinds: ["navigation"], layer: "medium", group: "gps", perigeeKm: 20150, apogeeKm: 20210, inclination: 55 }),
+        spacecraft({ slug: "galileosat-5", name: "GalileoSat-5", kinds: ["navigation"], layer: "medium", group: "galileo", perigeeKm: 23200, apogeeKm: 23230, inclination: 56 }),
+        spacecraft({ slug: "geely-1", name: "Geely 1", kinds: ["navigation"], layer: "lowest", perigeeKm: 595, apogeeKm: 600, inclination: 50 }),
+      ],
+    }),
+  );
+  // Around the Earth in twelve hours, so that some are above any city.
+  const gps = Array.from({ length: 24 }, (_, i) => ({
+    prn: i + 1, at: Date.now(), weekSeconds: 0, eccentricity: 0.005, inclination: 0.96, nodeRate: -8e-9, rootOfAxis: 5153.6, node: (i % 6) * 1.047, perigee: 0, anomaly: i * 1.27,
+  }));
+  const pages = Object.fromEntries(gps.map(({ prn }) => [-prn, { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium", group: "gps" }]));
+  await page.route("/api/sky", (route) => route.fulfill({ json: { station: null, others: [], faint: [], gps, pages } }));
+  await page.route("/api/sky/fleets", (route) => route.fulfill({ json: [] }));
+  await page.goto("/en?kind=navigation&layer=lowest");
+  await chooseCity(page, "Tehran");
+  await page.getByRole("button", { name: /^Navigation/ }).click();
+  await expect(list(page).getByRole("button")).toHaveText([/Geely 1/]);
+  await finder(page).getByRole("radio", { name: /^GPS/ }).check({ force: true });
+  await expect(page).toHaveURL("/en?kind=navigation&group=gps");
+  await expect(list(page).getByRole("button")).toHaveText([/GPS IIR-2/]);
+  await expect(finder(page).getByRole("radio", { name: /^(Lowest layer|Geostationary)/ })).toHaveCount(0);
+
+  const overhead = finder(page).getByRole("region", { name: "Above me now" });
+  await expect(overhead).toContainText(/\d+ of them are above the horizon of Tehran/);
+  await overhead.getByRole("button", { name: /GPS PRN/ }).first().click();
+  await expect(page).toHaveURL(/\/en\?kind=navigation&group=gps&n=-\d+$/);
+  await expect(file(page).getByRole("heading", { name: /GPS PRN/ })).toBeVisible();
+  await expect(file(page)).toContainText("It is above the horizon of Tehran now");
+  await expect(file(page)).toContainText(/Speed3\.\d km\/s/);
+  // It flies on while it is open.
+  const point = file(page).locator("dd").last();
+  const before = await point.textContent();
+  await expect(point).not.toHaveText(before!, { timeout: 60_000 });
 });
 
 test("an address with a filter opens the scene with it", async ({ page }) => {

@@ -73,12 +73,13 @@ test("the browser gets every satellite whose orbit is fresh, with its page and k
   await ctx.db.insert(spacecraft).values([
     { ...row, slug: "noaa-20", noradId: 43013, name: "JPSS-1", purpose: "weather" },
     { ...row, slug: "starlink", noradId: null, name: "Starlink", purpose: "communications", members: 9000 },
+    { operator: "Op", orbit: "MEO", slug: "usa-251", noradId: 62_000, name: "USA 251", purpose: "navigation" },
   ]);
   const members = Array.from({ length: 90 }, (_, i) => ({ ...noaa!, id: 50_000 + i, name: `STARLINK-${i}` }));
   const old = { ...members[0]!, id: 60_000, line1: noaa!.line1.replace("26361", "26261") };
   const orbit = { prn: 7, at: Date.now(), weekSeconds: 0, eccentricity: 0, inclination: 1, nodeRate: 0, rootOfAxis: 5153, node: 0, perigee: 0, anomaly: 0 };
   await ctx.db.insert(skyOrbits).values([
-    { source: "satnogs", data: [noaa, ...members, old, { ...noaa!, id: 61_000, name: "OBJECT F" }] },
+    { source: "satnogs", data: [noaa, ...members, old, { ...noaa!, id: 61_000, name: "OBJECT F" }, { ...noaa!, id: 62_000, name: "NAVSTAR 70" }] },
     { source: "gps", data: [orbit] },
   ]);
 
@@ -90,6 +91,7 @@ test("the browser gets every satellite whose orbit is fresh, with its page and k
   expect(sky.pages[50_000]).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"] });
   expect(sky.pages[-7]).toMatchObject({ slug: null, kinds: ["navigation"], layer: "medium" });
   expect(sky.pages[60_000] ?? sky.pages[61_000]).toBeUndefined();
+  expect(sky.pages[62_000]).toBeUndefined(); // the almanac has it already
 });
 
 test("every Starlink satellite is saved in short form and handed to the browser with its page", async () => {

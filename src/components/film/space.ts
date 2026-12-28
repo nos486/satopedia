@@ -23,8 +23,6 @@ import {
   NormalBlending,
   Object3D,
   PlaneGeometry,
-  Points,
-  PointsMaterial,
   RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
@@ -37,10 +35,10 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ORBIT_RADIUS } from "@/lib/look";
 import { formatPosition } from "@/lib/format";
-import type { Kind, Layer } from "@/lib/kinds";
 import { inOrbit, onGlobe, satelliteGeometry } from "../globe/geometry";
-import { LAYER_COLORS } from "../layer-colors";
-import { createLayers } from "./layers";
+import { createDots } from "./dots";
+import { createLayers, linesOf, type Line } from "./layers";
+import { EARTH_SPIN } from "./paths";
 import type { Ring } from "./rings";
 import { paint, pictureOf } from "./shapes";
 import type { Spot, Stage } from "./shots";
@@ -267,11 +265,6 @@ function sign(text: string, size: number): Sprite {
   return result;
 }
 
-const MOST_DOTS = 1000;
-const WHITE = new Color("#ffffff");
-/** A satellite at its real place at this moment, on the axes of the globe. */
-export type Dot = { name: string; slug: string | null; kinds: readonly Kind[]; layer: Layer | null; at: Vector3 };
-
 /** The satellites of one orbital position. */
 export type Berth = { position: number; count: number; isUp: boolean };
 
@@ -282,6 +275,9 @@ export type Show = {
   scale: number;
   /** The orbits of the other layers. */
   layers: number;
+  /** Real orbits, and what lies on the ground below a moving satellite. */
+  orbits: number;
+  trail: number;
   /** Lines from the home to everything above its horizon. */
   rays: number;
   /** Size of the satellites, and of the one that the view is about. */
@@ -333,30 +329,15 @@ export function createSpace() {
   fleet.count = 0;
   belt.frustumCulled = ticks.frustumCulled = rays.frustumCulled = fleet.frustumCulled = false;
   const layers = createLayers();
-  /** Satellites whose place at this moment is known. */
-  const dots = new Points(
-    new BufferGeometry()
-      .setAttribute("position", new BufferAttribute(new Float32Array(MOST_DOTS * 3), 3))
-      .setAttribute("color", new BufferAttribute(new Float32Array(MOST_DOTS * 3), 3)),
-    new PointsMaterial({
-      map: pictureOf(32, 32, (context) => {
-        const glow = context.createRadialGradient(16, 16, 0, 16, 16, 16);
-        glow.addColorStop(0, "#fff");
-        glow.addColorStop(0.35, "#fff");
-        glow.addColorStop(0.5, "rgba(255,255,255,0.35)");
-        glow.addColorStop(1, "rgba(255,255,255,0)");
-        context.fillStyle = glow;
-        context.fillRect(0, 0, 32, 32);
-      }),
-      vertexColors: true,
-      sizeAttenuation: false,
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  dots.frustumCulled = false;
-  dots.geometry.setDrawRange(0, 0);
-  globe.add(earth, belt, layers.mesh, dots, ticks, ...signs, rays, home, fleet);
+  /** Real orbits as they lie at `orbitsAt`. The Earth turns away under them. */
+  const orbits = createLayers();
+  let orbitsAt = 0;
+  /** The ground that the chosen satellite flies over, and the line from it straight down. */
+  const ground = createLayers();
+  const plumb = new LineSegments(new BufferGeometry(), lineOf("#ffffff"));
+  plumb.frustumCulled = false;
+  const dots = createDots();
+  globe.add(earth, belt, layers.mesh, orbits.mesh, ground.mesh, plumb, dots.points, ticks, ...signs, rays, home, fleet);
 
   const hero = createSatellite();
   const vWave = createWave("#f0b23e", false);
@@ -414,18 +395,22 @@ export function createSpace() {
       drawnAt = -1;
     },
 
-    setRings: (rings: readonly Ring[]) => layers.setRings(rings),
+    setRings: (rings: readonly Ring[]) => layers.setLines(linesOf(rings)),
 
-    setDots(next: readonly Dot[]) {
-      const { position, color: tint } = dots.geometry.attributes as Record<"position" | "color", BufferAttribute>;
-      const count = Math.min(next.length, MOST_DOTS);
-      for (let i = 0; i < count; i++) {
-        position.setXYZ(i, ...next[i]!.at.toArray());
-        color.set(LAYER_COLORS[next[i]!.layer ?? "beyond"]).lerp(WHITE, 0.45);
-        tint.setXYZ(i, color.r, color.g, color.b);
-      }
-      position.needsUpdate = tint.needsUpdate = true;
-      dots.geometry.setDrawRange(0, count);
+    dots,
+
+    /** Lines through real places, for the moment they were worked out for. */
+    setOrbits(lines: readonly Line[], at: number) {
+      orbits.setLines(lines);
+      orbitsAt = at;
+    },
+    setGround: (line: Line | null) => ground.setLines(line ? [line] : []),
+
+    /** Moves the large satellite on, on the axes of the globe. */
+    follow(stage: Stage, spot: Spot) {
+      const up = spot.heading ? spot.heading.clone().applyMatrix4(stage.turn) : stage.north;
+      facingEarth(target.copy(stage.fromGlobe(spot.at)), up).decompose(hero.position, hero.quaternion, item.scale);
+      plumb.geometry.setFromPoints([spot.at, spot.at.clone().setLength(1.001)]);
     },
 
     /** Moves everything that depends on the home and the satellite. */
@@ -435,6 +420,7 @@ export function createSpace() {
       const at = onGlobe(stage.place.lat, stage.place.lon, 1.002);
       home.position.copy(at);
       home.visible = isHomeShown;
+      dots.setHome(isHomeShown ? at : null);
       rays.geometry.dispose();
       rays.geometry = new BufferGeometry().setFromPoints(
         isHomeShown ? berths.filter((berth) => berth.isUp).flatMap((berth) => [at, inOrbit(berth.position)]) : [],
@@ -442,7 +428,7 @@ export function createSpace() {
 
       target.copy(spot ? stage.fromGlobe(spot.at) : stage.target);
       size = spot?.size ?? 1;
-      facingEarth(target, stage.north).decompose(hero.position, hero.quaternion, hero.scale);
+      facingEarth(target, spot?.heading ? spot.heading.clone().applyMatrix4(stage.turn) : stage.north).decompose(hero.position, hero.quaternion, hero.scale);
       ray.copy(target).negate().normalize();
       // At the satellite, vertical is along the Earth's axis and horizontal is along the belt.
       horizontal.crossVectors(ray, stage.north).normalize();
@@ -456,12 +442,15 @@ export function createSpace() {
       light.position.copy(stage.sun).addScaledVector(stage.north, 0.5);
     },
 
-    show(show: Show, heroAt: number | null, time: number, pixel: number, screen: Vector2) {
+    show(show: Show, heroAt: number | null, time: number, moment: number, pixel: number, screen: Vector2) {
       belt.material.opacity = 0.5 * show.belt;
       layers.show(show.layers, time, pixel, screen);
-      dots.material.opacity = Math.min(1, show.layers * 1.6);
-      dots.material.size = 9 * pixel;
-      dots.visible = show.layers > 0.01;
+      dots.show(Math.min(1, show.layers * 1.6), moment, pixel);
+      orbits.mesh.rotation.y = (-EARTH_SPIN * (moment - orbitsAt)) / 1000;
+      orbits.show(show.orbits, time, pixel, screen);
+      ground.show(0.8 * show.trail, time, pixel, screen);
+      plumb.material.opacity = 0.5 * show.trail;
+      plumb.visible = show.trail > 0;
       ticks.material.opacity = 0.5 * show.scale;
       ticks.visible = show.scale > 0;
       for (const one of signs) {

@@ -1,7 +1,7 @@
 import { MathUtils } from "three";
 import { TIMES, type Chapter } from "./chapters";
 import type { Frame } from "./film";
-import { blendViews, exploreView, overview, setStage, viewAt, type Goal, type Stage, type Turned, type View } from "./shots";
+import { blendViews, exploreView, overview, setStage, viewAt, type Goal, type Spot, type Stage, type Turned, type View } from "./shots";
 import type { Ring } from "./rings";
 import { SWING, type Show } from "./space";
 
@@ -14,6 +14,8 @@ function filmShow(time: number): Show {
   const closing = between(time, TIMES.dive + 1.2, TIMES.signal);
   return {
     layers: 0,
+    orbits: 0,
+    trail: 0,
     belt: between(time, TIMES.orbit - 1.6, TIMES.orbit) * (1 - 0.6 * closing),
     scale: 0,
     rays: 0,
@@ -36,7 +38,9 @@ export const filmFrame = (stage: Stage, aspect: number, time: number): Frame => 
 function exploreShow({ place, satellite, isClose, reach, isBeltShown }: Exploring, isUp: boolean): Show {
   return {
     layers: isClose ? 0.25 : reach === null ? 0.62 : 0.9,
-    belt: isBeltShown ? 0.9 : 0.3,
+    orbits: 0.9,
+    trail: satellite?.heading ? 1 : 0,
+    belt: isBeltShown ? 0.9 : 0,
     scale: isClose ? 0.35 : isBeltShown ? 1 : 0,
     rays: place ? (satellite === null ? 1 : 0.45) : 0,
     fleet: isClose ? 0.16 : 0.42,
@@ -154,7 +158,7 @@ export function createDirector() {
 
     explore(next: Exploring, isInstant = false) {
       const before = exploring;
-      const isOther = !before || !(before.satellite === next.satellite || (before.satellite && next.satellite && before.satellite.at.equals(next.satellite.at)));
+      const isOther = !before || before.satellite?.id !== next.satellite?.id;
       const isSamePlace = before?.place?.lat === next.place?.lat && before?.place?.lon === next.place?.lon;
       const fresh = before?.rings === next.rings ? {} : { layers: 0 };
       if (before && !isOther && isSamePlace && before.isClose === next.isClose && before.reach === next.reach) {
@@ -170,6 +174,11 @@ export function createDirector() {
       }
       exploring = next;
       if (isInstant) flight = null;
+    },
+
+    /** The satellite has moved on, and the camera goes with it. */
+    follow(satellite: Spot) {
+      if (exploring?.satellite?.id === satellite.id) exploring = { ...exploring, satellite };
     },
 
     turn(yaw: number, pitch: number) {

@@ -35,7 +35,7 @@ export async function skyData(db: Db): Promise<SkyData> {
     if (!row) return [];
     // These systems send the orbits of all their working satellites themselves. GCAT calls some of the GPS ones USA.
     const { layer, group } = page(row);
-    if (systems.has(layer === "medium" && row.purpose === "navigation" && /^usa/i.test(row.name) ? "gps" : group)) return [];
+    if (systems.has(layer === "medium" && row.purpose === "navigation" && /^usa\b/i.test(row.name) ? "gps" : group)) return [];
     return [{ row, one: row.noradId === null ? one : { ...one, name: row.name } }];
   });
   return {

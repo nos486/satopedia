@@ -5,7 +5,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import type { Locale } from "@/i18n/routing";
 import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
 import type { Kind, Layer as OrbitLayer } from "@/lib/kinds";
-import { groupOf } from "@/lib/groups";
 import { look } from "@/lib/look";
 import { groupByPosition } from "@/lib/satellites";
 import { azimuthOf, elevationOf, lengthOf } from "@/lib/sky/directions";
@@ -39,8 +38,8 @@ const WATCHING = 8;
 const SYSTEMS = new Set(["gps", "galileo", "glonass", "beidou", "navic", "qzss"]);
 const DOT = " · ";
 
-const isOf = (one: { kinds: readonly Kind[]; layer: OrbitLayer | null }, kind: Kind | null, layer: OrbitLayer | null) =>
-  (kind === null || one.kinds.includes(kind)) && (layer === null || one.layer === layer);
+const isOf = (one: { kinds: readonly Kind[]; layer: OrbitLayer | null; group: string | null }, kind: Kind | null, layer: OrbitLayer | null, group: string | null) =>
+  (group === null || one.group === group) && (kind === null || one.kinds.includes(kind)) && (layer === null || one.layer === layer);
 
 export type SkyViewProps = {
   place: Place;
@@ -68,6 +67,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const tScene = useTranslations("scene");
   const locale = useLocale() as Locale;
   const placeName = localName({ nameEn: place.nameEn ?? "", nameFa: place.nameFa ?? null }, locale);
+  const isFiltered = kind !== null || layer !== null || group !== null;
   const list = useSatellites();
   const sky = useSkyData();
   const webGl = useWebGl();
@@ -113,7 +113,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const shownGroups = useMemo(
     () =>
       groups.flatMap(({ position, satellites }) => {
-        const fitting = satellites.filter((s) => isOf(s, kind, layer) && (group === null || groupOf({ name: s.nameEn, kinds: s.kinds, layer: s.layer }) === group));
+        const fitting = satellites.filter((s) => isOf(s, kind, layer, group));
         if (target?.kind === "belt" && target.position === position) return [{ position, satellites: fitting.length > 0 ? fitting : satellites }];
         return fitting.length > 0 ? [{ position, satellites: fitting }] : [];
       }),
@@ -125,9 +125,8 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const fits = useCallback(
     (index: number) => {
       const { slugs, kinds, layers, groups } = swarm!;
-      if (group !== null && groups[index] !== group) return false;
       if (fleet) return slugs[index] === fleet;
-      return isOf({ kinds: kinds[index]!, layer: layers[index]! }, kind, layer);
+      return isOf({ kinds: kinds[index]!, layer: layers[index]!, group: groups[index]! }, kind, layer, group);
     },
     [swarm, fleet, kind, layer, group],
   );
@@ -141,7 +140,6 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const upCount = up.length;
   const allCount = useMemo(() => (swarm ? swarm.ids.filter((_, index) => fits(index)).length : 0), [swarm, fits]);
 
-  const isUnfiltered = kind === null && layer === null && group === null;
   /** The satellites that a phone finds its place with. What it hears is drawn. */
   const isNavigating = (kind === "navigation" || (group !== null && SYSTEMS.has(group))) && !onlyEyes;
   const passerName = useCallback(
@@ -158,7 +156,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       positions,
       tracks: shownTracks,
       drawn: !onlyEyes,
-      layers: { belt: positions.length > 0 || isUnfiltered, passers: true, stars: true, names: true },
+      layers: { belt: positions.length > 0 || !isFiltered, passers: true, stars: true, names: true },
       target,
       hasSignals: isNavigating,
       still,
@@ -186,7 +184,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, isUnfiltered, isNavigating, target, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, target, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -235,7 +233,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const sunHeight = useMemo(() => (moment === null ? null : elevationOf(sunDirection(frameAt(place, new Date(moment))))), [place, moment]);
   const visibleCount = seen?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
   const canDraw = webGl === true && !hasFailed;
-  const isEmpty = !isUnfiltered && sky.state !== "loading" && positions.length === 0 && over !== null && allCount === 0;
+  const isEmpty = isFiltered && sky.state !== "loading" && positions.length === 0 && over !== null && allCount === 0;
 
   return (
     <div role="region" aria-label={t("title")} className="absolute inset-0 overflow-hidden bg-night">
@@ -277,7 +275,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
               ? t("filterEmpty")
               : onlyEyes && sunHeight !== null
                 ? `${t(`eyeNote.${sunHeight > -1 ? "day" : sunHeight > -12 ? "twilight" : "night"}`)} ${sky.state === "ready" ? t("eyeNote.satellites", { count: visibleCount, shown: String(visibleCount) }) : ""}`
-                : fleet || !isUnfiltered
+                : fleet || isFiltered
                   ? over && allCount > 0 ? t("overNow", { shown: upCount.toLocaleString("en"), all: allCount.toLocaleString("en") }) : null
                 : selected && list.state !== "loading" && sky.state !== "loading"
                   ? t("noPlace")
