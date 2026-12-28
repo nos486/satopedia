@@ -1,4 +1,5 @@
 import type { PURPOSES } from "@/db/options";
+import { IN_RING } from "@/data/ring";
 import { SourceError } from "./source-error";
 
 export const GCAT_URLS = {
@@ -42,6 +43,8 @@ export type GcatSatellite = {
   position: number;
   driftDegPerDay: number | null;
   measuredAt: string | null; // date of the orbit
+  /** Who gives the position, when GCAT itself has only an old orbit. */
+  positionSource: string | null;
 };
 
 /** Which GCAT file a text is, going by its header. */
@@ -121,23 +124,6 @@ export function organizationNames(orgs: string): (codes: string) => string | nul
   };
 }
 
-type Row<K extends keyof GcatFiles> = Record<(typeof COLUMNS)[K][number], string>;
-
-/** A satellite that moves faster than this along the ring has no position of its own. */
-export const DRIFTING_DEG_PER_DAY = 0.25;
-
-/**
- * Whether a satellite belongs to the geostationary ring. The active list can still give the orbit of its first
- * weeks, on the way up, so a satellite that geotab has at a steady longitude counts as well.
- */
-export function isInRing(row: Row<"active">, orbit: Row<"geotab"> | undefined): boolean {
-  // "*" means that the object has not left the geosynchronous region.
-  if (orbit && (orbit.TF !== "P" || orbit.TDate !== "*")) return false;
-  if (row.OpOrbit.startsWith("GEO")) return true;
-  const drift = eastPositive(orbit?.DriftRate ?? "");
-  return drift !== null && Math.abs(drift) <= DRIFTING_DEG_PER_DAY;
-}
-
 /** The working payloads in geosynchronous orbit. */
 export function readGcat(files: GcatFiles): GcatSatellite[] {
   const orbits = new Map([...readTable("geotab", files.geotab)].map((row) => [row.JCAT, row]));
@@ -148,8 +134,12 @@ export function readGcat(files: GcatFiles): GcatSatellite[] {
     const number = /^S(\d+)$/.exec(row.JCAT)?.[1];
     if (!number || !row.Name) continue;
     const orbit = orbits.get(row.JCAT);
-    if (!isInRing(row, orbit)) continue;
-    const position = eastPositive(orbit?.Longitude ?? "") ?? eastPositive(row.GeoLong);
+    const isListed = row.OpOrbit.startsWith("GEO");
+    const known = isListed ? undefined : IN_RING[Number(number)];
+    if (!isListed && !known) continue;
+    // "*" means that the object has not left the geosynchronous region.
+    if (isListed && orbit && (orbit.TF !== "P" || orbit.TDate !== "*")) continue;
+    const position = known ? known.position : (eastPositive(orbit?.Longitude ?? "") ?? eastPositive(row.GeoLong));
     if (position === null) continue;
     const measuredAt = gcatDate(orbit?.ODate ?? "");
     found.push({
@@ -163,8 +153,9 @@ export function readGcat(files: GcatFiles): GcatSatellite[] {
       launchMassKg: Number(row.LaunchMass) || null, // 0 or a mark means that it is not known
       country: row.OwnState || null,
       position,
-      driftDegPerDay: eastPositive(orbit?.DriftRate ?? ""),
-      measuredAt: measuredAt?.length === 10 ? measuredAt : null,
+      driftDegPerDay: known ? null : eastPositive(orbit?.DriftRate ?? ""),
+      measuredAt: !known && measuredAt?.length === 10 ? measuredAt : null,
+      positionSource: known?.source ?? null,
     });
   }
   return found;

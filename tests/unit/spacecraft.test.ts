@@ -26,7 +26,7 @@ async function readArticles(fetcher: typeof wikimediaFetcher, subjects: Subject[
 }
 const never = () => Promise.reject(new Error("must not fetch"));
 const fleet = Array.from({ length: 100 }, (_, i) => ({
-  norad: 44000 + i, name: `Starlink-${1000 + i}`, orbit: "LEO/I", launch: `${2019 + (i % 5)} May 24`,
+  norad: 90000 + i, name: `Starlink-${1000 + i}`, orbit: "LEO/I", launch: `${2019 + (i % 5)} May 24`,
 }));
 const rows = [
   ...fleet,

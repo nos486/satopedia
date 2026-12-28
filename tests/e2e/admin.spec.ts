@@ -235,7 +235,7 @@ test("a sync from files fills the satellite list and reports what is missing", a
   const { active, geotab, orgs } = gcatFiles([
     { norad: 40984, name: "Turksat 4B", lon: "50.02E" },
     { norad: 20580, name: "Test Telescope", orbit: "LEO/I", category: "AST" },
-    ...Array.from({ length: 100 }, (_, i) => ({ norad: 44000 + i, name: `Starlink-${i + 1}`, orbit: "LEO/I" })),
+    ...Array.from({ length: 100 }, (_, i) => ({ norad: 90000 + i, name: `Starlink-${i + 1}`, orbit: "LEO/I" })),
   ]);
   await syncFrom({ active, geotab });
   await expect(alert(page)).toContainText("هر سه فایل");

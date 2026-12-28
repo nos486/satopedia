@@ -1,6 +1,7 @@
+import { IN_RING } from "@/data/ring";
 import type { spacecraft } from "@/db/schema";
 import { slugFor } from "./plan";
-import { gcatDate, isInRing, organizationNames, PURPOSE_OF, readTable, type GcatFiles } from "./gcat";
+import { gcatDate, organizationNames, PURPOSE_OF, readTable, type GcatFiles } from "./gcat";
 
 export type Spacecraft = typeof spacecraft.$inferSelect;
 type Member = Omit<Spacecraft, "slug" | "members" | "lastLaunchDate" | "inclinations">;
@@ -12,7 +13,7 @@ const NOT_A_FLEET = new Set(["Kosmos", "Yaogan", "USA"]);
 /** Better-known names of families that GCAT writes in its own way. */
 const FLEET_NAMES: Record<string, string> = { "OneWeb SL": "OneWeb", "Qianfan Xingzuo": "Qianfan", WHDW: "Guowang" };
 /** Raise this after a change to what is made of GCAT's files, so that the site reads them again. */
-export const CATALOGUE_VERSION = 3;
+export const CATALOGUE_VERSION = 4;
 /** GCAT lists a station under the name of its first module. */
 const STATIONS: Record<number, string> = {
   25544: "International Space Station",
@@ -51,13 +52,15 @@ function inclinationsOf(members: Member[]): Spacecraft["inclinations"] {
 /** Every working satellite outside the geostationary ring, with large fleets as one entry each. */
 export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" | "noradId">[], taken: Set<string>): Spacecraft[] {
   const nameOf = organizationNames(files.orgs);
-  const orbits = new Map([...readTable("geotab", files.geotab)].map((row) => [row.JCAT, row]));
   const found: Member[] = [];
   for (const row of readTable("active", files.active)) {
     const norad = Number(/^S(\d+)$/.exec(row.JCAT)?.[1]);
     if (!norad || !row.Name || !row.OpOrbit || row.OpOrbit.startsWith("GEO")) continue;
-    if (isInRing(row, orbits.get(row.JCAT))) continue;
-    const away = AWAY_FROM_EARTH.test(row.OpOrbit);
+    const ring = IN_RING[norad];
+    if (ring && ring.position !== null) continue; // in the list of the ring
+    const orbit = ring ? "GEO" : row.OpOrbit;
+    // The orbit of a satellite on its way up is not the one it has now.
+    const isUnknown = ring !== undefined || AWAY_FROM_EARTH.test(orbit);
     found.push({
       noradId: norad,
       name: STATIONS[norad] ?? row.Name,
@@ -68,10 +71,10 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
       cosparId: /^\d{4}-\d{3}[A-Z]{1,3}$/.test(row.Piece) ? row.Piece : null,
       purpose: PURPOSE_OF[row.Category.split("/")[0]!.replace("*", "")] ?? null,
       launchMassKg: Number(row.LaunchMass) || null,
-      orbit: row.OpOrbit,
-      perigeeKm: away ? null : number(row.Perigee),
-      apogeeKm: away ? null : number(row.Apogee),
-      inclination: away ? null : number(row.Inc),
+      orbit,
+      perigeeKm: isUnknown ? null : number(row.Perigee),
+      apogeeKm: isUnknown ? null : number(row.Apogee),
+      inclination: isUnknown ? null : number(row.Inc),
     });
   }
 

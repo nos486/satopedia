@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { auditLog, orbits, reviewItems, satellites, syncRuns } from "@/db/schema";
+import { auditLog, orbits, reviewItems, satellites, spacecraft, syncRuns } from "@/db/schema";
 import { clearData, findDuplicates, findMisplaced, gapsCsv } from "@/server/catalogue";
 import { revertEntries } from "@/server/changes";
 import { planImport, runImport } from "@/server/csv";
@@ -74,6 +74,7 @@ test("only working payloads in geosynchronous orbit are kept", () => {
     position: -95.05,
     driftDegPerDay: -0.01,
     measuredAt: "2026-12-27",
+    positionSource: null,
   });
 });
 
@@ -157,6 +158,30 @@ test("a satellite that leaves the active list is reported, not changed", async (
   await decide(ctx.db, user, "inactive:old-one", { type: "retired" });
   expect(await saved("old-one")).toMatchObject({ status: "retired", lockedFields: ["status"] });
   expect(await sync()).toMatchObject({ counts: { review: 0 } });
+});
+
+test("a satellite in the ring is found there although GCAT still lists its way up", async () => {
+  await importSatellites(
+    header +
+      "turksat-5b,Türksat 5B,Türksat,42,\n" +
+      "eutelsat-5-west-b,Eutelsat 5 West B,Eutelsat,-5,2019-10-09\n" +
+      "hellas-sat-4,Hellas Sat 4,Hellas Sat,38.9,2019-02-05\n",
+  );
+  const rows = [
+    { norad: 50212, name: "Turksat 5B", orbit: "HEO", launch: "2021 Dec 19" },
+    { norad: 44624, name: "EUTELSAT 5WB", orbit: "VHEO", launch: "2019 Oct 9" },
+    { norad: 44034, name: "SGS-1", orbit: "MEO", launch: "2019 Feb 5" },
+    { norad: 49332, name: "SES-17", orbit: "HEO", launch: "2021 Oct 24" },
+    { norad: 39256, name: "AEHF SV-3", orbit: "HEO", launch: "2013 Sep 18" },
+  ];
+  expect(await sync(rows)).toMatchObject({ counts: { created: 121, updated: 3, review: 0, others: 1 } });
+  expect(await saved("turksat-5b")).toMatchObject({ noradId: 50212, orbitalPosition: 42, purpose: "communications" });
+  expect(await saved("eutelsat-5-west-b")).toMatchObject({ noradId: 44624 });
+  expect(await saved("hellas-sat-4")).toMatchObject({ noradId: 44034, orbitalPosition: 38.9 });
+  expect(await saved("ses-17")).toMatchObject({ orbitalPosition: -67.1, note: "Position: Wikipedia: SES-17", verifiedAt: null });
+  const [aehf] = await ctx.db.select().from(spacecraft);
+  expect(aehf).toMatchObject({ slug: "aehf-sv-3", orbit: "GEO", perigeeKm: null, inclination: null });
+  expect(await sync(rows)).toMatchObject({ counts: { created: 0, updated: 0, review: 0 } });
 });
 
 test("a satellite on its way to another position is not added yet", async () => {
