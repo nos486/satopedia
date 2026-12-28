@@ -1,17 +1,18 @@
-import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, notLike, sql } from "drizzle-orm";
 import { stringify } from "csv-stringify/sync";
 import type { Db } from "@/db";
-import { coverage, orbits, reviewItems, satellites } from "@/db/schema";
+import { articles, content, coverage, orbits, photos, reviewItems, satellites, spacecraft } from "@/db/schema";
 import { applyChanges, loadTransponders, type Change, type Satellite } from "./changes";
 import { isAtPosition } from "@/lib/coverage";
 import { isForCommunications } from "@/lib/satellites";
+import { UPLOAD_PREFIX } from "./content";
 import { compare, distance, identityOf } from "./sync/identity";
 
 /** Details that no openly licensed source gives for every satellite. */
 export const GAP_FIELDS = ["nameFa", "bands", "launchDate", "noradId", "purpose", "manufacturer", "launchMassKg"] as const;
 export type GapField = (typeof GAP_FIELDS)[number];
 
-const COVERAGE_GAP_COLUMNS = ["area_en", "area_fa", "countries", "tv_channels", "hd_channels", "homes_millions", "networks", "platforms", "source", "source_url", "as_of"];
+const COVERAGE_GAP_COLUMNS = ["area_en", "area_fa", "countries", "regions", "tv_channels", "hd_channels", "homes_millions", "networks", "platforms", "source", "source_url", "as_of"];
 
 const isEmpty = (value: unknown) => value === null || (Array.isArray(value) && value.length === 0);
 
@@ -122,8 +123,18 @@ export async function clearData(db: Db, userId: string, scope: ClearScope): Prom
     changes.push(...rows.map((before): Change => ({ entity: "satellite", before, after: null })));
     const covered = await db.select().from(coverage);
     changes.push(...covered.map((before): Change => ({ entity: "coverage", before, after: null })));
+    const written = await db.select().from(content);
+    changes.push(...written.map((before): Change => ({ entity: "content", before, after: null })));
   }
   const { count } = await applyChanges(db, userId, "clear", changes);
-  if (scope === "everything") await db.delete(reviewItems);
+  if (scope === "everything") {
+    // These are copies of outside sources, which the next update brings back. Uploads stay for undo.
+    await db.batch([
+      db.delete(reviewItems),
+      db.delete(spacecraft),
+      db.delete(articles),
+      db.delete(photos).where(notLike(photos.name, `${UPLOAD_PREFIX}%`)),
+    ]);
+  }
   return count;
 }

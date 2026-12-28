@@ -6,6 +6,7 @@ import {
   POLARIZATIONS,
   PURPOSES,
   QUALITIES,
+  REGIONS,
   SATELLITE_STATUSES,
   SYSTEMS,
   TRANSPONDER_STATUSES,
@@ -82,6 +83,20 @@ export const satelliteFields = z.object({
   verifiedAt: isoDate,
 });
 
+const checkbox = z.preprocess((value) => value === true || value === "on", z.boolean());
+
+export const contentFields = z.object({
+  nameFa: optionalText(120),
+  textFa: optionalText(8000),
+  textEn: optionalText(8000),
+  model: optionalText(80),
+  photoCredit: optionalText(200),
+  photoLicence: optionalText(100),
+  photoPage: webAddress,
+  hidePhoto: checkbox,
+});
+export type ContentFields = z.infer<typeof contentFields>;
+
 export const transponderFields = z.object({
   orbitalPosition: position,
   satelliteSlug: cell(z.string().max(80).nullable()),
@@ -125,6 +140,7 @@ export const coverageFields = z.object({
   areaEn: text(200),
   areaFa: optionalText(200),
   countries: list(countryCode),
+  regions: list(z.enum(REGIONS)),
   tvChannels: count,
   hdChannels: count,
   radioStations: count,

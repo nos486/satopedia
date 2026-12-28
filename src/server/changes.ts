@@ -3,10 +3,11 @@ import { getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
-import { auditLog, channels, coverage, satellites, transponders } from "@/db/schema";
+import { auditLog, channels, content, coverage, satellites, transponders } from "@/db/schema";
 
 export type Satellite = typeof satellites.$inferSelect;
 export type Coverage = typeof coverage.$inferSelect;
+export type Content = typeof content.$inferSelect;
 export type Channel = Omit<typeof channels.$inferSelect, "transponderId">;
 export type Transponder = typeof transponders.$inferSelect & { channels: Channel[] };
 export type AuditEntry = typeof auditLog.$inferSelect;
@@ -15,7 +16,8 @@ export type AuditAction = AuditEntry["action"];
 export type Change =
   | { entity: "satellite"; before: Satellite | null; after: Satellite | null }
   | { entity: "transponder"; before: Transponder | null; after: Transponder | null }
-  | { entity: "coverage"; before: Coverage | null; after: Coverage | null };
+  | { entity: "coverage"; before: Coverage | null; after: Coverage | null }
+  | { entity: "content"; before: Content | null; after: Content | null };
 
 type Snapshot = Record<string, unknown>;
 
@@ -78,6 +80,9 @@ export async function applyChanges(
   const savedCoverage = changes.flatMap((c) => (c.entity === "coverage" && c.after ? [c.after] : []));
   statements.push(...insertStatements(db, coverage, savedCoverage, coverage.id));
 
+  const savedContent = changes.flatMap((c) => (c.entity === "content" && c.after ? [c.after] : []));
+  statements.push(...insertStatements(db, content, savedContent, content.slug));
+
   const transponderChanges = changes.filter((c) => c.entity === "transponder");
   const savedTransponders = transponderChanges.flatMap((c) => (c.after ? [c.after] : []));
   const transponderRows = savedTransponders.map(({ channels: _channels, ...row }) => row);
@@ -112,6 +117,10 @@ export async function applyChanges(
   if (deletedCoverage.length > 0) {
     statements.push(db.delete(coverage).where(isOneOf(coverage.id, deletedCoverage)));
   }
+  const deletedContent = deleted("content");
+  if (deletedContent.length > 0) {
+    statements.push(db.delete(content).where(isOneOf(content.slug, deletedContent)));
+  }
 
   statements.push(
     ...insertStatements(
@@ -136,7 +145,7 @@ export async function applyChanges(
 }
 
 function entityId(change: Change): string {
-  if (change.entity === "satellite") return (change.after ?? change.before)!.slug;
+  if (change.entity === "satellite" || change.entity === "content") return (change.after ?? change.before)!.slug;
   return (change.after ?? change.before)!.id;
 }
 
@@ -148,6 +157,11 @@ export async function loadSatellites(db: Db, slugs: string[]): Promise<Map<strin
 export async function loadCoverage(db: Db, ids: string[]): Promise<Map<string, Coverage>> {
   const rows = await db.select().from(coverage).where(isOneOf(coverage.id, ids));
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+export async function loadContent(db: Db, slugs: string[]): Promise<Map<string, Content>> {
+  const rows = await db.select().from(content).where(isOneOf(content.slug, slugs));
+  return new Map(rows.map((row) => [row.slug, row]));
 }
 
 export async function loadTransponders(db: Db, where: SQL | undefined): Promise<Transponder[]> {
@@ -179,7 +193,7 @@ function planRevert(entry: AuditEntry, current: Snapshot | null): { after: Snaps
   const restored: Snapshot = { ...current };
   for (const field of fields) restored[field] = before[field];
 
-  if (entry.entity !== "transponder") {
+  if (entry.entity === "satellite" || entry.entity === "coverage") {
     const [was, became, now] = [before, after, current].map((s) => s.lockedFields as string[]) as [
       string[],
       string[],
@@ -210,6 +224,7 @@ export async function revertEntries(
   });
   const currentSatellites = await loadSatellites(db, [...idsOf("satellite"), ...wantedSlugs]);
   const currentCoverage = await loadCoverage(db, idsOf("coverage"));
+  const currentContent = await loadContent(db, idsOf("content"));
   const slugsInUse = new Set(
     (
       await db
@@ -224,13 +239,15 @@ export async function revertEntries(
   // Satellites first: a transponder can come back once its satellite does.
   for (const entry of entries.sort((a, b) => a.entity.localeCompare(b.entity))) {
     const current =
-      { satellite: currentSatellites, transponder: currentTransponders, coverage: currentCoverage }[entry.entity].get(
-        entry.entityId,
-      ) ?? null;
+      { satellite: currentSatellites, transponder: currentTransponders, coverage: currentCoverage, content: currentContent }[
+        entry.entity
+      ].get(entry.entityId) ?? null;
     const plan = planRevert(entry, current);
     if (!plan) continue;
     if (entry.entity === "coverage") {
       changes.push({ entity: "coverage", before: current as Coverage | null, after: plan.after as Coverage | null });
+    } else if (entry.entity === "content") {
+      changes.push({ entity: "content", before: current as Content | null, after: plan.after as Content | null });
     } else if (entry.entity === "satellite") {
       if (!plan.after && slugsInUse.has(entry.entityId)) continue;
       if (plan.after) restoredSlugs.add(entry.entityId);

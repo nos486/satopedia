@@ -1,6 +1,6 @@
 import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
 import { DATABASE_ID } from "./database.config.ts";
-import { CELESTRAK_SCHEDULE, GCAT_SCHEDULE } from "./schedule.config.ts";
+import { CATCH_UP_SCHEDULE, CELESTRAK_SCHEDULE, GCAT_SCHEDULE } from "./schedule.config.ts";
 
 export default defineConfig({
   worker: defineWorker({
@@ -14,6 +14,7 @@ export default defineConfig({
     },
     triggers: [
       triggers.scheduled({ schedule: CELESTRAK_SCHEDULE }),
+      triggers.scheduled({ schedule: CATCH_UP_SCHEDULE }),
       triggers.scheduled({ schedule: GCAT_SCHEDULE }),
     ],
     env: {

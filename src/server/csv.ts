@@ -65,6 +65,7 @@ const COVERAGE_COLUMNS = {
   area_en: "areaEn",
   area_fa: "areaFa",
   countries: "countries",
+  regions: "regions",
   tv_channels: "tvChannels",
   hd_channels: "hdChannels",
   radio_stations: "radioStations",

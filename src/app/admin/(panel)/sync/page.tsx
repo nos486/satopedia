@@ -41,7 +41,7 @@ export default async function SyncPage() {
       <div className="mt-6">
         <SyncAllButton />
       </div>
-      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
         {runs.map((item) => (
           <SourceCard key={item.source} {...item} />
         ))}

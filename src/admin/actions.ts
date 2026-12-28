@@ -10,6 +10,7 @@ import { changePassword, login, logout } from "@/server/auth";
 import { revertEntries } from "@/server/changes";
 import { planImport, runImport, type ImportKind, type ImportPlan, type PlanResult } from "@/server/csv";
 import { clearData, type ClearScope } from "@/server/catalogue";
+import { findSubject, getContent, saveContent, savePhoto } from "@/server/content";
 import { createCoverage, updateCoverage } from "@/server/coverage";
 import { createSatellite, deleteSatellite, updateSatellite } from "@/server/satellites";
 import { clearSessionCookie, getSession, readToken, requireAdmin, setSessionCookie } from "@/server/session";
@@ -24,7 +25,7 @@ import {
   type BulkPatch,
   type Selection,
 } from "@/server/transponders";
-import { channelList, coverageFields, invalidFields, satelliteFields, slugSchema, transponderFields } from "@/server/validation";
+import { channelList, contentFields, coverageFields, invalidFields, satelliteFields, slugSchema, transponderFields } from "@/server/validation";
 import { text } from "./text";
 
 export type FormState = {
@@ -113,7 +114,7 @@ export async function saveSatelliteAction(_state: FormState, form: FormData): Pr
 export async function saveCoverageAction(_state: FormState, form: FormData): Promise<FormState> {
   const { userId } = await requireAdmin();
   const values = typedValues(form);
-  const fields = coverageFields.safeParse(Object.fromEntries(form));
+  const fields = coverageFields.safeParse({ ...Object.fromEntries(form), regions: form.getAll("regions") });
   const id = slugSchema.safeParse(form.get("id"));
   if (!fields.success || !id.success) {
     const invalid = [...(id.success ? [] : ["id"]), ...(fields.success ? [] : invalidFields(fields.error))];
@@ -130,6 +131,35 @@ export async function saveCoverageAction(_state: FormState, form: FormData): Pro
   const result = await updateCoverage(getDb(), userId, id.data, fields.data, form.getAll("unlock").map(String));
   if (result === "missing") return answer({ error: text.common.missing, values });
   if (result === "saved") refreshPublicPages();
+  return answer({ ok: result === "saved" ? text.common.saved : text.common.nothingChanged });
+}
+
+export async function saveContentAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const db = getDb();
+  const values = typedValues(form);
+  const slug = String(form.get("slug") ?? "");
+  const fields = contentFields.safeParse(Object.fromEntries(form));
+  if (!fields.success) {
+    const invalid = invalidFields(fields.error);
+    return answer({ error: text.common.invalid(invalid), invalid, values });
+  }
+  if (!(await findSubject(db, slug))) return answer({ error: text.common.missing, values });
+
+  const upload = form.get("upload");
+  const isNew = upload instanceof File && upload.size > 0;
+  const keeps = !isNew && form.get("removePhoto") !== "on" && (await getContent(db, slug))?.photo;
+  if ((isNew || keeps) && !(fields.data.photoCredit && fields.data.photoLicence)) {
+    return answer({ error: text.content.needsCredit, invalid: ["photoCredit", "photoLicence"], values });
+  }
+  let photo: string | null | undefined = form.get("removePhoto") === "on" ? null : undefined;
+  if (isNew) {
+    photo = await savePhoto(db, new Uint8Array(await upload.arrayBuffer()));
+    if (!photo) return answer({ error: text.content.badPhoto, invalid: ["upload"], values });
+  }
+  const result = await saveContent(db, userId, slug, fields.data, photo);
+  if (result === "saved") refreshPublicPages();
+  revalidatePath(`/admin/encyclopedia/${slug}`);
   return answer({ ok: result === "saved" ? text.common.saved : text.common.nothingChanged });
 }
 
