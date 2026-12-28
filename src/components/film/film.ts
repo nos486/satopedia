@@ -1,42 +1,90 @@
 import {
+  Box3,
+  Group,
   LinearMipmapLinearFilter,
   MathUtils,
   PerspectiveCamera,
+  Raycaster,
   Scene,
+  Sphere,
   SRGBColorSpace,
+  Texture,
   TextureLoader,
   Vector2,
   Vector3,
-  type Material,
   type Mesh,
-  type Texture,
+  type Object3D,
   type WebGLRenderer,
 } from "three";
-import { TIMES } from "./chapters";
+import type { ModelId } from "@/models/catalog";
+import { loadLandmark, loadModel } from "@/models/load";
+import { inOrbit, isBehindEarth } from "../globe/geometry";
 import { createCities, createStars, createTown } from "./lights";
 import { createNeighbourhood } from "./neighbourhood";
-import { altitudeKm, METRE, setStage, viewAt } from "./shots";
+import { altitudeKm, METRE, placeLandmark, type Stage, type View } from "./shots";
 import { createSky } from "./sky";
-import { createSpace } from "./space";
+import { createSpace, SWING, type Berth, type Show } from "./space";
 
 const between = (value: number, low: number, high: number) => MathUtils.smoothstep(value, low, high);
-const SWING = 0.4;
+const SPACE_KM = 150;
+const CENTRE = new Vector3(0, 1, 0);
 
-export type Labels = { altitudeKm: number; vertical: Vector2 | null; horizontal: Vector2 | null };
+/** Everything that decides one picture. */
+export type Frame = {
+  view: View;
+  show: Show;
+  /** Where the middle of the view goes on the screen, from -1 to 1, to leave room for text. */
+  offset: { x: number; y: number };
+};
+
+/** Points on the screen in pixels, for text on the page; null when they cannot be seen. */
+export type Labels = {
+  altitudeKm: number;
+  vertical: Vector2 | null;
+  horizontal: Vector2 | null;
+  home: Vector2 | null;
+  /** Over the top of the building of the city. */
+  landmark: Vector2 | null;
+  /** Over the top of the large satellite. */
+  satellite: Vector2 | null;
+};
+
+export type Picked = { position: number } | { lat: number; lon: number } | null;
+
+/** Frees what the graphics card holds for a part of the scene. */
+function release(root: Object3D) {
+  root.traverse((object) => {
+    const { geometry, material } = object as Partial<Mesh>;
+    geometry?.dispose();
+    for (const one of [material ?? []].flat()) {
+      for (const value of Object.values(one)) if (value instanceof Texture) value.dispose();
+      one.dispose();
+    }
+  });
+}
 
 /**
- * The whole film for one home. Every frame depends only on its time, so it can be stopped, resumed and
- * entered anywhere.
+ * The world of the home page: a quarter of a town, the Earth with its air, and the satellites. `onChange` is
+ * called when something that was downloaded later has joined the picture.
  */
-export function createFilm(home: { lat: number; lon: number } | null, positions: readonly number[]) {
-  const stage = setStage(home, positions);
+export function createFilm(onChange: () => void = () => {}) {
   const camera = new PerspectiveCamera();
-  const sky = createSky(stage.turn, stage.sun);
+  const sky = createSky();
   const town = createTown(5200);
   const stars = createStars(700);
-  const quarter = createNeighbourhood(stage);
+  const quarter = createNeighbourhood();
   quarter.group.scale.setScalar(METRE);
-  const space = createSpace(stage, positions);
+  const space = createSpace();
+  let stage: Stage | null = null;
+  let renderer: WebGLRenderer | null = null;
+  const landmark = new Group();
+  /** The building in it, by its name, and its size in metres. */
+  let building: { id: string | null; height: number; width: number } = { id: null, height: 0, width: 0 };
+  /** What the large satellite looks like as long as there is no model of its own. */
+  const generalCraft = [...space.hero.children];
+  let craft: ModelId | null = null;
+  let heroAt = 0;
+  let berths: readonly Berth[] = [];
   let cities: ReturnType<typeof createCities> | null = null;
   let earth: Texture | null = null;
   let isDisposed = false;
@@ -46,27 +94,63 @@ export function createFilm(home: { lat: number; lon: number } | null, positions:
   backdrop.add(sky.mesh, stars.points);
   sky.mesh.renderOrder = -1;
   lights.add(town.points);
-  near.add(quarter.group);
+  near.add(quarter.group, landmark);
   far.add(space.group);
 
   const drawing = new Vector2();
   const screen = new Vector2();
+  const eyeOnGlobe = new Vector3();
 
-  /** Moves the middle of the picture up, to leave room for the caption. */
-  const lift = (aspect: number) => (aspect < 0.85 ? 0.3 : 0.24);
+  const place = (point: Vector3) => {
+    const { x, y, z } = point.project(camera);
+    return z < 1 && Math.abs(x) < 0.97 && Math.abs(y) < 0.97
+      ? new Vector2(((x + 1) / 2) * screen.x, ((1 - y) / 2) * screen.y)
+      : null;
+  };
 
-  function draw(renderer: WebGLRenderer, time: number): Labels {
+  /** Readies a part that was downloaded later, so that the picture does not stop when it joins. */
+  const prepare = (part: Object3D, scene: Scene) => renderer?.compileAsync(part, camera, scene);
+
+  function placeBuilding() {
+    if (landmark.children.length === 0) return;
+    const { at, scale } = placeLandmark(stage!, building);
+    landmark.position.copy(at).multiplyScalar(METRE);
+    landmark.scale.setScalar(scale * METRE);
+    // Its front looks a little past the camera, so that it shows a side too.
+    landmark.rotation.y = Math.atan2(-at.x, -at.z) + 0.35;
+  }
+
+  /** Puts the building of the city behind its roofs. */
+  async function build() {
+    const id = stage!.landmark?.id ?? null;
+    if (id === building.id) return placeBuilding();
+    building = { id, height: 0, width: 0 };
+    landmark.children.forEach(release);
+    landmark.clear();
+    if (id === null) return;
+    // Without it the city has only its roofs.
+    const made = await loadLandmark(id).catch(() => null);
+    if (!made) return;
+    if (!isDisposed && building.id === id) await prepare(made, near);
+    if (isDisposed || building.id !== id) return release(made);
+    const size = new Box3().setFromObject(made).getSize(new Vector3());
+    building = { id, height: size.y, width: Math.max(size.x, size.z) };
+    landmark.add(made);
+    placeBuilding();
+    onChange();
+  }
+
+  /** `motion` is the time in seconds for what moves by itself: cars, clouds and the wave. */
+  function draw(renderer: WebGLRenderer, { view, show, offset }: Frame, motion: number): Labels {
     renderer.getSize(screen);
     renderer.getDrawingBufferSize(drawing);
-    const aspect = screen.x / screen.y;
     const pixel = drawing.y / screen.y;
-    const view = viewAt(stage, aspect, time);
     const distance = view.eye.distanceTo(view.focus);
     const height = altitudeKm(view.eye);
     const altitude = height / 6378.137;
 
     camera.fov = view.fov;
-    camera.aspect = aspect;
+    camera.aspect = screen.x / screen.y;
     camera.up.copy(view.up);
     camera.position.copy(view.eye);
     camera.lookAt(view.focus);
@@ -75,7 +159,8 @@ export function createFilm(home: { lat: number; lon: number } | null, positions:
       camera.near = closest;
       camera.far = farthest;
       camera.updateProjectionMatrix();
-      camera.projectionMatrix.elements[9] = -lift(aspect);
+      camera.projectionMatrix.elements[8] = -offset.x;
+      camera.projectionMatrix.elements[9] = -offset.y;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     };
 
@@ -88,7 +173,7 @@ export function createFilm(home: { lat: number; lon: number } | null, positions:
     sky.uniforms.uEye.value.copy(view.eye);
     sky.uniforms.uAbove.value = view.eye.lengthSq() + 2 * view.eye.y;
     sky.uniforms.uAltitude.value = altitude;
-    sky.uniforms.uDrift.value = time * 0.0012;
+    sky.uniforms.uDrift.value = motion * 0.0012;
     if (earth) sky.uniforms.uHasEarth.value = Math.min(1, sky.uniforms.uHasEarth.value + 0.04);
     stars.uniforms.uScale.value = pixel;
     stars.uniforms.uEye.value.copy(view.eye);
@@ -107,61 +192,116 @@ export function createFilm(home: { lat: number; lon: number } | null, positions:
     if (height < 0.7) drawTown();
     if (height < 6) {
       lens(1.5 * METRE, 12000 * METRE);
-      quarter.move(time);
+      quarter.move(motion);
       renderer.clearDepth();
       renderer.render(near, camera);
     }
     if (height >= 0.7) drawTown();
-    if (height > 150) {
+    const isFar = height > SPACE_KM;
+    if (isFar) {
       const shown = between(Math.log10(height), 2.2, 3.5);
       // Closer than the ground below, or the Earth would not hide the satellites behind it.
-      lens(Math.min(0.05, altitude * 0.4), 60);
+      lens(Math.min(0.05, altitude * 0.4), 80);
+      eyeOnGlobe.copy(stage!.toGlobe(view.eye));
       if (cities) {
         cities.uniforms.uScale.value = pixel;
         cities.uniforms.uFade.value = shown;
-        cities.uniforms.uEye.value.copy(view.eye);
+        cities.uniforms.uEye.value.copy(eyeOnGlobe);
         cities.points.visible = shown > 0;
       }
-      const closing = between(time, TIMES.dive + 1.2, TIMES.signal);
-      const wide = between(time, TIMES.orbit - 1.6, TIMES.orbit);
-      space.beltMaterial.opacity = 0.5 * wide * (1 - 0.6 * closing);
-      space.sizeFleet(MathUtils.lerp(0.4, 0.13, closing));
       space.soft.position.copy(view.eye).sub(view.focus);
-      for (const [wave, amount, start] of [
-        [space.vertical, 1, TIMES.orbit - 0.6],
-        [space.horizontal, 0.82, TIMES.signal + 0.6],
-      ] as const) {
-        const isVertical = wave === space.vertical;
-        wave.uTime.value = time;
-        wave.uScreen.value.copy(drawing);
-        wave.uWidth.value = pixel * (isVertical ? 2.6 + 2.6 * closing : 2.6);
-        wave.uSize.value = SWING * amount * (isVertical ? between(time, TIMES.dive + 1.4, TIMES.signal + 0.4) : 1);
-        wave.uFront.value = Math.max(0, time - start) * (isVertical ? 5 : 3.2);
-        wave.uFade.value = isVertical ? 1 : 0.85;
-      }
+      // From close by, the mark on the home would cover the city.
+      space.home.scale.setScalar(Math.min(1, view.eye.length() / 4));
+      space.show(show, heroAt, motion, pixel, drawing);
       renderer.clearDepth();
       renderer.render(far, camera);
     }
 
-    const place = (point: Vector3) => {
-      const { x, y, z } = point.project(camera);
-      return z < 1 && Math.abs(x) < 0.97 && Math.abs(y) < 0.97
-        ? new Vector2(((x + 1) / 2) * screen.x, ((1 - y) / 2) * screen.y)
-        : null;
-    };
-    const inSignal = height > 150;
+    const isHomeHidden = isBehindEarth(eyeOnGlobe, CENTRE.clone().applyMatrix4(stage!.back).multiplyScalar(1.01));
     return {
       altitudeKm: height,
-      vertical: inSignal && time > TIMES.signal ? place(space.crest("vertical", 1.75, SWING * 1.12)) : null,
-      horizontal: inSignal && time > TIMES.signal + 1.6 ? place(space.crest("horizontal", 1.2, SWING * 1.05)) : null,
+      vertical: isFar && show.swing > SWING * 0.8 ? place(space.crest("vertical", 1.75, SWING * 1.12)) : null,
+      horizontal: isFar && show.horizontal > 3 ? place(space.crest("horizontal", 1.2, SWING * 1.05)) : null,
+      landmark:
+        height < 3 && landmark.children.length > 0
+          ? place(landmark.position.clone().add(new Vector3(0, building.height * landmark.scale.y, 0)))
+          : null,
+      home: isFar && !isHomeHidden ? place(new Vector3()) : null,
+      satellite: isFar && show.hero > 0.5 ? place(space.target.clone().addScaledVector(stage!.north, 0.66 * show.hero)) : null,
     };
+  }
+
+  /** Shows the large satellite as this model, or as a general one. */
+  async function setCraft(id: ModelId | null) {
+    if (id === craft) return;
+    craft = id;
+    const made = id && (await loadModel(id).catch(() => null));
+    if (made && !isDisposed && craft === id) await prepare(made, far);
+    if (isDisposed || craft !== id) return made ? release(made) : undefined;
+    const before = [...space.hero.children];
+    space.hero.clear();
+    space.hero.add(...(made ? [made] : generalCraft));
+    if (before[0] !== generalCraft[0]) before.forEach(release);
+    onChange();
+  }
+
+  /** Whether the last picture was taken from far enough to turn the globe and to pick from it. */
+  const isInSpace = () => altitudeKm(camera.position) > SPACE_KM;
+
+  /** What a visitor means who taps the picture. Satellites are small, so the nearest one counts. */
+  function pick(x: number, y: number): Picked {
+    if (!isInSpace()) return null;
+    let nearest: { position: number; away: number } | null = null;
+    for (const { position } of berths) {
+      const point = inOrbit(position);
+      if (isBehindEarth(eyeOnGlobe, point)) continue;
+      const at = place(stage!.fromGlobe(point));
+      const away = at ? Math.hypot(at.x - x, at.y - y) : Infinity;
+      if (away < (nearest?.away ?? 28)) nearest = { position, away };
+    }
+    if (nearest) return { position: nearest.position };
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2((x / screen.x) * 2 - 1, 1 - (y / screen.y) * 2), camera);
+    const hit = ray.ray.intersectSphere(new Sphere(CENTRE.clone().negate(), 1), new Vector3());
+    if (!hit) return null;
+    const on = stage!.toGlobe(hit);
+    return { lat: MathUtils.radToDeg(Math.asin(on.y)), lon: MathUtils.radToDeg(Math.atan2(-on.z, on.x)) };
   }
 
   return {
     draw,
-    /** Prepares every part of the film before it starts, so that nothing stutters when it first appears. */
-    warmUp: (renderer: WebGLRenderer) =>
-      Promise.all([backdrop, lights, near, far].map((scene) => renderer.compileAsync(scene, camera))),
+    pick,
+    isInSpace,
+
+    setFleet(next: readonly Berth[]) {
+      berths = next;
+      space.setFleet(next);
+    },
+
+    /**
+     * Sets everything up for a home. The line and the large satellite go to `position`, or to the
+     * satellite of the film.
+     */
+    aim(next: Stage, position: number | null, isHomeShown: boolean) {
+      stage = next;
+      heroAt = position ?? next.satellite;
+      sky.uniforms.uSun.value.copy(next.sun);
+      sky.uniforms.uToGlobe.value.setFromMatrix4(next.back);
+      cities?.uniforms.uSun.value.copy(next.sun).applyMatrix4(next.back);
+      quarter.aim(next);
+      town.points.rotation.y = quarter.group.rotation.y;
+      space.aim(next, position, isHomeShown);
+      void build();
+    },
+
+    setCraft,
+
+    /** Prepares every part before it is first shown, so that nothing stutters then. */
+    warmUp(on: WebGLRenderer) {
+      renderer = on;
+      return Promise.all([backdrop, lights, near, far].map((scene) => on.compileAsync(scene, camera)));
+    },
+
     /** Downloads the picture of the Earth and the city lights. The film can start without them. */
     async load(isLarge: boolean, anisotropy: number) {
       const [picture, data] = await Promise.all([
@@ -174,25 +314,18 @@ export function createFilm(home: { lat: number; lon: number } | null, positions:
       picture.anisotropy = Math.min(4, anisotropy);
       earth = picture;
       sky.uniforms.uEarth.value = picture;
-      cities = createCities(new Int16Array(data), stage.turn, stage.sun);
+      cities = createCities(new Int16Array(data));
+      if (stage) cities.uniforms.uSun.value.copy(stage.sun).applyMatrix4(stage.back);
       cities.points.visible = false;
       cities.points.renderOrder = -2;
-      far.add(cities.points);
+      space.globe.add(cities.points);
     },
+
     dispose() {
       isDisposed = true;
       earth?.dispose();
-      for (const scene of [backdrop, lights, near, far]) {
-        scene.traverse((object) => {
-          const { geometry, material } = object as Partial<Mesh>;
-          geometry?.dispose();
-          for (const one of [material ?? []].flat() as (Material & { map?: Texture | null; emissiveMap?: Texture | null })[]) {
-            one.map?.dispose();
-            one.emissiveMap?.dispose();
-            one.dispose();
-          }
-        });
-      }
+      generalCraft.forEach(release);
+      for (const scene of [backdrop, lights, near, far]) release(scene);
       sky.uniforms.uNoise.value.dispose();
     },
   };

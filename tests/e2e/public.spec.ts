@@ -27,6 +27,32 @@ async function useSatellites(page: Page) {
   );
 }
 
+const source = (id: string, positions: number[], more = {}) => ({
+  id,
+  positions,
+  areaEn: `Area of ${id}`,
+  areaFa: null,
+  countries: [],
+  regions: [],
+  tvChannels: null,
+  networks: [],
+  platforms: [],
+  sourceName: `Source of ${id}`,
+  sourceUrl: "https://example.com/",
+  asOf: null,
+  ...more,
+});
+
+/** Opens the suggestions for Tehran, from these sources only. */
+async function suggestForTehran(page: Page, sources: ReturnType<typeof source>[]) {
+  await page.route("/api/coverage", (route) => route.fulfill({ json: sources }));
+  await page.goto("/en");
+  await chooseCity(page, "Tehran");
+  await scene(page).getByRole("button", { name: "Satellites", exact: true }).click();
+  await panel(page).getByRole("button", { name: "For my city" }).click();
+  return panel(page).getByRole("region", { name: "Suggestions for Tehran" });
+}
+
 async function chooseCity(page: Page, query: string) {
   const field = page.getByRole("combobox", { name: "Your city" });
   await field.click();
@@ -37,42 +63,113 @@ async function chooseCity(page: Page, query: string) {
 
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
+const scene = (page: Page) => page.getByRole("region", { name: "From a rooftop to the satellites" });
+const panel = (page: Page) => page.getByRole("region", { name: "City and satellites" });
+
 test("the home page lists what is above the city, and keeps the city in the browser", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url() + (request.postData() ?? "")));
   await useSatellites(page);
   await page.goto("/en");
   await chooseCity(page, "Tehran");
-  const sky = page.getByRole("region", { name: "The sky over Tehran" }).first();
-  await expect(sky).toContainText("South Sat");
-  await expect(sky).not.toContainText("West Sat");
-  await expect(sky).not.toContainText("Rain Sat");
+  await scene(page).getByRole("button", { name: "See the satellites" }).click();
+  await panel(page).getByRole("button", { name: "All satellites" }).click();
+  const list = panel(page).getByRole("list", { name: "Satellites" });
+  await expect(list).toContainText("South Sat");
+  await expect(list).not.toContainText("West Sat");
+  await expect(list).not.toContainText("Rain Sat");
   await page.getByLabel("Other kinds of satellites too").check();
-  await expect(sky).toContainText("Rain Sat");
+  await expect(list).toContainText("Rain Sat");
+  await page.getByLabel("Only satellites above the horizon").uncheck();
+  await expect(list).toContainText("West Sat");
+  await panel(page).getByRole("searchbox").fill("rain");
+  await expect(list).not.toContainText("South Sat");
 
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Your city" })).toHaveValue("Tehran");
   expect(requests.filter((request) => /tehran|35\.6|51\.3/i.test(request))).toEqual([]);
 });
 
-test("the globe draws, and a satellite below the horizon says so", async ({ page }) => {
+test("the details of a satellite open beside the scene, and lead back to the list", async ({ page }) => {
   await useSatellites(page);
-  await page.goto("/en?sat=west-sat");
-  await chooseCity(page, "Tehran");
-  await expect(page.locator("canvas")).toBeVisible();
-  await expect(page.getByText("From Tehran, this satellite is below the horizon")).toBeVisible();
+  await page.route("/api/satellites/south-sat", (route) =>
+    route.fulfill({
+      json: { country: null, manufacturer: "Maker", descriptionEn: "About it.", descriptionFa: null, coverage: [] },
+    }),
+  );
+  await page.goto("/en");
+  await scene(page).getByRole("button", { name: "Satellites", exact: true }).click();
+  await panel(page).getByRole("button", { name: "South Sat" }).click();
+  await expect(page).toHaveURL("/en?sat=south-sat");
+  await expect(panel(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
+  await expect(panel(page)).toContainText("Maker");
+  await expect(panel(page).getByRole("link", { name: "Full page" })).toHaveAttribute("href", "/en/satellites/south-sat");
+  await panel(page).getByLabel("Hide the other satellites").check();
+  await panel(page).getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL("/en");
+  await expect(panel(page).getByRole("list", { name: "Satellites" })).toContainText("West Sat");
 });
 
-test("without WebGL every number is still there", async ({ page }) => {
+test("a city gets suggestions from sources that name its country or region", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url() + (request.postData() ?? "")));
+  await useSatellites(page);
+  const suggestions = await suggestForTehran(page, [
+    source("region", [42], { regions: ["middle-east"], tvChannels: 900 }),
+    source("named", [13], { countries: ["IR"], networks: [{ name: "Test Network", country: "IR", sourceUrl: null }] }),
+    source("elsewhere", [19.2], { countries: ["DE"], tvChannels: 999 }),
+    source("below", [-100], { countries: ["IR"] }),
+  ]);
+  await expect(suggestions.getByRole("heading", { level: 3 })).toHaveText(["13°E", "42°E"]);
+  await expect(suggestions).toContainText("The source names Iran among the countries it serves.");
+  await expect(suggestions).toContainText("Test Network");
+  await expect(suggestions).toContainText("The source names the region (the Middle East), not Iran itself.");
+  expect(requests.filter((request) => /tehran|35\.6|51\.3|=IR/i.test(request))).toEqual([]);
+
+  // No satellite is listed at 13°E, so there are no details to open.
+  await suggestions.getByRole("button", { name: /Choose.*13°E/ }).click();
+  await expect(page).toHaveURL("/en");
+  await suggestions.getByRole("button", { name: /Choose.*42°E/ }).click();
+  await expect(page).toHaveURL("/en?sat=south-sat");
+  await expect(panel(page).getByRole("heading", { name: "South Sat" })).toBeVisible();
+});
+
+test("a city that no source names gets no guess", async ({ page }) => {
+  await useSatellites(page);
+  const suggestions = await suggestForTehran(page, [source("elsewhere", [42], { countries: ["DE"] })]);
+  await expect(suggestions).toContainText("None of our sources names a satellite for Iran or its region.");
+  await expect(suggestions.getByRole("heading", { level: 3 })).toHaveCount(0);
+});
+
+test("a city shows its landmark behind the roofs", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en");
+  await chooseCity(page, "Tehran");
+  await expect(scene(page).getByText("Milad Tower")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await chooseCity(page, "Paris");
+  await expect(scene(page).getByText("Eiffel Tower")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await chooseCity(page, "Quito");
+  await expect(scene(page).getByText("Eiffel Tower")).toHaveCount(0);
+});
+
+test("a link to a satellite opens its details, and one below the horizon says so", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en?sat=west-sat");
+  await expect(panel(page).getByRole("heading", { name: "West Sat" })).toBeInViewport();
+  await chooseCity(page, "Tehran");
+  await expect(scene(page).locator("canvas")).toBeVisible();
+  await expect(panel(page)).toContainText("From Tehran, this satellite is below the horizon");
+});
+
+test("without WebGL the list and the details are still there", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
   await useSatellites(page);
   await page.goto("/en?sat=south-sat");
   await chooseCity(page, "Tehran");
-  await expect(page.getByText("Your browser cannot show the 3D scene.")).toBeVisible();
-  await expect(page.getByText("195.8°").first()).toBeVisible();
-  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(panel(page)).toContainText("From Tehran, this satellite is above the horizon.");
+  await expect(scene(page).locator("canvas")).toHaveCount(0);
 });
 
 test("the LNB page works out the cable frequency", async ({ page }) => {
@@ -114,13 +211,6 @@ test("with reduced motion the film is a still picture of each part", async ({ pa
   await expect(film.getByRole("button", { name: "Play the animation" })).toBeVisible();
 });
 
-test("a link to a satellite opens the page at the globe", async ({ page }) => {
-  await useSatellites(page);
-  await page.goto("/en?sat=south-sat");
-  await expect(page.getByRole("heading", { name: "Which satellites can your city see?" })).toBeInViewport();
-  await expect(page.getByRole("combobox", { name: "Your city" })).toBeInViewport();
-});
-
 test.describe("the film", () => {
   test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
@@ -136,5 +226,9 @@ test.describe("the film", () => {
     await expect(film.getByRole("button", { name: "Signal", exact: true })).toHaveAttribute("aria-current", "step", {
       timeout: 20_000,
     });
+    // The list opens over the same scene.
+    await film.getByRole("button", { name: "Satellites", exact: true }).click();
+    await expect(page.getByRole("region", { name: "City and satellites" })).toBeVisible();
+    await expect(film.locator("canvas")).toHaveCount(1);
   });
 });

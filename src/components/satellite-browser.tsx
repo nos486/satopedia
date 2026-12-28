@@ -5,10 +5,9 @@ import { useMemo, useState } from "react";
 import { BANDS, PURPOSES, SATELLITE_STATUSES } from "@/db/options";
 import { Link } from "@/i18n/navigation";
 import { formatPosition, localName } from "@/lib/format";
-import { groupByPosition, isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
+import { satelliteKeys, groupByPosition, isForCommunications, wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import { normalize } from "@/lib/search";
 import { OrbitStrip } from "./orbit-strip";
-import { satelliteKeys } from "./satellite-picker";
 import { Ltr, styles } from "./ui";
 
 const FILTERS = ["q", "position", "band", "operator", "status", "purpose"] as const;
