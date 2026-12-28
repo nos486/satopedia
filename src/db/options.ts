@@ -6,4 +6,15 @@ export const CONFIDENCES = ["official", "secondary", "conflict"] as const;
 export const TRANSPONDER_STATUSES = ["draft", "published", "archived"] as const;
 export const ORIGINS = ["tv_factory_list", "tv_scan", "admin", "import"] as const;
 export const QUALITIES = ["SD", "HD", "UHD"] as const;
-export const AUDIT_ACTIONS = ["create", "update", "bulk", "publish", "archive", "import", "revert"] as const;
+export const AUDIT_ACTIONS = ["create", "update", "bulk", "publish", "archive", "import", "revert", "delete", "clear", "sync"] as const;
+export const SYNC_SOURCES = ["gcat", "celestrak"] as const;
+export const REVIEW_KINDS = ["match", "inactive"] as const;
+export const PURPOSES = [
+  "communications",
+  "weather",
+  "navigation",
+  "earth",
+  "surveillance",
+  "science",
+  "technology",
+] as const;

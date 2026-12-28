@@ -168,6 +168,8 @@ function problemText(problem: NonNullable<PlannedRow["problem"]>): string {
       return text.import.ambiguous;
     case "unknownSatellite":
       return text.import.unknownSatellite;
+    case "noradTaken":
+      return text.import.noradTaken(problem.satellite);
   }
 }
 
