@@ -152,6 +152,17 @@ test("a city shows its landmark behind the roofs", async ({ page }) => {
   await expect(scene(page).getByText("Eiffel Tower")).toHaveCount(0);
 });
 
+test("the sky opens from the scene, also at a satellite", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en?sat=south-sat");
+  await chooseCity(page, "Tehran");
+  await panel(page).getByRole("link", { name: "See where it is in the sky" }).click();
+  await expect(page).toHaveURL("/en/sky?sat=south-sat");
+  await page.goto("/en");
+  await scene(page).getByRole("link", { name: "See the sky above me" }).click();
+  await expect(page).toHaveURL("/en/sky");
+});
+
 test("a link to a satellite opens its details, and one below the horizon says so", async ({ page }) => {
   await useSatellites(page);
   await page.goto("/en?sat=west-sat");
@@ -230,5 +241,9 @@ test.describe("the film", () => {
     await film.getByRole("button", { name: "Satellites", exact: true }).click();
     await expect(page.getByRole("region", { name: "City and satellites" })).toBeVisible();
     await expect(film.locator("canvas")).toHaveCount(1);
+    // On the way to the sky the camera lands on the roof first.
+    await film.getByRole("button", { name: "Rooftop", exact: true }).click();
+    await film.getByRole("link", { name: "See the sky above me" }).click();
+    await expect(page).toHaveURL("/en/sky", { timeout: 20_000 });
   });
 });

@@ -29,6 +29,7 @@
     "signalTitle": "The signal, up close",
     "signalText": "The vertical wave (V) swings up and down, the horizontal one (H) from side to side. That lets two separate signals share one frequency without mixing.",
     "chooseCity": "See the satellites",
+    "toSky": "See the sky above me",
     "toLab": "Signal lab",
     "chapters": {
       "home": "Rooftop",
@@ -131,6 +132,7 @@
     "listAll": "{all} orbital positions, from west to east",
     "back": "Back",
     "alone": "Hide the other satellites",
+    "inSky": "See where it is in the sky",
     "fullPage": "Full page",
     "neighbours": "At the same position",
     "detailsLoading": "Loading the details…",

@@ -1,8 +1,8 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Link } from "@/i18n/navigation";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from "react";
+import { Link, useRouter } from "@/i18n/navigation";
 import { formatAltitude, formatPosition, localName } from "@/lib/format";
 import { look } from "@/lib/look";
 import { groupByPosition, isForCommunications, satelliteKeys, wrapLongitude } from "@/lib/satellites";
@@ -27,6 +27,10 @@ const Scene = lazy(() => import("./film-scene"));
 const ORBIT_ALTITUDE_KM = 35786;
 /** How long the film waits for the list of satellites before it starts without them. */
 const PATIENCE = 2500;
+
+/** Milliseconds: the way down to the roof, of which the last part is already dark. */
+const LANDING = 3300;
+const DARKENING = 700;
 
 const never = () => () => {};
 const savesData = () => (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
@@ -240,6 +244,28 @@ export function FilmHero({ title }: { title: string }) {
     open("home");
   }
 
+  const router = useRouter();
+  const [isLeaving, setIsLeaving] = useState(false);
+  const [isDark, setIsDark] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  /** Lands on the roof and closes the eyes, which open on the page of the sky. Without motion the link just opens. */
+  function goToSky(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (!isMoving || !isReady || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (isLeaving) return;
+    setIsLeaving(true);
+    router.prefetch(href);
+    const isOnRoof = !isExploring && chapter === "home";
+    if (!isOnRoof) open("home");
+    const landing = isOnRoof ? 0 : LANDING - DARKENING;
+    timers.current = [
+      setTimeout(() => setIsDark(true), landing),
+      setTimeout(() => router.push(href), landing + DARKENING),
+    ];
+  }
+
   const captions: [Chapter, string, string][] = [
     ["home", title, t("homeText")],
     ["orbit", t("orbitTitle"), t("orbitText")],
@@ -343,9 +369,15 @@ export function FilmHero({ title }: { title: string }) {
             <button type="button" onClick={explore} className={styles.primary}>
               {t("chooseCity")}
             </button>
-            <Link href="/lab/polarization" className={styles.secondary}>
-              {t("toLab")}
-            </Link>
+            {chapter === "signal" ? (
+              <Link href="/lab/polarization" className={styles.secondary}>
+                {t("toLab")}
+              </Link>
+            ) : (
+              <Link href="/sky" prefetch={false} onClick={(event) => goToSky(event, "/sky")} className={styles.secondary}>
+                {t("toSky")}
+              </Link>
+            )}
           </div>
         </div>
 
@@ -364,6 +396,7 @@ export function FilmHero({ title }: { title: string }) {
               model={isLive ? model : null}
               onSelect={select}
               onPosition={showPosition}
+              onSky={goToSky}
               filter={filter}
               onFilter={(change) => setFilter({ ...filter, ...change })}
             />
@@ -431,6 +464,11 @@ export function FilmHero({ title }: { title: string }) {
           ))}
         </div>
       )}
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute inset-0 z-20 bg-night transition-opacity ease-in ${isDark ? "" : "opacity-0"}`}
+        style={{ transitionDuration: `${DARKENING}ms` }}
+      />
     </section>
   );
 }

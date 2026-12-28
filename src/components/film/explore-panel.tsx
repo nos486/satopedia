@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@/i18n/navigation";
 import { countryName, ownerName } from "@/lib/country";
 import { formatPosition, isolate, localName } from "@/lib/format";
@@ -35,6 +35,8 @@ type Props = {
   onSelect: (slug: string | null) => void;
   /** Shows a position, on which no satellite needs to be listed. */
   onPosition: (position: number) => void;
+  /** Called before a link to the sky opens, which the scene may turn into a flight. */
+  onSky: (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
   filter: Filter;
   onFilter: (change: Partial<Filter>) => void;
 };
@@ -179,7 +181,7 @@ function SatelliteList({ groups, shown, onSelect, filter, onFilter }: Props) {
   );
 }
 
-function Details({ groups, satellite, details, model, onSelect, filter, onFilter }: Props & { satellite: SatelliteSummary }) {
+function Details({ groups, satellite, details, model, onSelect, onSky, filter, onFilter }: Props & { satellite: SatelliteSummary }) {
   const t = useTranslations("globe");
   const tFacts = useTranslations("satellite");
   const tStatus = useTranslations("satelliteStatus");
@@ -188,6 +190,7 @@ function Details({ groups, satellite, details, model, onSelect, filter, onFilter
   const placeName = usePlaceName();
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
   const isUp = place !== null && look(place.lat, place.lon, satellite.orbitalPosition).elevation > 0;
+  const sky = `/sky?sat=${encodeURIComponent(satellite.slug)}`;
   const neighbours =
     groups.find((group) => group.position === satellite.orbitalPosition)?.satellites.filter((s) => s.slug !== satellite.slug) ?? [];
   const more = typeof details === "object" ? details : null;
@@ -223,6 +226,11 @@ function Details({ groups, satellite, details, model, onSelect, filter, onFilter
       <Link href={`/satellites/${satellite.slug}`} className={`mt-4 w-full ${styles.primary}`}>
         {t("fullPage")}
       </Link>
+      {isUp && (
+        <Link href={sky} prefetch={false} onClick={(event) => onSky(event, sky)} className={`mt-3 w-full ${styles.secondary}`}>
+          {t("inSky")}
+        </Link>
+      )}
       <div className="mt-2">
         <Checkbox label={t("alone")} checked={filter.alone} onChange={(on) => onFilter({ alone: on })} />
       </div>
