@@ -73,6 +73,7 @@ test("the home page lists what is above the city, and keeps the city in the brow
   await page.goto("/en");
   await chooseCity(page, "Tehran");
   await scene(page).getByRole("button", { name: "See the satellites" }).click();
+  await panel(page).getByRole("button", { name: "All satellites" }).click();
   const list = panel(page).getByRole("list", { name: "Satellites" });
   await expect(list).toContainText("South Sat");
   await expect(list).not.toContainText("West Sat");
@@ -104,7 +105,7 @@ test("the details of a satellite open beside the scene, and lead back to the lis
   await expect(panel(page)).toContainText("Maker");
   await expect(panel(page).getByRole("link", { name: "Full page" })).toHaveAttribute("href", "/en/satellites/south-sat");
   await panel(page).getByLabel("Hide the other satellites").check();
-  await panel(page).getByRole("button", { name: "All satellites" }).click();
+  await panel(page).getByRole("button", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL("/en");
   await expect(panel(page).getByRole("list", { name: "Satellites" })).toContainText("West Sat");
 });

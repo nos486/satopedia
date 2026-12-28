@@ -49,7 +49,7 @@ export function ExplorePanel(props: Props) {
   const { selected } = props;
   const top = useRef<HTMLDivElement>(null);
   const isFirst = useRef(true);
-  const [showsSuggestions, setShowsSuggestions] = useState(false);
+  const [showsSuggestions, setShowsSuggestions] = useState(true);
 
   // The new content starts at its top, and the keyboard goes along with it.
   useEffect(() => {
@@ -78,7 +78,7 @@ function Choices(props: ChoicesProps) {
     <>
       {place && (
         <div role="group" aria-label={t("viewsLabel")} className="mb-5 grid grid-cols-2 border border-line">
-          {([false, true] as const).map((isSuggestions) => (
+          {([true, false] as const).map((isSuggestions) => (
             <button
               key={String(isSuggestions)}
               type="button"

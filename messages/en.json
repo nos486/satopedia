@@ -119,7 +119,7 @@
     "listTitle": "Satellites",
     "listVisible": "{visible} of {all} orbital positions are above the horizon of {place}.",
     "listAll": "{all} orbital positions, from west to east",
-    "back": "All satellites",
+    "back": "Back",
     "alone": "Hide the other satellites",
     "fullPage": "Full page",
     "neighbours": "At the same position",
