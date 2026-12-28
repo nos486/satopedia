@@ -238,6 +238,8 @@ export async function continueArticles(db: Db, fetcher: Fetcher = fetchText, pac
 }
 
 const PHOTOS_PER_RUN = 40;
+/** Originals and scaled pictures of Wikimedia Commons. */
+const PHOTO_HOSTS = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 const PHOTO_BYTES = 1_500_000; // D1 keeps at most 2 MB in a row
 
 export type PhotoFetcher = (url: string) => Promise<{ type: string; data: Uint8Array } | "refused">;
@@ -260,7 +262,7 @@ export async function copyPhotos(db: Db, fetcher: PhotoFetcher = fetchPhoto, pau
   let copied = 0;
   for (const { name, url } of missing) {
     if (!name || !url) continue;
-    const isCommons = new URL(url).hostname === "upload.wikimedia.org";
+    const isCommons = PHOTO_HOSTS.includes(new URL(url).hostname);
     const photo = await (isCommons ? fetcher(url) : Promise.resolve("refused" as const)).catch((cause: unknown) => {
       console.warn("photos stopped", cause instanceof Error ? cause.message : cause);
       return null;
