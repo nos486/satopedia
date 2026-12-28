@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "@/db";
 
 // Parents first, so the file can be loaded from top to bottom. Accounts and sessions are left out on purpose.
-const TABLES = ["satellites", "transponders", "channels", "audit_log", "review_items", "orbits"] as const;
+const TABLES = ["satellites", "transponders", "channels", "coverage", "audit_log", "review_items", "orbits"] as const;
 const PAGE = 500;
 
 function toSql(value: unknown): string {

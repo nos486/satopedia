@@ -3,9 +3,10 @@ import { getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
-import { auditLog, channels, satellites, transponders } from "@/db/schema";
+import { auditLog, channels, coverage, satellites, transponders } from "@/db/schema";
 
 export type Satellite = typeof satellites.$inferSelect;
+export type Coverage = typeof coverage.$inferSelect;
 export type Channel = Omit<typeof channels.$inferSelect, "transponderId">;
 export type Transponder = typeof transponders.$inferSelect & { channels: Channel[] };
 export type AuditEntry = typeof auditLog.$inferSelect;
@@ -13,7 +14,8 @@ export type AuditAction = AuditEntry["action"];
 
 export type Change =
   | { entity: "satellite"; before: Satellite | null; after: Satellite | null }
-  | { entity: "transponder"; before: Transponder | null; after: Transponder | null };
+  | { entity: "transponder"; before: Transponder | null; after: Transponder | null }
+  | { entity: "coverage"; before: Coverage | null; after: Coverage | null };
 
 type Snapshot = Record<string, unknown>;
 
@@ -73,6 +75,9 @@ export async function applyChanges(
   const savedSatellites = changes.flatMap((c) => (c.entity === "satellite" && c.after ? [c.after] : []));
   statements.push(...insertStatements(db, satellites, savedSatellites, satellites.slug));
 
+  const savedCoverage = changes.flatMap((c) => (c.entity === "coverage" && c.after ? [c.after] : []));
+  statements.push(...insertStatements(db, coverage, savedCoverage, coverage.id));
+
   const transponderChanges = changes.filter((c) => c.entity === "transponder");
   const savedTransponders = transponderChanges.flatMap((c) => (c.after ? [c.after] : []));
   const transponderRows = savedTransponders.map(({ channels: _channels, ...row }) => row);
@@ -101,6 +106,11 @@ export async function applyChanges(
   const deletedSatellites = deleted("satellite");
   if (deletedSatellites.length > 0) {
     statements.push(db.delete(satellites).where(isOneOf(satellites.slug, deletedSatellites)));
+  }
+
+  const deletedCoverage = deleted("coverage");
+  if (deletedCoverage.length > 0) {
+    statements.push(db.delete(coverage).where(isOneOf(coverage.id, deletedCoverage)));
   }
 
   statements.push(
@@ -135,6 +145,11 @@ export async function loadSatellites(db: Db, slugs: string[]): Promise<Map<strin
   return new Map(rows.map((row) => [row.slug, row]));
 }
 
+export async function loadCoverage(db: Db, ids: string[]): Promise<Map<string, Coverage>> {
+  const rows = await db.select().from(coverage).where(isOneOf(coverage.id, ids));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
 export async function loadTransponders(db: Db, where: SQL | undefined): Promise<Transponder[]> {
   const [rows, channelRows] = await db.batch([
     db.select().from(transponders).where(where),
@@ -164,7 +179,7 @@ function planRevert(entry: AuditEntry, current: Snapshot | null): { after: Snaps
   const restored: Snapshot = { ...current };
   for (const field of fields) restored[field] = before[field];
 
-  if (entry.entity === "satellite") {
+  if (entry.entity !== "transponder") {
     const [was, became, now] = [before, after, current].map((s) => s.lockedFields as string[]) as [
       string[],
       string[],
@@ -194,6 +209,7 @@ export async function revertEntries(
     return e.entity === "transponder" && slug ? [slug] : [];
   });
   const currentSatellites = await loadSatellites(db, [...idsOf("satellite"), ...wantedSlugs]);
+  const currentCoverage = await loadCoverage(db, idsOf("coverage"));
   const slugsInUse = new Set(
     (
       await db
@@ -208,12 +224,14 @@ export async function revertEntries(
   // Satellites first: a transponder can come back once its satellite does.
   for (const entry of entries.sort((a, b) => a.entity.localeCompare(b.entity))) {
     const current =
-      (entry.entity === "satellite"
-        ? currentSatellites.get(entry.entityId)
-        : currentTransponders.get(entry.entityId)) ?? null;
+      { satellite: currentSatellites, transponder: currentTransponders, coverage: currentCoverage }[entry.entity].get(
+        entry.entityId,
+      ) ?? null;
     const plan = planRevert(entry, current);
     if (!plan) continue;
-    if (entry.entity === "satellite") {
+    if (entry.entity === "coverage") {
+      changes.push({ entity: "coverage", before: current as Coverage | null, after: plan.after as Coverage | null });
+    } else if (entry.entity === "satellite") {
       if (!plan.after && slugsInUse.has(entry.entityId)) continue;
       if (plan.after) restoredSlugs.add(entry.entityId);
       changes.push({ entity: "satellite", before: current as Satellite | null, after: plan.after as Satellite | null });

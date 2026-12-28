@@ -1,13 +1,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LocalTime } from "@/admin/local-time";
-import { ReviewForm, SyncButton, SyncUpload } from "@/admin/sync-forms";
+import { ReviewForm, SyncAllButton, SyncButton, SyncUpload } from "@/admin/sync-forms";
 import { fieldName, text } from "@/admin/text";
 import { Ltr, Notice, PageTitle, Table } from "@/admin/ui";
 import { getDb } from "@/db";
 import { SYNC_SOURCES } from "@/db/options";
 import { orbits, satellites } from "@/db/schema";
-import { countGaps, findDuplicates, findMisplaced, GAP_FIELDS } from "@/server/catalogue";
+import { countGaps, findDuplicates, findMisplaced, findUncovered, GAP_FIELDS } from "@/server/catalogue";
 import type { Satellite } from "@/server/changes";
 import { requireAdmin } from "@/server/session";
 import { CELESTRAK_URL } from "@/server/sync/celestrak";
@@ -22,12 +22,13 @@ const link = "text-signal underline underline-offset-4";
 export default async function SyncPage() {
   await requireAdmin();
   const db = getDb();
-  const [runs, reviews, rows, misplaced, orbitCount] = await Promise.all([
+  const [runs, reviews, rows, misplaced, orbitCount, uncovered] = await Promise.all([
     Promise.all(SYNC_SOURCES.map(async (source) => ({ source, runs: await lastRuns(db, source, 5) }))),
     listReviews(db),
     db.select().from(satellites),
     findMisplaced(db),
     db.$count(orbits),
+    findUncovered(db),
   ]);
   const bySlug = new Map(rows.map((row) => [row.slug, row]));
   const duplicates = findDuplicates(rows);
@@ -37,7 +38,10 @@ export default async function SyncPage() {
     <>
       <PageTitle>{text.sync.title}</PageTitle>
       <p className="max-w-3xl text-muted">{text.sync.intro}</p>
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+      <div className="mt-6">
+        <SyncAllButton />
+      </div>
+      <div className="mt-6 grid gap-4 lg:grid-cols-3">
         {runs.map((item) => (
           <SourceCard key={item.source} {...item} />
         ))}
@@ -132,6 +136,17 @@ export default async function SyncPage() {
           </a>
         </p>
       </Section>
+
+      <Section
+        title={text.sync.uncovered}
+        count={uncovered.length}
+        hint={text.sync.uncoveredHint}
+        empty={text.sync.uncoveredEmpty}
+      >
+        <a href="/api/admin/gaps?kind=coverage" download className={link}>
+          {text.sync.uncoveredDownload}
+        </a>
+      </Section>
     </>
   );
 }
@@ -143,7 +158,7 @@ function SourceCard({ source, runs }: { source: SyncSource; runs: SyncRun[] }) {
   return (
     <section className="border border-line p-4">
       <h2 className="text-lg font-bold">
-        <Ltr>{text.sync.sources[source].name}</Ltr>
+        <bdi>{text.sync.sources[source].name}</bdi>
       </h2>
       <p className="mt-1 text-muted">{text.sync.sources[source].gives}</p>
       <div className="my-4">

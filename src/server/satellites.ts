@@ -39,11 +39,17 @@ async function noradTaken(db: Db, noradId: number | null, slug: string): Promise
 }
 
 /** Fields that an admin typed something into; sync must not overwrite these. */
-const filledFields = (fields: SatelliteFields) =>
+export const filledFields = (fields: object) =>
   Object.entries(fields)
     .filter(([, value]) => value !== null && !(Array.isArray(value) && value.length === 0))
     .map(([key]) => key)
     .sort();
+
+/** The fields that stay locked once an admin saves `fields`. */
+export function editedFields(before: { lockedFields: string[] }, fields: object, unlock: string[]): string[] {
+  const kept = before.lockedFields.filter((field) => !unlock.includes(field));
+  return [...new Set([...kept, ...changedFields(before, { ...before, ...fields })])].sort();
+}
 
 export async function createSatellite(
   db: Db,
@@ -70,9 +76,7 @@ export async function updateSatellite(
   const before = await getSatellite(db, slug);
   if (!before) return "missing";
   if (fields.noradId !== before.noradId && (await noradTaken(db, fields.noradId, slug))) return "noradTaken";
-  const edited = changedFields(before, { ...before, ...fields });
-  const kept = before.lockedFields.filter((field) => !unlock.includes(field));
-  const lockedFields = [...new Set([...kept, ...edited])].sort();
+  const lockedFields = editedFields(before, fields, unlock);
   const { count } = await applyChanges(db, userId, "update", [
     { entity: "satellite", before, after: { ...before, ...fields, lockedFields } },
   ]);
