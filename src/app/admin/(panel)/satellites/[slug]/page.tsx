@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import type { SearchParams } from "@/admin/pagination";
-import { SatelliteForm } from "@/admin/satellite-form";
+import { DeleteSatelliteForm, SatelliteForm } from "@/admin/satellite-form";
 import { Ltr, PageTitle } from "@/admin/ui";
 import { getDb } from "@/db";
 import { getSatellite } from "@/server/satellites";
@@ -22,6 +22,7 @@ export default async function EditSatellitePage({
         <Ltr>{satellite.nameEn}</Ltr>
       </PageTitle>
       <SatelliteForm satellite={satellite} saved={(await searchParams).saved === "1"} />
+      <DeleteSatelliteForm slug={satellite.slug} />
     </>
   );
 }

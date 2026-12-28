@@ -31,7 +31,7 @@ export const isOneOf = (column: AnySQLiteColumn, values: readonly (string | numb
 
 const MAX_PARAMETERS = 100; // per D1 statement
 
-function insertStatements<T extends SQLiteTable>(
+export function insertStatements<T extends SQLiteTable>(
   db: Db,
   table: T,
   rows: T["$inferInsert"][],
@@ -155,7 +155,7 @@ export async function loadTransponders(db: Db, where: SQL | undefined): Promise<
 function planRevert(entry: AuditEntry, current: Snapshot | null): { after: Snapshot | null } | null {
   const before = entry.before as Snapshot | null;
   const after = entry.after as Snapshot | null;
-  if (!before) return current && sameValue(sorted(current), sorted(after!)) ? { after: null } : null;
+  if (!before) return current && changedFields(current, after).length === 0 ? { after: null } : null;
   if (!after) return current ? null : { after: before };
   if (!current) return null;
 
@@ -176,8 +176,6 @@ function planRevert(entry: AuditEntry, current: Snapshot | null): { after: Snaps
   }
   return { after: restored };
 }
-
-const sorted = (o: Snapshot) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 /** Undoes history entries. Rows that were edited again since then are left alone and counted as skipped. */
 export async function revertEntries(
@@ -206,7 +204,9 @@ export async function revertEntries(
   );
 
   const changes: Change[] = [];
-  for (const entry of entries) {
+  const restoredSlugs = new Set<string>();
+  // Satellites first: a transponder can come back once its satellite does.
+  for (const entry of entries.sort((a, b) => a.entity.localeCompare(b.entity))) {
     const current =
       (entry.entity === "satellite"
         ? currentSatellites.get(entry.entityId)
@@ -215,10 +215,11 @@ export async function revertEntries(
     if (!plan) continue;
     if (entry.entity === "satellite") {
       if (!plan.after && slugsInUse.has(entry.entityId)) continue;
+      if (plan.after) restoredSlugs.add(entry.entityId);
       changes.push({ entity: "satellite", before: current as Satellite | null, after: plan.after as Satellite | null });
     } else {
       const after = plan.after as Transponder | null;
-      if (after?.satelliteSlug && !currentSatellites.has(after.satelliteSlug)) {
+      if (after?.satelliteSlug && !currentSatellites.has(after.satelliteSlug) && !restoredSlugs.has(after.satelliteSlug)) {
         // The satellite is only looked up when this entry changes it.
         const unchanged = after.satelliteSlug === (current as Transponder | null)?.satelliteSlug;
         if (!unchanged) continue;

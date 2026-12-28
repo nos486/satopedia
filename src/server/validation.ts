@@ -4,6 +4,7 @@ import {
   CONFIDENCES,
   ORIGINS,
   POLARIZATIONS,
+  PURPOSES,
   QUALITIES,
   SATELLITE_STATUSES,
   SYSTEMS,
@@ -61,6 +62,16 @@ export const satelliteFields = z.object({
   bands: z
     .array(z.enum(BANDS))
     .transform((bands) => BANDS.filter((band) => bands.includes(band))),
+  cosparId: cell(
+    z
+      .string()
+      .regex(/^\d{4}-\d{3}[A-Z]{1,3}$/)
+      .nullable(),
+  ),
+  purpose: cell(z.enum(PURPOSES).nullable()),
+  manufacturer: optionalText(120),
+  launchMassKg: numeric(z.number().positive().max(100_000).nullable()),
+  country: optionalText(20),
   polSkewOffsetDeg: numeric(z.number().min(-90).max(90).nullable()),
   status: cell(z.enum(SATELLITE_STATUSES)),
   confidence: cell(z.enum(CONFIDENCES)),

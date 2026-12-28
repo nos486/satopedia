@@ -7,12 +7,12 @@ import {
   applyChanges,
   changedFields,
   isOneOf,
-  loadSatellites,
   loadTransponders,
   type Change,
   type Satellite,
   type Transponder,
 } from "./changes";
+import { compare, identityOf } from "./sync/identity";
 import { DUPLICATE_RANGE_MHZ } from "./transponders";
 import { invalidFields, satelliteFields, slugSchema, transponderFields } from "./validation";
 
@@ -42,6 +42,11 @@ const SATELLITE_COLUMNS = {
   launch_date: "launchDate",
   bands: "bands",
   norad_id: "noradId",
+  cospar_id: "cosparId",
+  purpose: "purpose",
+  manufacturer: "manufacturer",
+  launch_mass_kg: "launchMassKg",
+  country: "country",
   pol_skew_offset_deg: "polSkewOffsetDeg",
   status: "status",
   confidence: "confidence",
@@ -67,7 +72,8 @@ export type Problem =
   | { type: "invalid"; fields: string[] }
   | { type: "repeated"; line: number }
   | { type: "ambiguous" }
-  | { type: "unknownSatellite" };
+  | { type: "unknownSatellite" }
+  | { type: "noradTaken"; satellite: string };
 
 export type PlannedRow = {
   line: number;
@@ -167,25 +173,51 @@ const describe = (before: object, after: object) =>
   }));
 
 async function planSatellites(db: Db, rows: Row[], changes: Map<number, Change>): Promise<PlannedRow[]> {
-  const existing = await loadSatellites(db, rows.map((row) => row.cells.slug ?? ""));
+  const saved = await db.select().from(satellites);
+  const bySlug = new Map(saved.map((row) => [row.slug, row]));
+  const named = new Set(rows.map((row) => row.cells.slug));
   const seen = new Map<string, number>();
+  const numbers = new Map(saved.flatMap((row) => (row.noradId ? [[row.noradId, row.slug] as const] : [])));
 
   return rows.map(({ line, cells }) => {
     const slug = slugSchema.safeParse(cells.slug);
     const label = cells.name_en || cells.slug || "";
     if (!slug.success) return badRow(line, label, { type: "invalid", fields: ["slug"] });
-    const firstLine = seen.get(slug.data);
-    if (firstLine !== undefined) return badRow(line, label, { type: "repeated", line: firstLine });
-    seen.set(slug.data, line);
 
-    const before = existing.get(slug.data) ?? null;
-    const defaults = { bands: [], status: "unknown", confidence: "secondary", sourceName: "CSV" };
-    const parsed = satelliteFields.safeParse({ ...(before ?? defaults), ...filledCells(cells, SATELLITE_COLUMNS) });
+    const given = filledCells(cells, SATELLITE_COLUMNS);
+    const parsedFor = (before: Satellite | null) =>
+      satelliteFields.safeParse({
+        ...(before ?? { bands: [], status: "unknown", confidence: "secondary", sourceName: "CSV" }),
+        ...given,
+      });
+    const alone = parsedFor(null);
+
+    // A satellite that a sync added may have another slug than the file gives it.
+    let before = bySlug.get(slug.data) ?? null;
+    let similar: Satellite[] = [];
+    if (!before && alone.success) {
+      const incoming = identityOf({ slug: slug.data, ...alone.data, lockedFields: [] });
+      const others = saved.filter((row) => !named.has(row.slug));
+      const same = others.filter((row) => compare(incoming, identityOf(row)) === "same");
+      if (same.length === 1) before = same[0]!;
+      else similar = same.length > 1 ? same : others.filter((row) => compare(incoming, identityOf(row)) === "maybe");
+    }
+
+    const key = before?.slug ?? slug.data;
+    const firstLine = seen.get(key);
+    if (firstLine !== undefined) return badRow(line, label, { type: "repeated", line: firstLine });
+    seen.set(key, line);
+
+    const parsed = before ? parsedFor(before) : alone;
     if (!parsed.success) return badRow(line, label, { type: "invalid", fields: invalidFields(parsed.error) });
+    const { noradId } = parsed.data;
+    const owner = noradId === null ? undefined : numbers.get(noradId);
+    if (owner !== undefined && owner !== key) return badRow(line, label, { type: "noradTaken", satellite: owner });
+    if (noradId !== null) numbers.set(noradId, key);
 
     if (!before) {
-      changes.set(line, { entity: "satellite", before, after: { slug: slug.data, ...parsed.data, lockedFields: [] } });
-      return { line, kind: "new", label, changes: [], similar: [], lockedFields: [] };
+      changes.set(line, { entity: "satellite", before, after: { slug: key, ...parsed.data, lockedFields: [] } });
+      return { line, kind: "new", label, changes: [], similar: similar.map((row) => row.nameEn), lockedFields: [] };
     }
     const after: Satellite = { ...before, ...parsed.data };
     const locked = changedFields(before, after).filter((field) => before.lockedFields.includes(field));

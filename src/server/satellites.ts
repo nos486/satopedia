@@ -1,6 +1,6 @@
-import { asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { satellites } from "@/db/schema";
+import { satellites, transponders } from "@/db/schema";
 import { applyChanges, changedFields, loadSatellites, type Satellite } from "./changes";
 import type { SatelliteFields } from "./validation";
 
@@ -32,6 +32,12 @@ export async function getSatellite(db: Db, slug: string): Promise<Satellite | nu
   return (await loadSatellites(db, [slug])).get(slug) ?? null;
 }
 
+/** One NORAD number belongs to one satellite. */
+async function noradTaken(db: Db, noradId: number | null, slug: string): Promise<boolean> {
+  if (noradId === null) return false;
+  return (await db.$count(satellites, and(eq(satellites.noradId, noradId), ne(satellites.slug, slug)))) > 0;
+}
+
 /** Fields that an admin typed something into; sync must not overwrite these. */
 const filledFields = (fields: SatelliteFields) =>
   Object.entries(fields)
@@ -44,8 +50,9 @@ export async function createSatellite(
   userId: string,
   slug: string,
   fields: SatelliteFields,
-): Promise<"created" | "exists"> {
+): Promise<"created" | "exists" | "noradTaken"> {
   if (await getSatellite(db, slug)) return "exists";
+  if (await noradTaken(db, fields.noradId, slug)) return "noradTaken";
   await applyChanges(db, userId, "create", [
     { entity: "satellite", before: null, after: { slug, ...fields, lockedFields: filledFields(fields) } },
   ]);
@@ -59,9 +66,10 @@ export async function updateSatellite(
   slug: string,
   fields: SatelliteFields,
   unlock: string[] = [],
-): Promise<"saved" | "unchanged" | "missing"> {
+): Promise<"saved" | "unchanged" | "missing" | "noradTaken"> {
   const before = await getSatellite(db, slug);
   if (!before) return "missing";
+  if (fields.noradId !== before.noradId && (await noradTaken(db, fields.noradId, slug))) return "noradTaken";
   const edited = changedFields(before, { ...before, ...fields });
   const kept = before.lockedFields.filter((field) => !unlock.includes(field));
   const lockedFields = [...new Set([...kept, ...edited])].sort();
@@ -69,4 +77,13 @@ export async function updateSatellite(
     { entity: "satellite", before, after: { ...before, ...fields, lockedFields } },
   ]);
   return count > 0 ? "saved" : "unchanged";
+}
+
+/** Deletes a satellite that no transponder belongs to. History can bring it back. */
+export async function deleteSatellite(db: Db, userId: string, slug: string): Promise<"deleted" | "missing" | "inUse"> {
+  const before = await getSatellite(db, slug);
+  if (!before) return "missing";
+  if ((await db.$count(transponders, eq(transponders.satelliteSlug, slug))) > 0) return "inUse";
+  await applyChanges(db, userId, "delete", [{ entity: "satellite", before, after: null }]);
+  return "deleted";
 }

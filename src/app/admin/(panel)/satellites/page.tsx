@@ -34,7 +34,7 @@ export default async function SatellitesPage({ searchParams }: { searchParams: P
         <Empty />
       ) : (
         <Table
-          head={[...["orbitalPosition", "nameEn", "nameFa", "operator", "bands", "status", "confidence"].map(fieldName), ""]}
+          head={[...["orbitalPosition", "nameEn", "nameFa", "operator", "purpose", "bands", "status", "confidence"].map(fieldName), ""]}
         >
           {satellites.map((s) => (
             <tr key={s.slug}>
@@ -48,6 +48,7 @@ export default async function SatellitesPage({ searchParams }: { searchParams: P
               <td>
                 <Ltr>{s.operator}</Ltr>
               </td>
+              <td>{s.purpose ? optionName(s.purpose) : null}</td>
               <td>
                 <Ltr>{s.bands.join(", ")}</Ltr>
               </td>

@@ -9,8 +9,10 @@ const links = [
   { href: "/admin/satellites", label: text.nav.satellites },
   { href: "/admin/transponders", label: text.nav.transponders },
   { href: "/admin/drafts", label: text.nav.drafts },
+  { href: "/admin/sync", label: text.nav.sync },
   { href: "/admin/import", label: text.nav.import },
   { href: "/admin/history", label: text.nav.history },
+  { href: "/admin/clear", label: text.nav.clear },
   { href: "/admin/password", label: text.nav.password },
 ];
 

@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { BANDS, CONFIDENCES, SATELLITE_STATUSES } from "@/db/options";
+import { BANDS, CONFIDENCES, PURPOSES, SATELLITE_STATUSES } from "@/db/options";
 import type { Satellite } from "@/server/changes";
-import { saveSatelliteAction } from "./actions";
+import { deleteSatelliteAction, saveSatelliteAction } from "./actions";
 import { fieldName, text } from "./text";
 import { Button, Notice, Select, TextArea, TextField } from "./ui";
 
@@ -31,6 +31,11 @@ export function SatelliteForm({ satellite, saved }: { satellite: Satellite | nul
         <TextField {...field("operator")} ltr required />
         <TextField {...field("launchDate")} ltr hint={text.satellites.dateHint} />
         <TextField {...field("noradId")} ltr inputMode="numeric" />
+        <TextField {...field("cosparId")} ltr hint={text.satellites.cosparHint} />
+        <Select {...field("purpose")} options={PURPOSES} blank={text.common.none} />
+        <TextField {...field("manufacturer")} ltr />
+        <TextField {...field("launchMassKg")} ltr inputMode="decimal" />
+        <TextField {...field("country")} ltr hint={text.satellites.countryHint} />
         <TextField {...field("polSkewOffsetDeg")} ltr />
         <Select {...field("status", "unknown")} options={SATELLITE_STATUSES} />
         <Select {...field("confidence", "secondary")} options={CONFIDENCES} />
@@ -75,6 +80,18 @@ export function SatelliteForm({ satellite, saved }: { satellite: Satellite | nul
           {text.common.save}
         </Button>
       </div>
+    </form>
+  );
+}
+
+export function DeleteSatelliteForm({ slug }: { slug: string }) {
+  const [state, action, pending] = useActionState(deleteSatelliteAction, null);
+  return (
+    <form action={action} className="mt-10 border-t border-line pt-6">
+      <input type="hidden" name="slug" value={slug} />
+      <p className="mb-3 text-sm text-muted">{text.satellites.deleteHint}</p>
+      {state?.error ? <Notice kind="error">{state.error}</Notice> : null}
+      <Button disabled={pending}>{text.satellites.delete}</Button>
     </form>
   );
 }
