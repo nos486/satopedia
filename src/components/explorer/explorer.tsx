@@ -3,14 +3,15 @@
 import { useLocale, useTranslations } from "next-intl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Vector3 } from "three";
-import { Link, usePathname } from "@/i18n/navigation";
+import { getPathname, Link } from "@/i18n/navigation";
 import { formatAltitude, formatPosition, isolate, localName } from "@/lib/format";
-import { KINDS, LAYER_KM, LAYERS, type Layer } from "@/lib/kinds";
+import { KINDS, LAYER_KM, LAYERS, type Kind, type Layer } from "@/lib/kinds";
 import { look } from "@/lib/look";
-import { groupByPosition, wrapLongitude } from "@/lib/satellites";
+import { groupByPosition, wrapLongitude, type SatelliteDetails } from "@/lib/satellites";
 import { modelFor } from "@/models/catalog";
 import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
+import { useSkyData } from "@/state/sky";
 import { useSpacecraft } from "@/state/spacecraft";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
 import { TIMES } from "../film/chapters";
@@ -25,9 +26,12 @@ import { useReducedMotion } from "../scene/use-reduced-motion";
 import { corner, Icon, Menu } from "./corner";
 import { find, NO_FILTER, type Filter } from "./find";
 import { Hint, type HintItem } from "./hint";
+import { useDetails } from "./use-details";
 
 const Scene = lazy(() => import("../film/film-scene"));
 const Finder = lazy(() => import("./finder"));
+const Dossier = lazy(() => import("./dossier"));
+const SkyView = lazy(() => import("../sky/sky-view"));
 
 const kilometres = (km: number) => km.toLocaleString("en");
 /** The heights of the layers that lie between two of them, or at one. */
@@ -43,6 +47,9 @@ const PATIENCE = 2500;
 /** The height in pixels of the bar at the top. */
 const BAR = 64;
 const HINTED = 3;
+/** Milliseconds: the way down to the roof, and the change between the roof and the sky. */
+const LANDING = 3300;
+const FADING = 600;
 /** Milliseconds in which the mouse can get from a satellite to the words beside it. */
 const REACHABLE = 350;
 
@@ -79,14 +86,31 @@ function middleOf(whole: DOMRect, panels: (HTMLElement | null)[]) {
   return { x: (left - right) / whole.width, y: bottom > 0 ? (bottom - BAR) / whole.height : 0 };
 }
 
-type Hinted = { slugs: readonly string[]; at: Vector3; isPinned: boolean };
+type Props = {
+  title: string;
+  /** What the menu in the corner holds. */
+  menu: ReactNode;
+  /** What the address asks for: the film and the orbits, the list beside them, or the sky from the visitor's roof. */
+  start?: "space" | "list" | "eye";
+  /** The satellite that the address names. */
+  opened?: SatelliteDetails | null;
+};
+
+type Hinted = {
+  slugs: readonly string[];
+  /** In place of `slugs`, for a satellite that is only one of a page, or has none. */
+  only: HintItem | null;
+ 
+  at: Vector3;
+  isPinned: boolean;
+};
 
 /**
  * The whole site in one picture: the Earth with every orbit around it, the city with its sky, and everything
  * known about a satellite beside it. The bar at the top says where the visitor is, and the rest stays in the
  * corners. Browsers without WebGL get the same lists beside a flat drawing.
  */
-export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
+export function Explorer({ title, menu, start = "space", opened = null }: Props) {
   const t = useTranslations("explorer");
   const layerName = useTranslations("layer");
   const kindName = useTranslations("kind");
@@ -99,33 +123,40 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
 
   const asked = new URLSearchParams(useQuery());
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
-  const slug = chosen === undefined ? asked.get("sat") : chosen;
+  const slug = chosen === undefined ? (opened?.slug ?? asked.get("sat")) : chosen;
   const [changed, setChanged] = useState<Filter | null>(null);
   const askedKind = KINDS.find((kind) => kind === asked.get("kind")) ?? null;
   const askedLayer = LAYERS.find((layer) => layer === asked.get("layer")) ?? null;
-  const filter = useMemo<Filter>(() => changed ?? { ...NO_FILTER, kind: askedKind, layer: askedLayer }, [changed, askedKind, askedLayer]);
+  const askedQuery = asked.get("q") ?? "";
+  const filter = useMemo<Filter>(() => changed ?? { ...NO_FILTER, query: askedQuery, kind: askedKind, layer: askedLayer }, [changed, askedQuery, askedKind, askedLayer]);
 
   const [command, setCommand] = useState<Command | null>(null);
-  const skipsIntro = reducedMotion || slug !== null || askedKind !== null || askedLayer !== null;
-  const now = command ?? (skipsIntro ? SPACE : INTRO);
+  const place = useSavedPlace();
+  const skipsIntro = reducedMotion || start !== "space" || slug !== null || askedKind !== null || askedLayer !== null;
+  const now = command ?? (start === "eye" && place ? ROOF : skipsIntro ? SPACE : INTRO);
   const isInSpace = now.view === "explore";
   const isOnRoof = now === ROOF;
-  const wants3d = !saves || command !== null;
+  const wants3d = !saves || command !== null || start === "eye";
   const isLive = canDraw && wants3d;
 
-  const place = useSavedPlace();
   const placeName = usePlaceName();
   const setPlace = useObserver((state) => state.setPlace);
   const list = useSatellites();
-  const others = useSpacecraft(!saves || command !== null);
+  const others = useSpacecraft(!saves || command !== null || start === "list");
   const satellites = useMemo(() => (list.state === "ready" ? list.satellites : []), [list]);
   const spacecraft = useMemo(() => (others.state === "ready" ? others.spacecraft : []), [others]);
   const found = useMemo(() => find(satellites, spacecraft, filter, place), [satellites, spacecraft, filter, place]);
   const satellite = satellites.find((s) => s.slug === slug) ?? null;
-  const craft = spacecraft.find((s) => s.slug === slug) ?? null;
+  const details = useDetails(slug, opened);
+  const full = typeof details === "object" ? details : null;
+  // An address can name a satellite before the lists are here.
+  const craft = useMemo(
+    () => spacecraft.find((s) => s.slug === slug) ?? (full && full.orbitalPosition === null ? { ...full, name: full.nameEn } : null),
+    [spacecraft, slug, full],
+  );
   /** A position the visitor looks at although no satellite is listed there. */
   const [emptyPosition, setEmptyPosition] = useState<number | null>(null);
-  const position = satellite?.orbitalPosition ?? emptyPosition;
+  const position = satellite?.orbitalPosition ?? full?.orbitalPosition ?? emptyPosition;
 
   const rings = useMemo(() => {
     const everyone = ringsOf(found.others);
@@ -146,23 +177,38 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
     if (position !== null && !all.some((berth) => berth.position === position)) all.push({ position, count: 1, isUp: true });
     return all;
   }, [found.groups, satellites, position, isInSpace]);
-  const spot = useMemo<{ position: number | null; at: [number, number, number] } | null>(() => {
-    if (position !== null) return { position, at: [0, 0, 0] };
+  const spot = useMemo<{ position: number | null; at: [number, number, number]; slug: string | null } | null>(() => {
+    if (position !== null) return { position, at: [0, 0, 0], slug: null };
     const own = craft && ringsOf([craft])[0];
-    return own ? { position: null, at: onRing(own, 0.1) } : null;
+    return own ? { position: null, at: onRing(own, 0.1), slug: craft!.members === null ? craft!.slug : null } : null;
   }, [position, craft]);
   const isUp = place !== null && position !== null && look(place.lat, place.lon, position).elevation > 0;
   const model = useMemo(() => {
-    const one = satellite ?? (craft && { nameEn: craft.name, purpose: null });
-    return one && modelFor({ nameEn: one.nameEn, purpose: "purpose" in one ? one.purpose : null, manufacturer: null });
-  }, [satellite, craft]);
+    if (full) return modelFor(full);
+    // Until the details are here, the name often says enough.
+    const nameEn = satellite?.nameEn ?? craft?.name;
+    return nameEn ? modelFor({ nameEn, purpose: satellite?.purpose ?? null, manufacturer: null }) : null;
+  }, [full, satellite, craft]);
+  const isShown = useCallback(
+    ({ kinds, layer }: { kinds: readonly Kind[]; layer: Layer | null }) =>
+      (filter.kind === null || kinds.includes(filter.kind)) && (filter.layer === null || layer === filter.layer),
+    [filter.kind, filter.layer],
+  );
+  const [isPlaced, setIsPlaced] = useState(false);
+  const sky = useSkyData();
+  const hasPlaces = sky.state === "ready" && Object.keys(sky.data.pages).length > 0;
   const reach = useMemo(() => (filter.layer && filter.layer !== "geostationary" ? layerReach(rings, filter.layer) : null), [rings, filter.layer]);
 
   const [isReady, setIsReady] = useState(false);
-  const [isFinderOpen, setIsFinderOpen] = useState(false);
+  const [isFinderOpen, setIsFinderOpen] = useState(start === "list");
   const [tab, setTab] = useState<"filter" | "suggestions">("filter");
   const [hinted, setHinted] = useState<Hinted | null>(null);
-  const [needsCity, setNeedsCity] = useState(false);
+  const [needsCity, setNeedsCity] = useState(start === "eye");
+  /** The sky from the roof lies over the scene once the camera has landed. */
+  const [skyIs, setSkyIs] = useState<"away" | "shown" | "fading" | null>(null);
+  const skyNow = skyIs ?? (isOnRoof ? "shown" : "away");
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const scene = useRef<SceneHandle>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -171,27 +217,26 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   const altitude = useRef<HTMLParagraphElement>(null);
   const names = useRef<Partial<Record<keyof Labels["layers"] | "home" | "landmark" | "vertical" | "horizontal", HTMLElement | null>>>({});
   const hintBox = useRef<HTMLDivElement>(null);
-  const isFileOpen = slug !== null && (satellite !== null || craft !== null);
+  const isFileOpen = slug !== null && (satellite !== null || craft !== null || full !== null);
 
   const [offset, setOffset] = useState(CENTRED);
   useEffect(() => {
     const observer = new ResizeObserver(() => {
-      const next = isInSpace ? middleOf(root.current!.getBoundingClientRect(), [finder.current, file.current]) : CENTRED;
+      const next = isInSpace || isOnRoof ? middleOf(root.current!.getBoundingClientRect(), [finder.current, file.current]) : CENTRED;
       setOffset((before) => (Math.abs(before.x - next.x) + Math.abs(before.y - next.y) < 0.01 ? before : next));
     });
     for (const element of [root.current, finder.current, file.current]) if (element) observer.observe(element);
     return () => observer.disconnect();
-  }, [isInSpace, isFinderOpen, isFileOpen]);
+  }, [isInSpace, isOnRoof, isFinderOpen, isFileOpen]);
 
   // The address follows what is open, so that a link or the other language shows the same.
-  const home = usePathname();
   const write = useCallback(
     (nextSlug: string | null, { kind, layer }: Filter) => {
-      const query = new URLSearchParams(Object.entries({ sat: nextSlug, kind, layer }).filter((entry): entry is [string, string] => entry[1] !== null));
-      window.history.replaceState(null, "", query.size > 0 ? `?${query}` : window.location.pathname);
+      const query = new URLSearchParams({ ...(kind && { kind }), ...(layer && { layer }) });
+      const path = getPathname({ locale, href: nextSlug ? `/satellites/${nextSlug}` : "/" });
+      window.history.replaceState(null, "", query.size > 0 ? `${path}?${query}` : path);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new page starts anew
-    [home],
+    [locale],
   );
 
   // Runs for every picture, so it writes to the page directly instead of rendering again.
@@ -237,7 +282,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
       hint(null);
       setChosen(next);
       setEmptyPosition(null);
-      setCommand(SPACE);
+      if (now.view === "film" && !isOnRoof) setCommand(SPACE);
       if (next && isNarrow()) setIsFinderOpen(false);
       write(next, filter);
   }
@@ -245,7 +290,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   function changeFilter(change: Partial<Filter>) {
     const next = { ...filter, ...change };
     setChanged(next);
-    setCommand(SPACE);
+    if (isIntro) setCommand(SPACE);
     hint(null);
     write(slug, next);
   }
@@ -264,18 +309,24 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
   const slugsAt = (picked: Picked) => {
     if (!picked || !("at" in picked)) return null;
     if ("ring" in picked) return picked.ring.slugs;
+    if ("dot" in picked) return picked.dot.slug ? [picked.dot.slug] : [];
     return found.groups.find((group) => group.position === picked.position)?.satellites.map((s) => s.slug) ?? (slug ? [slug] : []);
+  };
+  const onlyAt = (picked: Picked): HintItem | null => {
+    if (!picked || !("dot" in picked)) return null;
+    const { name, slug: page, kinds } = picked.dot;
+    return { slug: page, name, about: [...kinds.map((kind) => kindName(kind)), t("rightNow")].join(" · ") };
   };
   function pick(picked: Picked) {
     const slugs = slugsAt(picked);
-    if (slugs && picked && "at" in picked) hint({ slugs, at: picked.at, isPinned: true });
+    if (slugs && picked && "at" in picked) hint({ slugs, only: onlyAt(picked), at: picked.at, isPinned: true });
     else if (hinted) hint(null);
     else if (picked && "lat" in picked && isInSpace && !isFileOpen) void placeAt(picked.lat, picked.lon, 120).then(setPlace);
   }
   function hover(picked: Picked) {
     if (hinted?.isPinned) return;
     const slugs = slugsAt(picked);
-    if (slugs && picked && "at" in picked) hint({ slugs, at: picked.at, isPinned: false });
+    if (slugs && picked && "at" in picked) hint({ slugs, only: onlyAt(picked), at: picked.at, isPinned: false });
     else if (hinted) hideSoon();
   }
 
@@ -291,6 +342,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
     return [{ slug: one, name: (locale === "fa" && other.nameFa) || other.name, about: [...members, ...height, ...other.kinds.map((kind) => kindName(kind))].join(" · ") }];
   };
 
+  const canFly = isLive && isReady && !reducedMotion;
   function goToRoof() {
     if (!place) {
       setNeedsCity(true);
@@ -298,8 +350,22 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
       return;
     }
     hint(null);
-    setIsFinderOpen(false);
+    setNeedsCity(false);
+    if (isNarrow()) setIsFinderOpen(false);
     setCommand(ROOF);
+    window.history.replaceState(null, "", getPathname({ locale, href: "/sky" }));
+    timers.current.forEach(clearTimeout);
+    setSkyIs("away");
+    timers.current = [setTimeout(() => setSkyIs("shown"), canFly ? LANDING : 0)];
+    // Downloaded on the way down.
+    void import("../sky/sky-view");
+  }
+  function goUp() {
+    timers.current.forEach(clearTimeout);
+    setSkyIs("fading");
+    timers.current = [setTimeout(() => setSkyIs("away"), FADING)];
+    setCommand(SPACE);
+    write(slug, filter);
   }
 
   const message = list.state === "loading" || others.state === "loading" ? t("loading") : list.state === "failed" || others.state === "failed" ? t("failed") : null;
@@ -339,13 +405,18 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
                 craft={model?.id ?? null}
                 command={now}
                 offset={offset}
-                isPlaying
+                isPlaying={skyNow !== "shown"}
                 isInstant={reducedMotion}
                 onReady={() => setIsReady(true)}
                 onTick={tick}
+                onPlaced={setIsPlaced}
+                isShown={isShown}
                 onPick={pick}
                 onHover={hover}
-                onOpen={() => hinted?.slugs[0] && select(hinted.slugs[0])}
+                onOpen={() => {
+                  const first = hinted?.slugs[0];
+                  if (first) select(first);
+                }}
                 onGrab={() => setCommand(SPACE)}
               />
             </Suspense>
@@ -375,11 +446,18 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
           </p>
         </div>
       )}
-      {hinted && (
+      {place && skyNow !== "away" && (
+        <div className={`absolute inset-0 transition-opacity duration-600 ${skyNow === "fading" ? "opacity-0" : "starting:opacity-0"}`} inert={skyNow === "fading"}>
+          <Suspense fallback={null}>
+            <SkyView place={place} selected={slug} onSelect={select} kind={filter.kind} layer={filter.layer} />
+          </Suspense>
+        </div>
+      )}
+      {hinted && isInSpace && (
         <Hint
           ref={hintBox}
-          items={hinted.slugs.slice(0, HINTED).flatMap(about)}
-          rest={hinted.slugs.length - HINTED}
+          items={hinted.only ? [hinted.only] : hinted.slugs.slice(0, HINTED).flatMap(about)}
+          rest={hinted.only ? 0 : hinted.slugs.length - HINTED}
           onOpen={select}
           onEnter={() => clearTimeout(hiding.current)}
           onLeave={hideSoon}
@@ -409,7 +487,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
           aria-expanded={false}
           onClick={() => {
             setIsFinderOpen(true);
-            if (!isInSpace) setCommand(SPACE);
+            if (isIntro) setCommand(SPACE);
           }}
           className={`absolute top-18 left-3 z-10 sm:left-4 ${corner.button} ${active ? "border-signal text-signal" : ""} ${isFileOpen ? "max-lg:hidden" : ""}`}
         >
@@ -450,15 +528,27 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
         >
           <CloseButton label={t("close")} onClose={() => select(null)} />
           <h2 className="text-2xl leading-snug font-bold">
-            <bdi>{satellite ? localName(satellite, locale) : (locale === "fa" && craft!.nameFa) || craft!.name}</bdi>
+            <bdi>{full ? localName(full, locale) : satellite ? localName(satellite, locale) : (locale === "fa" && craft!.nameFa) || craft!.name}</bdi>
           </h2>
           <p className="mt-1 text-muted">{about(slug!)[0]?.about}</p>
-          {craft && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t("notHere")}</p>}
-          {satellite && (
-            <button type="button" onClick={() => setCommand(SIGNAL)} className={`mt-4 ${corner.button}`}>
-              {t("signal")}
-            </button>
-          )}
+          {craft && isLive && isInSpace && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t(isPlaced ? "wasHere" : "notHere")}</p>}
+          <div className="mt-5">
+            {full ? (
+              <Suspense fallback={<p className="text-muted">{t("loading")}</p>}>
+                <Dossier
+                  details={full}
+                  neighbours={position === null ? [] : satellites.filter((s) => s.orbitalPosition === position && s.slug !== slug && s.status !== "retired")}
+                  onSelect={select}
+                  onSignal={isLive && isUp ? () => setCommand(SIGNAL) : null}
+                  hasModel={isLive}
+                />
+              </Suspense>
+            ) : (
+              <p role="status" className="text-muted">
+                {t(details === "failed" ? "detailsFailed" : "detailsLoading")}
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -470,7 +560,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
         className={`pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center ${isFinderOpen || isFileOpen ? "max-lg:hidden" : ""}`}
         style={{ translate: `${offset.x * 50}% 0` }}
       >
-        <button type="button" onClick={isInSpace ? goToRoof : () => setCommand(SPACE)} className={`${corner.button} min-h-13 border-signal bg-night/85 px-6 font-bold`}>
+        <button type="button" onClick={isInSpace ? goToRoof : goUp} className={`${corner.button} min-h-13 border-signal bg-night/85 px-6 font-bold`}>
           <Icon path={isInSpace ? "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" : "M12 20V5m-6 6 6-6 6 6"} />
           {isInSpace ? t("eye") : isOnRoof ? t("up") : t("skip")}
         </button>
@@ -486,7 +576,7 @@ export function Explorer({ title, menu }: { title: string; menu: ReactNode }) {
         </div>
       )}
       {isInSpace && !isFileOpen && (
-        <p className={`pointer-events-none absolute right-3 bottom-4 max-w-56 text-xs text-muted sm:right-4 max-lg:hidden`}>{t("note")}</p>
+        <p className={`pointer-events-none absolute right-3 bottom-4 max-w-56 text-xs text-muted sm:right-4 max-lg:hidden`}>{hasPlaces && t("dots")} {t("note")}</p>
       )}
     </div>
   );

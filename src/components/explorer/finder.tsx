@@ -68,8 +68,16 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, onS
   const rows = more.filter === filter ? more.rows : FIRST;
   const total = found.others.length + found.groups.reduce((sum, group) => sum + group.satellites.length, 0);
 
+  const others = found.others.map((s) => ({
+    slug: s.slug,
+    name: (locale === "fa" && s.nameFa) || s.name,
+    layer: s.layer,
+    aside: s.members && t("members", { count: s.members.toLocaleString("en") }),
+    isDim: false,
+  }));
+  // Fleets first, then the belt, then the thousands of others.
   const items = [
-    ...found.others.map((s) => ({ slug: s.slug, name: (locale === "fa" && s.nameFa) || s.name, layer: s.layer, aside: s.members && t("members", { count: s.members.toLocaleString("en") }), isDim: false })),
+    ...others.filter((s) => s.aside),
     ...found.groups.flatMap((group) =>
       group.satellites.map((s) => ({
         slug: s.slug,
@@ -79,6 +87,7 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, onS
         isDim: !group.isUp,
       })),
     ),
+    ...others.filter((s) => !s.aside),
   ];
 
   return (

@@ -23,6 +23,8 @@ import {
   NormalBlending,
   Object3D,
   PlaneGeometry,
+  Points,
+  PointsMaterial,
   RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
@@ -35,7 +37,9 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ORBIT_RADIUS } from "@/lib/look";
 import { formatPosition } from "@/lib/format";
+import type { Kind, Layer } from "@/lib/kinds";
 import { inOrbit, onGlobe, satelliteGeometry } from "../globe/geometry";
+import { LAYER_COLORS } from "../layer-colors";
 import { createLayers } from "./layers";
 import type { Ring } from "./rings";
 import { paint, pictureOf } from "./shapes";
@@ -263,6 +267,11 @@ function sign(text: string, size: number): Sprite {
   return result;
 }
 
+const MOST_DOTS = 1000;
+const WHITE = new Color("#ffffff");
+/** A satellite at its real place at this moment, on the axes of the globe. */
+export type Dot = { name: string; slug: string | null; kinds: readonly Kind[]; layer: Layer | null; at: Vector3 };
+
 /** The satellites of one orbital position. */
 export type Berth = { position: number; count: number; isUp: boolean };
 
@@ -324,7 +333,30 @@ export function createSpace() {
   fleet.count = 0;
   belt.frustumCulled = ticks.frustumCulled = rays.frustumCulled = fleet.frustumCulled = false;
   const layers = createLayers();
-  globe.add(earth, belt, layers.mesh, ticks, ...signs, rays, home, fleet);
+  /** Satellites whose place at this moment is known. */
+  const dots = new Points(
+    new BufferGeometry()
+      .setAttribute("position", new BufferAttribute(new Float32Array(MOST_DOTS * 3), 3))
+      .setAttribute("color", new BufferAttribute(new Float32Array(MOST_DOTS * 3), 3)),
+    new PointsMaterial({
+      map: pictureOf(32, 32, (context) => {
+        const glow = context.createRadialGradient(16, 16, 0, 16, 16, 16);
+        glow.addColorStop(0, "#fff");
+        glow.addColorStop(0.35, "#fff");
+        glow.addColorStop(0.5, "rgba(255,255,255,0.35)");
+        glow.addColorStop(1, "rgba(255,255,255,0)");
+        context.fillStyle = glow;
+        context.fillRect(0, 0, 32, 32);
+      }),
+      vertexColors: true,
+      sizeAttenuation: false,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  dots.frustumCulled = false;
+  dots.geometry.setDrawRange(0, 0);
+  globe.add(earth, belt, layers.mesh, dots, ticks, ...signs, rays, home, fleet);
 
   const hero = createSatellite();
   const vWave = createWave("#f0b23e", false);
@@ -384,6 +416,18 @@ export function createSpace() {
 
     setRings: (rings: readonly Ring[]) => layers.setRings(rings),
 
+    setDots(next: readonly Dot[]) {
+      const { position, color: tint } = dots.geometry.attributes as Record<"position" | "color", BufferAttribute>;
+      const count = Math.min(next.length, MOST_DOTS);
+      for (let i = 0; i < count; i++) {
+        position.setXYZ(i, ...next[i]!.at.toArray());
+        color.set(LAYER_COLORS[next[i]!.layer ?? "beyond"]).lerp(WHITE, 0.45);
+        tint.setXYZ(i, color.r, color.g, color.b);
+      }
+      position.needsUpdate = tint.needsUpdate = true;
+      dots.geometry.setDrawRange(0, count);
+    },
+
     /** Moves everything that depends on the home and the satellite. */
     aim(stage: Stage, spot: Spot | null, isHomeShown: boolean) {
       globe.matrix.copy(stage.turn).setPosition(0, -1, 0);
@@ -415,6 +459,9 @@ export function createSpace() {
     show(show: Show, heroAt: number | null, time: number, pixel: number, screen: Vector2) {
       belt.material.opacity = 0.5 * show.belt;
       layers.show(show.layers, time, pixel, screen);
+      dots.material.opacity = Math.min(1, show.layers * 1.6);
+      dots.material.size = 9 * pixel;
+      dots.visible = show.layers > 0.01;
       ticks.material.opacity = 0.5 * show.scale;
       ticks.visible = show.scale > 0;
       for (const one of signs) {

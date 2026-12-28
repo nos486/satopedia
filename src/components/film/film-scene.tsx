@@ -1,16 +1,20 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { MathUtils, Vector3 } from "three";
+import type { Kind, Layer } from "@/lib/kinds";
+import { ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
+import { placesAboveEarth, tracksFrom } from "@/lib/sky/passers";
 import type { ModelId } from "@/models/catalog";
+import { useSkyData } from "@/state/sky";
 import { Stage } from "../scene/stage";
 import type { Chapter } from "./chapters";
 import { createDirector, type Director } from "./director";
 import { createFilm, type Film, type Labels, type Picked } from "./film";
 import type { Ring } from "./rings";
 import { setStage, spotAt, spotOnBelt } from "./shots";
-import type { Berth } from "./space";
+import type { Berth, Dot } from "./space";
 
 /** What the visitor asked for. Every new object is carried out once, even if it asks for the same again. */
 export type Command =
@@ -32,7 +36,17 @@ type Props = {
   place: { lat: number; lon: number } | null;
   berths: readonly Berth[];
   /** Where the chosen satellite stands, and whether it is above the horizon of the place. */
-  spot: { position: number | null; at: readonly [number, number, number] } | null;
+  spot: {
+    position: number | null;
+    /** An example of a place on its orbit, for one that is not on the belt. */
+    at: readonly [number, number, number];
+    /** The page of a single satellite, by which its real place is found. */
+    slug: string | null;
+  } | null;
+  /** Says whether the chosen satellite stands where it really was when it was chosen. */
+  onPlaced: (isReal: boolean) => void;
+  /** Whether a satellite passes the filter. */
+  isShown: (one: { kinds: readonly Kind[]; layer: Layer | null }) => boolean;
   isUp: boolean;
   /** The orbits of the other layers. */
   rings: readonly Ring[];
@@ -67,6 +81,9 @@ export default function FilmScene({ ref, ...props }: Props) {
   );
 }
 
+/** From kilometres with z to the north pole to the axes of the globe. */
+const toGlobe = ([x, y, z]: readonly number[]) => new Vector3(x, z, -y!).multiplyScalar(ORBIT_RADIUS / ORBIT_RADIUS_KM);
+
 /** Frames slower than this many seconds, on average, make the picture coarser. */
 const SLOW = 1 / 33;
 const MEASURED = 24;
@@ -75,7 +92,7 @@ type PlayerProps = Omit<Props, "ref"> & { handle: Ref<SceneHandle> };
 
 function Player(props: PlayerProps) {
   const { handle, place, berths, spot, isUp, rings, isBeltShown, reach, craft, command, offset, isPlaying, isInstant } = props;
-  const { onReady, onTick, onPick, onHover, onOpen, onGrab } = props;
+  const { onReady, onTick, onPick, onHover, onOpen, onGrab, onPlaced, isShown } = props;
   const renderer = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
   const setDpr = useThree((state) => state.setDpr);
@@ -104,13 +121,43 @@ function Player(props: PlayerProps) {
     };
   }, [renderer, invalidate]);
 
+  const sky = useSkyData();
+  const tracks = useMemo(() => (sky.state === "ready" ? tracksFrom(sky.data) : []), [sky]);
+  const pages = sky.state === "ready" ? sky.data.pages : null;
+  /** The satellites that pass the filter and whose place is known, where they are now. */
+  const locate = useCallback((): Dot[] => {
+    const places = placesAboveEarth(tracks, Date.now());
+    return tracks.flatMap((track, index) => {
+      const place = places[index];
+      const page = pages?.[track.id];
+      const { kinds = [], layer = null, slug = null } = page ?? {};
+      if (!place || !isShown({ kinds, layer })) return [];
+      return { name: track.name, slug, kinds, layer, at: toGlobe(place) };
+    });
+  }, [tracks, pages, isShown]);
+  const located = useRef(-1);
+  useEffect(() => {
+    // The next picture shows the new choice.
+    located.current = -1;
+    invalidate();
+  }, [locate, invalidate]);
+  /** Where the chosen satellite was when it was chosen, if that is known. */
+  const chosen = useRef<{ spot: Props["spot"]; tracks: unknown; real: Vector3 | null }>({ spot: null, tracks: null, real: null });
+
   // Before the camera sets off to them.
   useLayoutEffect(() => film?.setRings(rings), [film, rings]);
 
   useLayoutEffect(() => {
     if (!film) return;
     const isFirst = carriedOut.current === null;
-    const target = spot && (spot.position === null ? spotAt(new Vector3(...spot.at)) : spotOnBelt(spot.position));
+    if (chosen.current.spot !== spot || chosen.current.tracks !== tracks) {
+      const index = spot?.slug ? tracks.findIndex((track) => pages?.[track.id]?.slug === spot.slug) : -1;
+      const found = index < 0 ? null : placesAboveEarth([tracks[index]!], Date.now())[0];
+      chosen.current = { spot, tracks, real: found ? toGlobe(found) : null };
+      onPlaced(found != null);
+    }
+    const { real } = chosen.current;
+    const target = spot && (spot.position === null ? spotAt(real ?? new Vector3(...spot.at)) : spotOnBelt(spot.position));
     const stage = setStage(
       place,
       berths.map((berth) => berth.position),
@@ -135,7 +182,7 @@ function Player(props: PlayerProps) {
     carriedOut.current = command;
     director.restage(stage);
     setUp();
-  }, [film, director, place, berths, spot, isUp, rings, isBeltShown, reach, command, offset, isInstant, invalidate]);
+  }, [film, director, place, berths, spot, tracks, pages, onPlaced, isUp, rings, isBeltShown, reach, command, offset, isInstant, invalidate]);
 
   // In the film the large satellite is a general one.
   const model = command.view === "explore" ? craft : null;
@@ -168,6 +215,10 @@ function Player(props: PlayerProps) {
         if (current.seconds / MEASURED > SLOW && state.viewport.dpr > 0.7) setDpr(Math.max(0.7, state.viewport.dpr * 0.8));
         pace.current = { frames: 0, seconds: 0 };
       }
+    }
+    if (command.view === "explore" && state.clock.elapsedTime - located.current > 0.1) {
+      located.current = state.clock.elapsedTime;
+      film.setDots(locate());
     }
     const { frame, isMoving } = director.advance(
       seconds,

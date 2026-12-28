@@ -25,7 +25,7 @@ import { createNeighbourhood } from "./neighbourhood";
 import { onRing, reachOf, type Ring, type RingLayer } from "./rings";
 import { altitudeKm, METRE, placeLandmark, type Spot, type Stage, type View } from "./shots";
 import { createSky } from "./sky";
-import { createSpace, SWING, type Berth, type Show } from "./space";
+import { createSpace, SWING, type Berth, type Dot, type Show } from "./space";
 
 const between = (value: number, low: number, high: number) => MathUtils.smoothstep(value, low, high);
 const SPACE_KM = 150;
@@ -67,7 +67,7 @@ export type Labels = {
 };
 
 /** `at` is a point on the axes of the globe. */
-export type Picked = { position: number; at: Vector3 } | { ring: Ring; at: Vector3 } | { lat: number; lon: number } | null;
+export type Picked = { position: number; at: Vector3 } | { ring: Ring; at: Vector3 } | { dot: Dot; at: Vector3 } | { lat: number; lon: number } | null;
 
 /** Frees what the graphics card holds for a part of the scene. */
 function release(root: Object3D) {
@@ -104,6 +104,7 @@ export function createFilm(onChange: () => void = () => {}) {
   let heroAt: number | null = null;
   let heroSize = 1;
   let rings: readonly Ring[] = [];
+  let dots: readonly Dot[] = [];
   /** The point that the short information about a satellite stands beside. */
   let marked: Vector3 | null = null;
   let berths: readonly Berth[] = [];
@@ -304,6 +305,13 @@ export function createFilm(onChange: () => void = () => {}) {
   /** What a visitor means who taps the picture. Satellites are small, so the nearest one counts. */
   function pick(x: number, y: number): Picked {
     if (!isInSpace()) return null;
+    let closest: { dot: Dot; away: number } | null = null;
+    for (const dot of dots) {
+      const at = isBehindEarth(eyeOnGlobe, dot.at) ? null : place(stage!.fromGlobe(dot.at));
+      const away = at ? Math.hypot(at.x - x, at.y - y) : Infinity;
+      if (away < (closest?.away ?? 14)) closest = { dot, away };
+    }
+    if (closest) return { dot: closest.dot, at: closest.dot.at.clone() };
     let nearest: { position: number; away: number } | null = null;
     for (const { position } of berths) {
       const point = inOrbit(position);
@@ -353,6 +361,11 @@ export function createFilm(onChange: () => void = () => {}) {
       rings = next;
       reach = reachOf(next.filter((ring) => !ring.isFaint));
       space.setRings(next);
+    },
+
+    setDots(next: readonly Dot[]) {
+      dots = next;
+      space.setDots(next);
     },
 
     mark(at: Vector3 | null) {
