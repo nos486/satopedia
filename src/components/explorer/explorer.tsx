@@ -250,7 +250,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const [skyIs, setSkyIs] = useState<"away" | "landing" | "shown" | "leaving" | null>(null);
   const skyNow = skyIs ?? (isOnRoof ? "shown" : "away");
   /** Where the view from the roof looks now, and where it has to look while the scene leads the camera. */
-  const look = useRef(FIRST_LOOK);
+  const gaze = useRef(FIRST_LOOK);
   const drive = useRef<typeof FIRST_LOOK | null>(null);
   const cover = useRef<HTMLDivElement>(null);
 
@@ -261,6 +261,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const altitude = useRef<HTMLParagraphElement>(null);
   const names = useRef<Partial<Record<keyof Labels["layers"] | "home" | "landmark" | "vertical" | "horizontal", HTMLElement | null>>>({});
   const hintBox = useRef<HTMLDivElement>(null);
+  const makers = useRef<HTMLParagraphElement>(null);
   const isFileOpen = member !== null || (slug !== null && (satellite !== null || craft !== null || full !== null));
 
   const [offset, setOffset] = useState(CENTRED);
@@ -292,6 +293,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
       follow(names.current.landmark ?? null, isInSpace ? null : labels.landmark);
       follow(names.current.vertical ?? null, isInSpace ? null : labels.vertical);
       follow(names.current.horizontal ?? null, isInSpace ? null : labels.horizontal);
+      if (makers.current) makers.current.style.display = labels.hasPictures ? "" : "none";
       if (hintBox.current) {
         const { marked } = labels;
         // Beside the edge of the picture it would be cut off.
@@ -418,7 +420,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   }
   function goUp() {
     // The camera of the scene takes over where the visitor looks now.
-    if (canFly) drive.current = { ...look.current };
+    if (canFly) drive.current = { ...gaze.current };
     setSkyIs(canFly ? "leaving" : "away");
     setCommand(SPACE);
     write(slug, filter, id);
@@ -478,7 +480,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
                 isPlaying={!isPaused && skyNow !== "shown"}
                 isInstant={reducedMotion}
                 onReady={() => setIsReady(true)}
-                look={look}
+                look={gaze}
                 onLanding={onLanding}
                 onTick={tick}
                 swarm={swarm}
@@ -680,8 +682,19 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
           )}
         </div>
       )}
+      {isLive && (
+        <p
+          ref={makers}
+          dir="ltr"
+          style={{ display: "none" }}
+          className={`absolute right-0 bottom-0 z-10 rounded-s-sm bg-night/80 px-2 py-0.5 text-[0.6875rem] text-muted max-lg:top-32 max-lg:bottom-auto ${isFileOpen ? "lg:right-105" : ""}`}
+        >
+          <a href="https://s2maps.eu" rel="noreferrer" className="underline">{t("pictures")}</a>{" "}
+          <Link href="/sources" className="ms-2 underline">{t("heights")}</Link>
+        </p>
+      )}
       {isInSpace && !isFileOpen && (
-        <p className={`pointer-events-none absolute right-3 bottom-4 max-w-56 text-xs text-muted sm:right-4 max-lg:hidden`}>{known > 0 && t("dots")} {t("note")}</p>
+        <p className={`pointer-events-none absolute right-3 bottom-7 max-w-56 rounded-sm bg-night/60 px-2 py-1 text-xs text-muted sm:right-4 max-lg:hidden`}>{known > 0 && t("dots")} {t("note")}</p>
       )}
     </div>
   );

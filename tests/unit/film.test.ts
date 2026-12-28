@@ -180,7 +180,7 @@ describe("the flights between the film and the globe", () => {
     director.turn(2, 5);
     for (let i = 0; i < 180; i++) {
       const { eye } = director.advance(1 / 60, true, 1.5).frame.view;
-      expect(altitudeKm(eye)).toBeGreaterThan(1000);
+      expect(altitudeKm(eye)).toBeGreaterThan(10);
       if (i === 179) expect(eye.length()).toBeLessThan(start);
     }
   });

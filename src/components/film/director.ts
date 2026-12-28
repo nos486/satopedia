@@ -1,7 +1,7 @@
 import { MathUtils } from "three";
 import { LANDING, TIMES, type Chapter } from "./chapters";
 import type { Frame } from "./film";
-import { blendViews, exploreView, landingAt, overview, setStage, viewAt, type Goal, type Look, type Spot, type Stage, type Turned, type View } from "./shots";
+import { blendViews, exploreView, isOverGround, landingAt, overview, reachOfZoom, setStage, turnTo, viewAt, type Goal, type Look, type Spot, type Stage, type Turned, type View } from "./shots";
 import type { Ring } from "./rings";
 import { SWING, type Show } from "./space";
 
@@ -25,6 +25,8 @@ function filmShow(time: number): Show {
     vertical: MathUtils.clamp((time - TIMES.orbit + 0.6) * 5, 0, ARRIVED),
     horizontal: MathUtils.clamp((time - TIMES.signal - 0.6) * 3.2, 0, ARRIVED),
     width: 2.6 + 2.6 * closing,
+    ground: 0,
+    dusk: 1,
   };
 }
 
@@ -49,11 +51,13 @@ function exploreShow({ place, satellite, isClose, reach, isBeltShown }: Explorin
     vertical: place && satellite !== null && isUp ? ARRIVED : 0,
     horizontal: 0,
     width: 2.8,
+    ground: 1,
+    dusk: 0,
   };
 }
 
 /** On the way down the orbits stay behind, and only the satellite on the line to the home remains until space ends. */
-const landingShow = (from: Show): Show => ({ ...from, layers: 0, orbits: 0, trail: 0, belt: 0, scale: 0, rays: 0, hero: 0, vertical: 0, swing: 0 });
+const landingShow = (from: Show): Show => ({ ...from, ground: 1, dusk: 1, layers: 0, orbits: 0, trail: 0, belt: 0, scale: 0, rays: 0, hero: 0, vertical: 0, swing: 0 });
 /** Seconds in which the camera gets onto the way down, or leaves the way up for what the visitor looked at. */
 const JOINING = 2.4;
 /** The moment of the landing from which the camera only has to look up. */
@@ -62,6 +66,8 @@ const ON_ROOF = LANDING.seconds * 0.8;
 function blendFrames(from: Frame, to: Frame, amount: number): Frame {
   const show = { ...to.show };
   for (const key of Object.keys(show) as (keyof Show)[]) show[key] = mix(from.show[key], to.show[key], amount);
+  // The real ground stays in sight on the whole way down to the city.
+  show.ground = Math.max(from.show.ground, to.show.ground);
   return {
     view: blendViews(from.view, to.view, amount),
     show,
@@ -108,6 +114,10 @@ export function createDirector() {
   let landing: { look: Look; passed: number; isLeaving: boolean; from: Frame | null; joined: number } | null = null;
   let turned = { ...STILL };
   let wanted = { ...STILL };
+  let shape = 1;
+  /** Whether the visitor chose what is in the middle. */
+  let isTurned = false;
+  const limits = () => (exploring ? reachOfZoom(shape, exploring) : null);
 
   function depart(seconds: number, changes: Partial<Show> = {}) {
     if (!last) return;
@@ -205,6 +215,7 @@ export function createDirector() {
         depart(isNearGround() ? 3.6 : 1.7, { ...fresh, ...(redraw && { vertical: 0, swing: 0 }), ...(redraw && isOther && { hero: 0 }) });
         turned = { ...STILL };
         wanted = { ...STILL };
+        isTurned = false;
       }
       exploring = next;
       if (isInstant) flight = null;
@@ -216,11 +227,27 @@ export function createDirector() {
     },
 
     turn(yaw: number, pitch: number) {
-      wanted.yaw += yaw;
-      wanted.pitch = MathUtils.clamp(wanted.pitch + pitch, -1.6, 1.6);
+      isTurned = true;
+      const pace = limits()?.paceAt(wanted.zoom) ?? 1;
+      wanted.yaw += yaw * pace;
+      wanted.pitch = MathUtils.clamp(wanted.pitch + pitch * pace, -1.6, 1.6);
     },
-    zoom(factor: number) {
-      wanted.zoom = MathUtils.clamp(wanted.zoom * factor, 0.18, 2.2);
+    /**
+     * Comes closer for a factor below 1. `toward` is the place that stays where it is on the screen. Without one
+     * it is the city, as long as the visitor has not turned the globe to something else.
+     */
+    zoom(factor: number, toward: { lat: number; lon: number } | null = null) {
+      const before = wanted.zoom;
+      const { nearest, farthest } = limits() ?? { nearest: 0.18, farthest: 2.2 };
+      wanted.zoom = MathUtils.clamp(before * factor, nearest, farthest);
+      if (!exploring || !isOverGround(exploring) || wanted.zoom >= before) return;
+      const goal = toward ?? (isTurned ? null : exploring.place);
+      if (!goal) return;
+      const there = turnTo(shape, exploring, goal);
+      const step = 1 - wanted.zoom / before;
+      wanted.yaw += (MathUtils.euclideanModulo(there.yaw - wanted.yaw + Math.PI, 2 * Math.PI) - Math.PI) * step;
+      wanted.pitch += (there.pitch - wanted.pitch) * step;
+      if (toward) isTurned = true;
     },
 
     /** The next picture, and whether more follow even if the film is paused. */
@@ -245,11 +272,17 @@ export function createDirector() {
       if (landing) landing.joined += seconds;
       if (landing?.isLeaving && landing.passed === 0) landing = null;
 
+      shape = aspect;
       const step = isInstant ? 1 : 1 - Math.exp(-9 * seconds);
-      let isTurning = false;
-      for (const key of ["yaw", "pitch", "zoom"] as const) {
+      // Near the ground a small turn is a long way.
+      const still = 1e-4 * (limits()?.paceAt(turned.zoom) ?? 1);
+      // The zoom goes over many factors of ten, so it changes by factors.
+      const closer = Math.log(wanted.zoom / turned.zoom);
+      let isTurning = Math.abs(closer) > 1e-3;
+      turned.zoom = isTurning ? turned.zoom * Math.exp(closer * step) : wanted.zoom;
+      for (const key of ["yaw", "pitch"] as const) {
         const left = wanted[key] - turned[key];
-        if (Math.abs(left) > 1e-4) isTurning = true;
+        if (Math.abs(left) > still) isTurning = true;
         turned[key] += left * step;
       }
 
