@@ -66,16 +66,16 @@ test("a sync loads the rows once and keeps what an admin edited", async () => {
 });
 
 test("the daily run fills a new site and then only asks the sources that change", async () => {
-  expect(await dailySources(t.db)).toEqual(["published", "gcat", "celestrak", "station", "visual", "satnogs", "gps", "starlink"]);
+  expect(await dailySources(t.db)).toEqual(["published", "gcat", "celestrak", "station", "visual", "satnogs", "gps", "starlink", "gnss"]);
   await runScheduledSync(t.db, "published");
-  expect(await dailySources(t.db)).toEqual(["gcat", "celestrak", "station", "visual", "satnogs", "gps", "starlink"]);
+  expect(await dailySources(t.db)).toEqual(["gcat", "celestrak", "station", "visual", "satnogs", "gps", "starlink", "gnss"]);
 });
 
 test("after a deploy each source is asked once, whether it answers or not", async () => {
-  expect(await catchUpSources(t.db)).toEqual(["published", "gcat", "celestrak", "station", "visual", "satnogs", "gps", "starlink"]);
+  expect(await catchUpSources(t.db)).toEqual(["published", "gcat", "celestrak", "station", "visual", "satnogs", "gps", "starlink", "gnss"]);
   await runScheduledSync(t.db, "published");
   await runScheduledSync(t.db, "gcat", () => Promise.reject(new Error("offline")));
-  expect(await catchUpSources(t.db)).toEqual(["celestrak", "station", "visual", "satnogs", "gps", "starlink"]);
+  expect(await catchUpSources(t.db)).toEqual(["celestrak", "station", "visual", "satnogs", "gps", "starlink", "gnss"]);
 });
 
 test("rows from an older version of the site are loaded again", async () => {

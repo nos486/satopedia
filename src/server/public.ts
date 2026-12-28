@@ -5,6 +5,7 @@ import { cache } from "react";
 import { getDb, type Db } from "@/db";
 import { articles, content, coverage, orbits, photos, satellites, spacecraft } from "@/db/schema";
 import { isAtPosition } from "@/lib/coverage";
+import { groupOf } from "@/lib/groups";
 import { kindsOf, layerOf, type Kind, type Layer } from "@/lib/kinds";
 import { isForCommunications, photoAddress, type Photo, type SatelliteDetails, type SatelliteSummary } from "@/lib/satellites";
 import { subjectOf, type SpacecraftSummary } from "@/lib/spacecraft";
@@ -60,7 +61,10 @@ export const readSatellites = cache(() =>
         .orderBy(asc(satellites.orbitalPosition), asc(satellites.nameEn)),
       tvPositions(db),
     ]);
-    return rows.map((row) => ({ ...row, kinds: ringKinds(row, covered), layer: "geostationary" as const }));
+    return rows.map((row) => {
+      const about = { kinds: ringKinds(row, covered), layer: "geostationary" as const };
+      return { ...row, ...about, group: groupOf({ name: row.nameEn, ...about }) };
+    });
   }),
 );
 
@@ -157,11 +161,10 @@ export const readSpacecraftSummaries = () =>
       .from(spacecraft)
       .leftJoin(content, eq(content.slug, spacecraft.slug))
       .leftJoin(articles, eq(articles.subject, sql`'norad:' || ${spacecraft.noradId}`));
-    return rows.map(({ purpose, orbit, ...row }) => ({
-      ...row,
-      kinds: kindsOf({ ...row, purpose }),
-      layer: layerOf(orbit),
-    }));
+    return rows.map(({ purpose, orbit, ...row }) => {
+      const about = { kinds: kindsOf({ ...row, purpose }), layer: layerOf(orbit) };
+      return { ...row, ...about, group: groupOf({ name: row.name, ...about }) };
+    });
   });
 
 /** The article about a satellite, and its picture once the site has its own copy. */
@@ -258,6 +261,7 @@ export const readDetails = cache(async (slug: string): Promise<SatelliteDetails 
     purpose: facts.purpose,
     kinds: facts.kinds,
     layer: facts.layer,
+    group: groupOf({ name: facts.nameEn, kinds: facts.kinds, layer: facts.layer }),
     orbitalPosition: facts.orbitalPosition,
     measured: facts.measured,
     perigeeKm: facts.perigeeKm,

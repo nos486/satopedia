@@ -13,6 +13,8 @@ export type SatelliteSummary = Pick<
   /** Empty when no source says what it is for. */
   kinds: Kind[];
   layer: Layer;
+  /** The id of its system or brand in `GROUPS`. */
+  group: string | null;
 };
 
 /** Everything the site knows about one satellite or fleet, of the ring or of another orbit. */
@@ -42,6 +44,7 @@ export type SatelliteDetails = Pick<
   > & {
     kinds: Kind[];
     layer: Layer | null;
+    group: string | null;
     /** The position, status and confidence of a satellite of the ring; null for the others. */
     orbitalPosition: number | null;
     status: Row["status"] | null;

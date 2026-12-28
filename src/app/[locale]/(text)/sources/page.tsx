@@ -23,6 +23,7 @@ const CREDITS = [
   { key: "iss", name: "NASA ISS trajectory data", url: "https://nasa-public-data.s3.amazonaws.com/iss-coords/current/ISS_OEM/ISS.OEM_J2K_EPH.txt", license: null, licenseUrl: null },
   { key: "satnogs", name: "SatNOGS DB (Libre Space Foundation)", url: "https://db.satnogs.org/", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/" },
   { key: "gps", name: "US Coast Guard Navigation Center", url: "https://navcen.uscg.gov/gps-nanus-almanacs-opsadvisories-sof", license: null, licenseUrl: null },
+  { key: "gnss", name: "International GNSS Service, BKG", url: "https://igs.org/mgex/data-products", license: null, licenseUrl: null },
   { key: "starlink", name: "Latest Starlink & GPS TLEs (J. Simon, CelesTrak)", url: "https://huggingface.co/datasets/juliensimon/starlink-tle-latest", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" },
   { key: "stars", name: "d3-celestial (O. Frohn)", url: "https://github.com/ofrohn/d3-celestial", license: "BSD 3-Clause", licenseUrl: "https://github.com/ofrohn/d3-celestial/blob/master/LICENSE" },
   { key: "vazirmatn", name: "Vazirmatn", url: "https://github.com/rastikerdar/vazirmatn", license: "SIL OFL 1.1", licenseUrl: "https://openfontlicense.org" },

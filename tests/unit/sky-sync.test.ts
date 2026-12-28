@@ -86,7 +86,7 @@ test("the browser gets every satellite whose orbit is fresh, with its page and k
   expect(sky.faint).toHaveLength(91);
   expect(sky.faint[0]!.name).toBe("JPSS-1");
   expect(sky.faint.at(-1)!.id).toBe(50_089);
-  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest" });
+  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest", group: null });
   expect(sky.pages[50_000]).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"] });
   expect(sky.pages[-7]).toMatchObject({ slug: null, kinds: ["navigation"], layer: "medium" });
   expect(sky.pages[60_000] ?? sky.pages[61_000]).toBeUndefined();
