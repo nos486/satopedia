@@ -1,0 +1,599 @@
+import {
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  Scene,
+  Vector2,
+  Vector3,
+  type Material,
+  type Texture,
+  type WebGLRenderer,
+} from "three";
+import { look } from "@/lib/look";
+import { angleBetween, azimuthOf, elevationOf, toward, unit, type Vec } from "@/lib/sky/directions";
+import { frameAt, heavensAt, starVector, turnToSky, type Frame, type Heavens, type Planet, type Point } from "@/lib/sky/heavens";
+import { famousName, NAMED_FIGURES, NAMED_STARS, type FigureName, type StarName } from "@/lib/sky/names";
+import { sight, visibilityOf, type Sighting, type Track } from "@/lib/sky/passers";
+import { satelliteGeometry } from "../globe/geometry";
+import { createCity, EYE } from "./city";
+import { createDome } from "./dome";
+import { createLabels, type Label } from "./labels";
+import { createFigures, createGlints, createMoon, createRibbon, createStars, MOON_ENLARGED, SKY } from "./lights";
+import { createWorld } from "./worlds";
+
+export type Target =
+  | { kind: "belt"; position: number }
+  | { kind: "passer"; id: number }
+  | { kind: "world"; name: Planet | "moon" };
+export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);
+
+export type Layer = "belt" | "passers" | "stars" | "names";
+
+export type Settings = {
+  place: Point;
+  positions: readonly { position: number; count: number }[];
+  tracks: readonly Track[];
+  /** False shows only what the eye can see. */
+  drawn: boolean;
+  layers: Record<Layer, boolean>;
+  target: Target | null;
+  /** No movement that the visitor did not ask for. */
+  still: boolean;
+  /** Where the details card is, so that the model stands beside it. */
+  card: "left" | "right" | "bottom";
+  loadModel: (target: Target) => Promise<Group> | null;
+  text: {
+    wind: (azimuth: number) => string;
+    star: (name: StarName) => string;
+    figure: (name: FigureName) => string;
+    world: (name: Planet | "moon") => string;
+    passer: (track: Track) => string;
+    position: (position: number) => string;
+  };
+};
+
+type Moving = { track: Track; from: number; to: number; a: Vec | null; b: Vec | null; now: Vec | null; sight: Sighting | null; trail: Vec[]; trailAt: number };
+
+const WINDS = [0, 45, 90, 135, 180, 225, 270, 315];
+const TINTS = {
+  belt: new Color("#f0b23e"),
+  lit: new Color("#e2f3ff"),
+  shade: new Color("#5b8296"),
+  station: new Color("#ffe9b8"),
+  chosen: new Color("#ffcf6e"),
+};
+const PLANET_TINTS: Record<Planet, Color> = {
+  mercury: new Color("#cfc6bb"),
+  venus: new Color("#fff3d2"),
+  mars: new Color("#ff9a66"),
+  jupiter: new Color("#ffe6c4"),
+  saturn: new Color("#f5dca0"),
+};
+const TRAILS = 14;
+const TRAIL_STEP = 15_000;
+const MINUTE = 60_000;
+
+const closer = (delta: number, pace: number) => 1 - Math.exp(-delta * pace);
+/** The shorter way around between two azimuths. */
+const turnBetween = (from: number, to: number) => MathUtils.euclideanModulo(to - from + 180, 360) - 180;
+
+export function createSkyView(holder: HTMLElement, first: Settings) {
+  let settings = first;
+  const camera = new PerspectiveCamera(60, 1, 0.1, 400);
+  camera.rotation.order = "YXZ";
+  const dome = createDome();
+  const moon = createMoon();
+  const glints = createGlints(700);
+  const belt = createRibbon(200, "#f0b23e", "belt");
+  const path = createRibbon(260, "#ffe3a3", "path");
+  const trails = Array.from({ length: TRAILS }, () => createRibbon(16, "#bfe6ff", "trail"));
+  const heavenly = new Group(); // turns with the stars
+  heavenly.matrixAutoUpdate = false;
+  const backdrop = new Scene();
+  backdrop.add(dome.mesh, heavenly, belt.mesh, path.mesh, ...trails.map((trail) => trail.mesh), moon.mesh, glints.points);
+  moon.mesh.renderOrder = 2;
+  glints.points.renderOrder = 3;
+  const city = createCity();
+  const labels = createLabels(holder);
+
+  let stars: ReturnType<typeof createStars> | null = null;
+  let figures: ReturnType<typeof createFigures> | null = null;
+
+  // The chosen satellite or planet close up, in front of everything else.
+  const close = new Scene();
+  const key = new DirectionalLight("#fff4e2", 3);
+  const rim = new DirectionalLight("#7fc3dd", 1.1);
+  rim.position.set(-2, 1.5, -3);
+  const soft = new HemisphereLight("#9dbfd0", "#3a2c20", 0.75);
+  close.add(key, rim, soft);
+  const lens = new PerspectiveCamera(30, 1, 0.1, 20);
+  lens.position.z = 4;
+  const sunInView = new Vector3(0, 0, 1);
+  let model: { holder: Group; size: number; isWorld: boolean } | null = null;
+  let loading = 0;
+  let growth = 0;
+
+  const eye = { yaw: 180, pitch: 3, fov: 60, shiftX: 0, shiftY: 0 };
+  const aim = { yaw: 180, pitch: 22, fov: 60 };
+  let isFollowing = false;
+  let drawnShare = settings.drawn ? 1 : 0;
+
+  let moving: Moving[] = [];
+  let beltLine: Vec[] = [];
+  let beltPoints: { position: number; count: number; direction: Vec }[] = [];
+  let heavens: Heavens | null = null;
+  let heavensAtTime = NaN;
+  /** Where the Sun, Moon and planets stand among the stars, so that they turn smoothly with the sky. */
+  let among: { sun: Vec; moon: Vec; planets: Vec[] } | null = null;
+  let pathFor = "";
+  let pathUntil = 0;
+  let clickable: { target: Target; direction: Vec; reach: number }[] = [];
+  const screen = new Vector2(1, 1);
+  const drawing = new Vector2(1, 1);
+  const point = new Vector3();
+  const sun = new Vector3(0, -1, 0);
+
+  /** Straight above the middle of the belt, which is south in the northern half of the world. */
+  function middleOfBelt(place: Point): Vec {
+    const best = look(place.lat, place.lon, place.lon);
+    return best.elevation > 0 ? toward(best.azimuth, best.elevation) : toward(place.lat > 0 ? 180 : 0, 5);
+  }
+
+  const wideView = () => (screen.x < screen.y ? 72 : 58);
+
+  function setPlace(place: Point) {
+    beltLine = [];
+    for (let away = -82; away <= 82; away += 1) {
+      const { azimuth, elevation } = look(place.lat, place.lon, place.lon + away);
+      if (elevation > -1) beltLine.push(toward(azimuth, elevation));
+    }
+    belt.set(beltLine);
+    moving = settings.tracks.map((track) => ({ track, from: NaN, to: NaN, a: null, b: null, now: null, sight: null, trail: [], trailAt: NaN }));
+    pathFor = "";
+    heavensAtTime = NaN;
+  }
+
+  function setPositions() {
+    const { place, positions } = settings;
+    beltPoints = positions.flatMap(({ position, count }) => {
+      const { azimuth, elevation } = look(place.lat, place.lon, position);
+      return elevation > 0 ? [{ position, count, direction: toward(azimuth, elevation) }] : [];
+    });
+  }
+
+  function dropModel() {
+    if (!model) return;
+    model.holder.removeFromParent();
+    disposeOf(model.holder);
+    model = null;
+  }
+
+  function setTarget(target: Target | null) {
+    const ticket = ++loading;
+    dropModel();
+    growth = 0;
+    isFollowing = target !== null;
+    pathFor = "";
+    if (!target) {
+      aim.fov = wideView();
+      aim.pitch = MathUtils.clamp(aim.pitch, 12, 60);
+      return;
+    }
+    aim.fov = target.kind === "world" ? 22 : target.kind === "belt" ? 30 : 38;
+    const show = (made: Group, isWorld: boolean) => {
+      if (ticket !== loading) return disposeOf(made);
+      const holding = new Group();
+      holding.add(made);
+      close.add(holding);
+      model = { holder: holding, size: 1, isWorld };
+      growth = 0;
+    };
+    if (target.kind === "world") return show(createWorld(target.name, sunInView), true);
+    const plain = () => new Group().add(new Mesh(satelliteGeometry(), new MeshLambertMaterial({ vertexColors: true })));
+    (settings.loadModel(target) ?? Promise.resolve(plain())).then(
+      (made) => show(made, false),
+      () => show(plain(), false),
+    );
+  }
+
+  /** Works out where every satellite is, a step ahead, and moves it evenly in between. */
+  function moveSatellites(frame: Frame, at: number, speed: number) {
+    const { place } = settings;
+    const ahead = MathUtils.clamp(Math.abs(speed) * 300, 1000, 20_000);
+    for (const one of moving) {
+      if (!(at >= one.from && at <= one.to)) {
+        // Different satellites take their turn at different moments, so that no frame has to do them all.
+        const step = Number.isNaN(one.from) ? ahead * Math.random() + 1 : ahead;
+        [one.from, one.to] = [at, at + step];
+        one.a = one.track.seenAt(frame, place);
+        one.b = one.track.seenAt(frameAt(place, new Date(at + step)), place);
+      }
+      const { a, b } = one;
+      const share = (at - one.from) / (one.to - one.from);
+      one.now = a && b ? [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share] : null;
+      one.sight = one.now && one.now[1] > 0 ? sight(one.track, one.now, sun.toArray()) : null;
+      if (one.sight && !(Math.abs(at - one.trailAt) < TRAIL_STEP / 2)) {
+        one.trailAt = at;
+        one.trail = [];
+        for (let k = 12; k >= 1; k--) {
+          const was = one.track.seenAt(frameAt(place, new Date(at - k * TRAIL_STEP)), place);
+          if (was && was[1] > 0) one.trail.push(unit(was));
+        }
+      }
+    }
+  }
+
+  /** The way of the chosen satellite across the sky, from where it rises to where it sets. */
+  function drawPath(at: number) {
+    const { target, place, tracks } = settings;
+    const track = target?.kind === "passer" ? tracks.find(({ id }) => id === target.id) : undefined;
+    if (!track) return path.set([]);
+    const name = `${track.id}`;
+    if (name === pathFor && Math.abs(at - pathUntil) < 5 * MINUTE) return;
+    [pathFor, pathUntil] = [name, at];
+    const line: Vec[] = [];
+    for (let t = at - 18 * MINUTE; t <= at + 18 * MINUTE; t += 10_000) {
+      const where = track.seenAt(frameAt(place, new Date(t)), place);
+      if (where && where[1] > 0) line.push(unit(where));
+    }
+    path.set(line);
+  }
+
+  function directionOf(target: Target): Vec | null {
+    if (target.kind === "belt") {
+      const { azimuth, elevation } = look(settings.place.lat, settings.place.lon, target.position);
+      return toward(azimuth, elevation);
+    }
+    if (target.kind === "passer") return moving.find(({ track }) => track.id === target.id)?.now ?? null;
+    if (!heavens) return null;
+    return target.name === "moon" ? heavens.moon.direction : heavens.planets.find(({ name }) => name === target.name)!.direction;
+  }
+
+  const project = (direction: Vec): { x: number; y: number } | null => {
+    point.set(...direction).normalize().multiplyScalar(SKY).project(camera);
+    if (point.z > 1 || Math.abs(point.x) > 1.02 || Math.abs(point.y) > 1.02) return null;
+    return { x: ((point.x + 1) / 2) * screen.x, y: ((1 - point.y) / 2) * screen.y };
+  };
+
+  setPlace(settings.place);
+  setPositions();
+  {
+    const middle = middleOfBelt(settings.place);
+    eye.yaw = aim.yaw = azimuthOf(middle);
+    aim.pitch = MathUtils.clamp(elevationOf(middle) * 0.62, 18, 40);
+  }
+
+  return {
+    set(next: Settings) {
+      const before = settings;
+      settings = next;
+      const moved = before.place.lat !== next.place.lat || before.place.lon !== next.place.lon;
+      if (moved || before.tracks !== next.tracks) setPlace(next.place);
+      if (moved || before.positions !== next.positions) setPositions();
+      if (!sameTarget(before.target, next.target)) setTarget(next.target);
+      if (moved && !next.target) {
+        aim.yaw = azimuthOf(middleOfBelt(next.place));
+      }
+    },
+
+    /** `at` is the moment shown, in epoch ms, `speed` how fast it passes and `seconds` the visitor's own time. */
+    draw(renderer: WebGLRenderer, at: number, speed: number, seconds: number, delta: number) {
+      renderer.getSize(screen);
+      renderer.getDrawingBufferSize(drawing);
+      const pixel = drawing.y / screen.y;
+      const { place, layers, target, still, text } = settings;
+
+      const frame = frameAt(place, new Date(at));
+      const back = (v: Vec): Vec => {
+        const [x, y, z] = frame.turn;
+        return [x[0] * v[0] + y[0] * v[1] + z[0] * v[2], x[1] * v[0] + y[1] * v[1] + z[1] * v[2], x[2] * v[0] + y[2] * v[1] + z[2] * v[2]];
+      };
+      if (!heavens || !among || !(Math.abs(at - heavensAtTime) < 5 * MINUTE)) {
+        heavens = heavensAt(frame);
+        heavensAtTime = at;
+        among = { sun: back(heavens.sun), moon: back(heavens.moon.direction), planets: heavens.planets.map((planet) => back(planet.direction)) };
+      } else {
+        const places = among;
+        heavens = {
+          sun: turnToSky(frame, places.sun),
+          moon: { ...heavens.moon, direction: turnToSky(frame, places.moon) },
+          planets: heavens.planets.map((planet, i) => ({ ...planet, direction: turnToSky(frame, places.planets[i]!) })),
+        };
+      }
+      sun.set(...heavens.sun);
+      const height = elevationOf(heavens.sun);
+      moveSatellites(frame, at, speed);
+      drawPath(at);
+
+      // The camera.
+      const jump = still ? 1 : closer(delta, 3.2);
+      const wanted = target && directionOf(target);
+      const isUp = wanted !== null && elevationOf(wanted) > 0;
+      if (isFollowing && wanted) {
+        aim.yaw = azimuthOf(wanted);
+        aim.pitch = Math.max(6, elevationOf(wanted));
+      }
+      eye.yaw += turnBetween(eye.yaw, aim.yaw) * jump;
+      eye.pitch += (aim.pitch - eye.pitch) * jump;
+      eye.fov += (aim.fov - eye.fov) * jump;
+      const isTall = screen.x < screen.y;
+      const [shiftX, shiftY] = !target ? [0, 0.08] : settings.card === "bottom" ? [0, 0.42] : [settings.card === "left" ? 0.24 : -0.24, 0.06];
+      eye.shiftX += (shiftX - eye.shiftX) * jump;
+      eye.shiftY += (shiftY - eye.shiftY) * jump;
+      const shift = (one: PerspectiveCamera) => {
+        one.aspect = screen.x / screen.y;
+        one.updateProjectionMatrix();
+        one.projectionMatrix.elements[8] = -eye.shiftX;
+        one.projectionMatrix.elements[9] = -eye.shiftY;
+        one.projectionMatrixInverse.copy(one.projectionMatrix).invert();
+      };
+      camera.fov = eye.fov;
+      camera.rotation.set(eye.pitch * MathUtils.DEG2RAD, -eye.yaw * MathUtils.DEG2RAD, 0);
+      camera.position.set(0, 0, 0);
+      [camera.near, camera.far] = [1, 400];
+      shift(camera);
+      camera.updateMatrixWorld();
+
+      // The sky.
+      drawnShare += ((settings.drawn ? 1 : 0) - drawnShare) * (still ? 1 : closer(delta, 3));
+      const isFocused = target ? growth : 0;
+      const daylight = MathUtils.smoothstep(height, -12, 0);
+      const { uniforms } = dome;
+      uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
+      uniforms.uTurnCamera.value.setFromMatrix4(camera.matrixWorld);
+      uniforms.uSun.value.copy(sun);
+      uniforms.uMoon.value.set(...heavens.moon.direction);
+      uniforms.uMoonLight.value = heavens.moon.lit * MathUtils.smoothstep(heavens.moon.direction[1], 0, 0.3);
+      uniforms.uDrawn.value = Math.max(drawnShare, isFocused);
+      uniforms.uMilky.value = drawnShare * (1 - daylight) * (layers.stars ? 1 : 0);
+      const [tx, ty, tz] = frame.turn;
+      uniforms.uToStars.value.set(tx[0], ty[0], tz[0], tx[1], ty[1], tz[1], tx[2], ty[2], tz[2]);
+      heavenly.matrix.copy(new Matrix4().set(tx[0], tx[1], tx[2], 0, ty[0], ty[1], ty[2], 0, tz[0], tz[1], tz[2], 0, 0, 0, 0, 1));
+      heavenly.matrixWorldNeedsUpdate = true;
+
+      // A star is lost in a bright sky, and in a large city also in a dark one.
+      const eyeLimit = height > 0 ? -6 : MathUtils.lerp(4.6, -2, daylight);
+      const faintest = MathUtils.lerp(eyeLimit, MathUtils.lerp(6, 4, daylight), drawnShare);
+      const starFade = layers.stars || drawnShare < 0.5 ? MathUtils.lerp(1, MathUtils.lerp(1, 0.4, daylight), drawnShare) : 0;
+      const zoom = Math.sqrt(60 / eye.fov);
+      if (stars) {
+        stars.uniforms.uScale.value = pixel * Math.min(zoom, 1.5);
+        stars.uniforms.uFaintest.value = faintest + (zoom - 1) * drawnShare;
+        stars.uniforms.uFade.value = starFade;
+        stars.uniforms.uTime.value = seconds;
+        stars.uniforms.uTwinkle.value = still ? 0 : 1;
+      }
+      if (figures) (figures.material as Material).opacity = drawnShare * (layers.stars ? 1 : 0) * MathUtils.lerp(0.34, 0.16, daylight);
+
+      moon.mesh.position.set(...heavens.moon.direction).multiplyScalar(SKY);
+      moon.mesh.lookAt(0, 0, 0);
+      // The Moon's own north is close to the pole of the sky.
+      moon.mesh.up.set(tx[2], ty[2], tz[2]);
+      moon.uniforms.uSun.value.copy(sun);
+      const isMoonModel = target?.kind === "world" && target.name === "moon";
+      moon.uniforms.uFade.value = MathUtils.lerp(1, 0.55, daylight) * MathUtils.smoothstep(heavens.moon.direction[1], -0.01, 0.02) * (isMoonModel ? 1 - growth : 1);
+
+      const beltShare = drawnShare * (layers.belt ? 1 : 0);
+      for (const ribbon of [belt, path, ...trails]) {
+        ribbon.uniforms.uScreen.value.copy(screen);
+        ribbon.uniforms.uTime.value = still ? 0 : seconds;
+      }
+      belt.uniforms.uWidth.value = 7;
+      belt.uniforms.uFade.value = beltShare * 0.75;
+      path.uniforms.uWidth.value = 5;
+      path.uniforms.uFade.value = target?.kind === "passer" ? 0.65 : 0;
+
+      // The lights that move.
+      clickable = [];
+      const names: Label[] = [];
+      glints.uniforms.uScale.value = pixel;
+      glints.begin();
+      const hides = (at_: Target) => (sameTarget(at_, target) && model ? 1 - growth * 0.85 : 1);
+      if (beltShare > 0.01) {
+        for (const { position, count, direction } of beltPoints) {
+          const one: Target = { kind: "belt", position };
+          const isChosen = sameTarget(one, target);
+          const pulse = still ? 1 : 0.85 + 0.15 * Math.sin(seconds * 1.7 + position * 5);
+          const strength = beltShare * pulse * (isChosen ? 1.2 : 0.85) * hides(one);
+          glints.add(direction, isChosen ? TINTS.chosen : TINTS.belt, strength, (isChosen ? 46 : 20 + Math.min(count, 6) * 1.6) * Math.min(zoom, 1.4), isChosen ? 1 : 0.35);
+          clickable.push({ target: one, direction, reach: 22 });
+          names.push({ key: `b${position}`, text: text.position(position), direction, weight: isChosen ? 100 : count, tone: isChosen ? "chosen" : "mark", gap: isChosen ? 18 : 10 });
+        }
+      }
+      let trail = 0;
+      for (const { track, now, sight: seen, trail: line } of moving) {
+        if (!now || !seen) continue;
+        const state = visibilityOf(seen, height);
+        const canSee = state === "visible" || state === "low";
+        const share = Math.max(canSee && (seen.magnitude ?? 3) < eyeLimit + 0.5 ? 1 : 0, drawnShare * (layers.passers ? 1 : 0));
+        if (share < 0.01) continue;
+        const one: Target = { kind: "passer", id: track.id };
+        const famous = famousName(track.id);
+        const isChosen = sameTarget(one, target);
+        const bright = seen.isLit ? 1 : 0.75;
+        const size = isChosen ? 50 : famous ? 46 : 22;
+        const direction = unit(now);
+        glints.add(direction, isChosen ? TINTS.chosen : !seen.isLit ? TINTS.shade : famous ? TINTS.station : TINTS.lit, share * bright * hides(one), size, seen.isLit ? (famous || isChosen ? 1 : 0.6) : 0);
+        clickable.push({ target: one, direction, reach: famous ? 34 : 26 });
+        if (famous || isChosen || eye.fov < 46) {
+          names.push({ key: `p${track.id}`, text: text.passer(track), direction, weight: isChosen ? 101 : famous ? 60 : 8, tone: isChosen ? "chosen" : "mark", gap: 16 });
+        }
+        if (line.length > 0 && trail < TRAILS) {
+          const ribbon = trails[trail++]!;
+          ribbon.set([...line, direction], (i) => (i + 1) / (line.length + 1));
+          ribbon.uniforms.uWidth.value = famous || isChosen ? 5 : 3.2;
+          ribbon.uniforms.uFade.value = share * (seen.isLit ? 0.6 : 0.25);
+        }
+      }
+      for (; trail < TRAILS; trail++) trails[trail]!.uniforms.uFade.value = 0;
+      for (const { name, direction, magnitude } of heavens.planets) {
+        if (direction[1] < 0.01) continue;
+        const share = Math.max(magnitude < eyeLimit + 0.5 ? 1 : 0, drawnShare * (layers.stars ? 1 : 0) * MathUtils.lerp(1, 0.6, daylight));
+        if (share < 0.01) continue;
+        const one: Target = { kind: "world", name };
+        glints.add(direction, PLANET_TINTS[name], share * hides(one), MathUtils.clamp(30 - magnitude * 4.5, 16, 50), 0.35);
+        clickable.push({ target: one, direction, reach: 26 });
+        names.push({ key: name, text: text.world(name), direction, weight: sameTarget(one, target) ? 100 : 40, tone: sameTarget(one, target) ? "chosen" : "quiet", gap: 14 });
+      }
+      if (heavens.moon.direction[1] > 0) {
+        const one: Target = { kind: "world", name: "moon" };
+        const { direction } = heavens.moon;
+        const radius = ((0.26 * MOON_ENLARGED) / eye.fov) * screen.y;
+        clickable.push({ target: one, direction, reach: Math.max(28, radius + 8) });
+        names.push({ key: "moon", text: text.world("moon"), direction, weight: sameTarget(one, target) ? 100 : 50, tone: sameTarget(one, target) ? "chosen" : "quiet", gap: radius + 8 });
+      }
+      glints.end();
+      if (starFade > 0) {
+        for (const [name, [ra, dec]] of Object.entries(NAMED_STARS)) {
+          if (faintest < 2) break;
+          names.push({ key: name, text: text.star(name as StarName), direction: turnToSky(frame, starVector(ra, dec)), weight: 5, tone: "quiet", gap: 8 });
+        }
+      }
+      if (drawnShare > 0.5 && layers.stars && eye.fov > 24) {
+        for (const [name, [ra, dec]] of Object.entries(NAMED_FIGURES)) {
+          names.push({ key: name, text: text.figure(name as FigureName), direction: turnToSky(frame, starVector(ra, dec)), weight: 4, tone: "quiet", gap: -12 });
+        }
+      }
+      for (const azimuth of WINDS) {
+        names.push({ key: `w${azimuth}`, text: text.wind(azimuth), direction: toward(azimuth, 1.5), weight: azimuth % 90 ? 70 : 80, tone: "wind", gap: 0 });
+      }
+
+      renderer.autoClear = false;
+      renderer.clear();
+      renderer.render(backdrop, camera);
+
+      city.light(sun, height, Math.max(drawnShare * 0.8, isFocused));
+      camera.position.set(0, EYE, 0);
+      [camera.near, camera.far] = [0.2, 3000];
+      shift(camera);
+      renderer.clearDepth();
+      renderer.render(city.scene, camera);
+      camera.position.set(0, 0, 0);
+      [camera.near, camera.far] = [1, 400];
+      shift(camera);
+      camera.updateMatrixWorld();
+
+      if (model) {
+        const hasArrived = still || !wanted || angleBetween(toward(eye.yaw, eye.pitch), isUp ? wanted : toward(aim.yaw, aim.pitch)) < 9;
+        if (hasArrived) growth += (1 - growth) * (still ? 1 : closer(delta, 2.6));
+        lens.fov = 30;
+        shift(lens);
+        sunInView.copy(sun).transformDirection(new Matrix4().copy(camera.matrixWorld).invert());
+        // A model lit only from behind would be a black shape, so the light keeps a little to the front.
+        const light = sunInView.clone();
+        if (!model.isWorld) light.setZ(Math.max(light.z, 0.25)).normalize();
+        key.position.copy(light).multiplyScalar(5);
+        const chosen = target?.kind === "passer" ? moving.find(({ track }) => track.id === target.id) : null;
+        key.intensity = chosen?.sight && !chosen.sight.isLit ? 0.5 : 3;
+        const tall = 2 * 4 * Math.tan(15 * MathUtils.DEG2RAD);
+        const room = settings.card === "bottom" ? Math.min(tall * lens.aspect * 0.86, tall * 0.46) : Math.min(tall * 0.72, tall * lens.aspect * 0.46);
+        model.holder.scale.setScalar(Math.max(0.001, room * growth * (model.isWorld ? 0.9 : 1)));
+        const turn = still ? 0.6 : seconds * (model.isWorld ? 0.05 : 0.22);
+        model.holder.rotation.set(0.38, model.isWorld ? Math.sin(turn) * 0.5 : turn + (1 - growth) * 3, model.isWorld ? 0.2 : 0.42);
+        renderer.clearDepth();
+        renderer.render(close, lens);
+      }
+
+      // The names wait until the model has its place.
+      const isCrowded = !isTall && names.length > 0;
+      const wideLimit = eye.fov > 46 ? (isCrowded ? 9 : 5) : 99;
+      let marks = 0;
+      const chosenNames = names.sort((a, b) => b.weight - a.weight).filter((name) => {
+        if (name.tone === "chosen") return growth < 0.4;
+        if (isFocused > 0.3) return false;
+        if (name.tone === "wind") return true;
+        if (!layers.names) return false;
+        if (!name.key.startsWith("b")) return true;
+        return project(name.direction) !== null && marks++ < wideLimit * 2;
+      });
+      labels.draw(chosenNames, project, screen.x, screen.y);
+      return { height };
+    },
+
+    /** The nearest thing to a point on the screen, in CSS pixels. */
+    pick(x: number, y: number): Target | null {
+      let best: Target | null = null;
+      let nearest = Infinity;
+      for (const { target, direction, reach } of clickable) {
+        const at = project(direction);
+        if (!at) continue;
+        const away = Math.hypot(at.x - x, at.y - y);
+        if (away < reach && away < nearest) [best, nearest] = [target, away];
+      }
+      return best;
+    },
+    /** Turns the view by pixels, as if the sky itself were dragged. */
+    drag(dx: number, dy: number) {
+      isFollowing = false;
+      const perPixel = eye.fov / screen.y;
+      aim.yaw -= (dx * perPixel) / Math.max(0.35, Math.cos(eye.pitch * MathUtils.DEG2RAD));
+      aim.pitch = MathUtils.clamp(aim.pitch + dy * perPixel, -28, 89);
+      [eye.yaw, eye.pitch] = [aim.yaw, aim.pitch];
+    },
+    turn(yaw: number, pitch: number) {
+      isFollowing = false;
+      aim.yaw += yaw;
+      aim.pitch = MathUtils.clamp(aim.pitch + pitch, -28, 89);
+    },
+    zoom(by: number) {
+      aim.fov = MathUtils.clamp(aim.fov * by, 12, 85);
+    },
+    /** Follows a phone held up to the sky. */
+    point(azimuth: number, elevation: number) {
+      isFollowing = false;
+      aim.yaw = azimuth;
+      aim.pitch = MathUtils.clamp(elevation, -28, 89);
+    },
+    face(direction: Vec) {
+      isFollowing = false;
+      aim.yaw = azimuthOf(direction);
+      aim.pitch = Math.max(14, elevationOf(direction) * 0.8);
+    },
+    wide() {
+      aim.fov = wideView();
+      eye.fov = aim.fov;
+    },
+    setTarget,
+    setLandmark(model_: Group | null, height = 0, width = 0) {
+      city.clearLandmark();
+      if (model_) city.place(model_, height, width, azimuthOf(middleOfBelt(settings.place)) + (screen.x < screen.y ? 11 : 27));
+    },
+    async load() {
+      const read = async (name: string) => {
+        const response = await fetch(`/sky/${name}.bin`);
+        if (!response.ok) throw new Error(String(response.status));
+        return new Int16Array(await response.arrayBuffer());
+      };
+      const [starData, figureData] = await Promise.all([read("stars"), read("figures")]);
+      stars = createStars(starData);
+      figures = createFigures(figureData);
+      heavenly.add(stars.points, figures);
+    },
+    warmUp: (renderer: WebGLRenderer) => Promise.all([renderer.compileAsync(backdrop, camera), renderer.compileAsync(city.scene, camera)]),
+    dispose() {
+      loading++;
+      labels.clear();
+      dropModel();
+      for (const scene of [backdrop, city.scene, close]) disposeOf(scene);
+    },
+  };
+}
+
+export type SkyView = ReturnType<typeof createSkyView>;
+
+export function disposeOf(root: Group | Scene) {
+  root.traverse((object) => {
+    const { geometry, material } = object as Partial<Mesh>;
+    geometry?.dispose();
+    for (const one of [material ?? []].flat() as (Material & { map?: Texture | null })[]) {
+      one.map?.dispose();
+      one.dispose();
+    }
+  });
+}
