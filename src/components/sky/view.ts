@@ -520,7 +520,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         if (!name.key.startsWith("b")) return true;
         return project(name.direction) !== null && marks++ < wideLimit * 2;
       });
-      labels.draw(chosenNames, project, screen.x, screen.y, isTall() ? [92, 235] : [72, 110]);
+      labels.draw(chosenNames, project, screen.x, screen.y, isTall() ? [92, hasTurned ? 190 : 250] : [72, 110]);
       return { height };
     },
 

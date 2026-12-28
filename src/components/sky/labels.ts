@@ -44,7 +44,7 @@ export function createLabels(holder: HTMLElement) {
         const half = entry.width / 2;
         const x = Math.min(width - half - 4, Math.max(half + 4, point.x));
         // Below the point where there is no room above it.
-        const top = point.y - label.gap - 24 < 4 ? point.y + label.gap : point.y - label.gap - 24;
+        const top = point.y - label.gap - 24 <= head && point.y > head - 24 ? point.y + label.gap : point.y - label.gap - 24;
         const isFree = top > head && Math.abs(x - point.x) < 30 && top < height - foot && taken.every(([l, t, r, b]) => x + half + 4 < l || x - half - 4 > r || top + 24 < t || top > b);
         if (!isFree) continue;
         taken.push([x - half, top, x + half, top + 24]);

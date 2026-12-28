@@ -227,14 +227,14 @@ export function SkyExplorer() {
 
   const controls = (
     <>
-      <div role="group" aria-label={t("layers.label")} className="flex flex-wrap gap-2">
+      <div role="group" aria-label={t("layers.label")} className="flex gap-2 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] md:flex-wrap">
         {LAYERS.map((layer) => (
           <button
             key={layer}
             type="button"
             aria-pressed={layers[layer]}
             onClick={() => setLayers({ ...layers, [layer]: !layers[layer] })}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-sm border border-muted bg-night/70 px-3 text-sm text-muted hover:border-ink aria-pressed:border-signal aria-pressed:text-ink"
+            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-sm border border-muted bg-night/70 px-3 text-sm text-muted hover:border-ink aria-pressed:border-signal aria-pressed:text-ink"
           >
             <EyeIcon isOpen={layers[layer]} />
             {t(`layers.${layer}`)}
