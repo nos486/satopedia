@@ -277,13 +277,14 @@ function chaseView(stage: Stage, { at, size, heading }: Spot & { heading: Vector
   return { focus: stage.fromGlobe(at), eye: stage.fromGlobe(eye), up: outward.applyMatrix4(stage.turn), fov: 38 };
 }
 
-/**
- * The view for a goal: the whole belt, a city and its line to a satellite seen from the side, or the
- * satellite itself with the Earth behind it.
- */
-export function exploreView(stage: Stage, aspect: number, { place, satellite, isClose, reach }: Goal, turned: Turned): View {
+/** How near to a point on the ground the camera comes, in Earth radii: about 27 km. */
+const CLOSEST = 0.0043;
+/** How far the camera leans back there, so that the mountains stand up. */
+const LEANING = 58 * MathUtils.DEG2RAD;
+
+/** Where the view for a goal starts, before the visitor turns it. */
+function startOf(aspect: number, { place, satellite, isClose, reach }: Goal) {
   const widen = Math.max(1, 1 / aspect);
-  if (isClose && satellite?.heading) return chaseView(stage, { ...satellite, heading: satellite.heading }, widen, turned);
   const above = place && place.lat < 0 ? -1 : 1;
   let focus: Vector3;
   let direction: Vector3;
@@ -320,8 +321,51 @@ export function exploreView(stage: Stage, aspect: number, { place, satellite, is
     distance = 11 * widen;
   }
 
-  const lat = MathUtils.clamp(Math.asin(direction.y) + turned.pitch, -1.45, 1.45) * MathUtils.RAD2DEG;
-  const lon = (Math.atan2(-direction.z, direction.x) + turned.yaw) * MathUtils.RAD2DEG;
+  return { focus, direction, distance, floor };
+}
+
+const latLonOf = (direction: Vector3) => ({ lat: Math.asin(direction.y), lon: Math.atan2(-direction.z, direction.x) });
+const STEEPEST = 1.45;
+/** Whether the view turns around the middle of the Earth, and so can go down to the ground. */
+export const isOverGround = ({ satellite, isClose, reach }: Goal) => !(isClose && satellite) && (satellite === null || reach !== null || satellite.position === null);
+
+/** How far the visitor can zoom from the start of a view, and how much slower the ground passes when it is near. */
+export function reachOfZoom(aspect: number, goal: Goal) {
+  if (!isOverGround(goal)) return { nearest: 0.18, farthest: MOST_ZOOM, paceAt: () => 1 };
+  const height = startOf(aspect, goal).distance - 1;
+  return { nearest: CLOSEST / height, farthest: MOST_ZOOM, paceAt: (zoom: number) => Math.min(1, 0.17 * height * zoom) };
+}
+
+/** The turn, from the start of a view, that brings the camera over a place. */
+export function turnTo(aspect: number, goal: Goal, place: Point): Pick<Turned, "yaw" | "pitch"> {
+  const { lat, lon } = latLonOf(startOf(aspect, goal).direction);
+  return { yaw: place.lon * MathUtils.DEG2RAD - lon, pitch: MathUtils.clamp(place.lat * MathUtils.DEG2RAD, -STEEPEST, STEEPEST) - lat };
+}
+
+/**
+ * The view for a goal: the whole belt, a city and its line to a satellite seen from the side, or the
+ * satellite itself with the Earth behind it.
+ */
+export function exploreView(stage: Stage, aspect: number, goal: Goal, turned: Turned): View {
+  const { satellite } = goal;
+  if (goal.isClose && satellite?.heading) {
+    return chaseView(stage, { ...satellite, heading: satellite.heading }, Math.max(1, 1 / aspect), turned);
+  }
+  const { focus, direction, distance, floor } = startOf(aspect, goal);
+  const start = latLonOf(direction);
+  if (isOverGround(goal)) {
+    const lat = MathUtils.clamp(start.lat + turned.pitch, -STEEPEST, STEEPEST) * MathUtils.RAD2DEG;
+    const lon = (start.lon + turned.yaw) * MathUtils.RAD2DEG;
+    const below = onGlobe(lat, lon);
+    const away = Math.max(CLOSEST, (distance - 1) * turned.zoom);
+    const lean = LEANING * (1 - MathUtils.smoothstep(Math.log(away), Math.log(0.008), Math.log(0.25)));
+    const north = onGlobe(lat + 90, lon);
+    const eye = below.clone().addScaledVector(below, away * Math.cos(lean)).addScaledVector(north, -away * Math.sin(lean));
+    return { focus: stage.fromGlobe(below), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };
+  }
+
+  const lat = MathUtils.clamp(start.lat + turned.pitch, -STEEPEST, STEEPEST) * MathUtils.RAD2DEG;
+  const lon = (start.lon + turned.yaw) * MathUtils.RAD2DEG;
   const eye = onGlobe(lat, lon).multiplyScalar(distance * turned.zoom).add(focus);
   if (eye.length() < floor) eye.setLength(floor);
   return { focus: stage.fromGlobe(focus), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };

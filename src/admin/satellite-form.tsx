@@ -20,6 +20,8 @@ export function SatelliteForm({ satellite, saved }: { satellite: Satellite | nul
 
   return (
     <form action={action} key={state?.id} className="grid gap-6">
+      {/* Only for pointing a dish, which the site no longer teaches; what is saved stays. */}
+      <input type="hidden" name="polSkewOffsetDeg" value={satellite?.polSkewOffsetDeg ?? ""} />
       <input type="hidden" name="mode" value={satellite ? "update" : "create"} />
       {state?.error ? <Notice kind="error">{state.error}</Notice> : null}
       {state?.ok || (saved && !state) ? <Notice kind="ok">{state?.ok ?? text.common.saved}</Notice> : null}
@@ -37,7 +39,6 @@ export function SatelliteForm({ satellite, saved }: { satellite: Satellite | nul
         <TextField {...field("manufacturer")} ltr />
         <TextField {...field("launchMassKg")} ltr inputMode="decimal" />
         <TextField {...field("country")} ltr hint={text.satellites.countryHint} />
-        <TextField {...field("polSkewOffsetDeg")} ltr />
         <Select {...field("status", "unknown")} options={SATELLITE_STATUSES} />
         <Select {...field("confidence", "secondary")} options={CONFIDENCES} />
         <TextField {...field("sourceName")} required />
@@ -64,7 +65,7 @@ export function SatelliteForm({ satellite, saved }: { satellite: Satellite | nul
       <UnlockFields fields={satellite?.lockedFields ?? []} />
       <div>
         <Button kind="primary" disabled={pending}>
-          {text.common.save}
+          {text.satellites.saveFacts}
         </Button>
       </div>
     </form>

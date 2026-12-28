@@ -20,6 +20,7 @@ import type { ModelId } from "@/models/catalog";
 import { loadLandmark, loadModel } from "@/models/load";
 import { ORBIT_RADIUS } from "@/lib/look";
 import { inOrbit, isBehindEarth } from "../globe/geometry";
+import { createGround } from "./ground";
 import { createCities, createStars, createTown } from "./lights";
 import { createNeighbourhood } from "./neighbourhood";
 import { onRing, reachOf, type Ring, type RingLayer } from "./rings";
@@ -30,6 +31,10 @@ import { createSpace, SWING, type Berth, type Show } from "./space";
 
 const between = (value: number, low: number, high: number) => MathUtils.smoothstep(value, low, high);
 const SPACE_KM = 150;
+/** Lower than this there is only the city. */
+const GROUND_KM = 1;
+/** Levels of the pictures of the ground: as sharp as they come, and so coarse that they do not tell a city. */
+const [SHARPEST, REGION] = [14, 7];
 const CENTRE = new Vector3(0, 1, 0);
 
 /** Pieces of an orbit that a tap is compared with. */
@@ -53,6 +58,8 @@ export type Frame = {
 
 /** Points on the screen in pixels, for text on the page; null when they cannot be seen. */
 export type Labels = {
+  /** Whether pictures from another server are in sight, whose makers have to be named. */
+  hasPictures: boolean;
   altitudeKm: number;
   /** At the edge of the orbits of each layer. */
   layers: Record<RingLayer | "geostationary", Vector2 | null>;
@@ -112,6 +119,9 @@ export function createFilm(onChange: () => void = () => {}) {
   let cities: ReturnType<typeof createCities> | null = null;
   let earth: Texture | null = null;
   let isDisposed = false;
+  const ground = createGround(sky.uniforms, onChange);
+  space.globe.add(ground.group);
+  let isMap = false;
 
   // Each depth of the picture is a scene of its own, from the sky to what stands nearest.
   const [backdrop, lights, near, far] = [new Scene(), new Scene(), new Scene(), new Scene()];
@@ -175,6 +185,10 @@ export function createFilm(onChange: () => void = () => {}) {
     const distance = view.eye.distanceTo(view.focus);
     const height = altitudeKm(view.eye);
     const altitude = height / 6378.137;
+    isMap = show.ground === 1 && show.dusk === 0;
+    // The picture of the whole Earth stays as it is. Closer than this it would be a blur.
+    const isClose = show.ground * (1 - between(Math.log(altitude), Math.log(0.9), Math.log(2.2)));
+    const day = isClose * MathUtils.lerp(1, between(Math.log10(height), 0.7, 2.4), show.dusk);
 
     camera.fov = view.fov;
     camera.aspect = screen.x / screen.y;
@@ -200,6 +214,9 @@ export function createFilm(onChange: () => void = () => {}) {
     sky.uniforms.uEye.value.copy(view.eye);
     sky.uniforms.uAbove.value = view.eye.lengthSq() + 2 * view.eye.y;
     sky.uniforms.uAltitude.value = altitude;
+    sky.uniforms.uDay.value = day;
+    // The clouds belong to the city, and would hide the ground.
+    sky.uniforms.uClouds.value = 1 - show.ground * (1 - show.dusk);
     sky.uniforms.uDrift.value = motion * 0.0012;
     if (earth) sky.uniforms.uHasEarth.value = Math.min(1, sky.uniforms.uHasEarth.value + 0.04);
     stars.uniforms.uScale.value = pixel;
@@ -208,13 +225,16 @@ export function createFilm(onChange: () => void = () => {}) {
     renderer.render(backdrop, camera);
 
     const drawTown = () => {
-      const fade = 1 - between(Math.log10(height), 2.3, 3.1);
+      const fade = (1 - between(Math.log10(height), 2.3, 3.1)) * (1 - day);
       if (fade === 0) return;
       lens(distance * 0.02, distance * 60);
       town.uniforms.uScale.value = pixel;
       town.uniforms.uFade.value = fade;
       renderer.render(lights, camera);
     };
+    const isFar = height > (show.ground > 0 ? GROUND_KM : SPACE_KM);
+    let hasPictures = false;
+    if (isFar) drawSpace();
     // From high up the street lights outshine the roofs; near the ground the roofs stand in front of them.
     if (height < 0.7) drawTown();
     if (height < 6) {
@@ -224,21 +244,24 @@ export function createFilm(onChange: () => void = () => {}) {
       renderer.render(near, camera);
     }
     if (height >= 0.7) drawTown();
-    const isFar = height > SPACE_KM;
-    if (isFar) {
+
+    function drawSpace() {
       const shown = between(Math.log10(height), 2.2, 3.5);
       // Closer than the ground below, or the Earth would not hide the satellites behind it.
-      lens(Math.min(0.05, altitude * 0.4, distance * 0.3), 120);
+      lens(Math.min(0.05, altitude * 0.3, distance * 0.3), 120);
       eyeOnGlobe.copy(stage!.toGlobe(view.eye));
       if (cities) {
         cities.uniforms.uScale.value = pixel;
-        cities.uniforms.uFade.value = shown;
+        cities.uniforms.uFade.value = shown * (1 - day);
         cities.uniforms.uEye.value.copy(eyeOnGlobe);
         cities.points.visible = shown > 0;
       }
       space.soft.position.copy(view.eye).sub(view.focus);
       // From close by, the mark on the home would cover the city.
       space.home.scale.setScalar(Math.min(1, view.eye.length() / 4));
+      space.home.position.setLength(1 + Math.min(0.002, altitude * 0.02));
+      const groundShown = isClose * between(height, GROUND_KM, 3);
+      hasPictures = ground.update(camera, space.globe.matrixWorld, drawing.y, groundShown, isMap ? SHARPEST : REGION);
       space.show(show, heroAt, motion, moment, pixel, drawing);
       // The words beside a satellite go with it.
       if (marked && marked.dot !== null) space.dots.each((index, at) => index === marked!.dot && marked!.at.copy(at));
@@ -254,7 +277,7 @@ export function createFilm(onChange: () => void = () => {}) {
     camera.matrixWorld.extractBasis(right, above, new Vector3());
     const nameAt = (layer: RingLayer) => {
       const radius = reach[layer];
-      if (!isFar || show.layers < 0.5 || radius === undefined) return null;
+      if (!isFar || altitude < 0.6 || show.layers < 0.5 || radius === undefined) return null;
       for (const degrees of NAMES_AT[layer]) {
         const angle = MathUtils.degToRad(degrees);
         const out = right.clone().multiplyScalar(Math.cos(angle)).addScaledVector(above, Math.sin(angle));
@@ -268,13 +291,14 @@ export function createFilm(onChange: () => void = () => {}) {
     const nearest = right.clone().cross(stage!.north).negate().setLength(ORBIT_RADIUS);
     const isHomeHidden = isBehindEarth(eyeOnGlobe, CENTRE.clone().applyMatrix4(stage!.back).multiplyScalar(1.01));
     return {
+      hasPictures,
       altitudeKm: height,
       layers: {
         lowest: nameAt("lowest"),
         low: nameAt("low"),
         medium: nameAt("medium"),
         high: nameAt("high"),
-        geostationary: isFar && show.layers > 0.5 && show.belt > 0.5
+        geostationary: isFar && altitude > 0.6 && show.layers > 0.5 && show.belt > 0.5
             ? (roomy(place(aside.clone().sub(CENTRE))) ?? roomy(place(aside.clone().negate().sub(CENTRE))) ?? roomy(place(nearest.sub(CENTRE))))
             : null,
       },
@@ -305,7 +329,18 @@ export function createFilm(onChange: () => void = () => {}) {
   }
 
   /** Whether the last picture was taken from far enough to turn the globe and to pick from it. */
-  const isInSpace = () => altitudeKm(camera.position) > SPACE_KM;
+  const isInSpace = () => isMap || altitudeKm(camera.position) > SPACE_KM;
+
+  /** The place on the ground at a point of the screen. */
+  function groundAt(x: number, y: number): { lat: number; lon: number } | null {
+    if (!stage) return null;
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2((x / screen.x) * 2 - 1, 1 - (y / screen.y) * 2), camera);
+    const hit = ray.ray.intersectSphere(new Sphere(CENTRE.clone().negate(), 1), new Vector3());
+    if (!hit) return null;
+    const on = stage.toGlobe(hit);
+    return { lat: MathUtils.radToDeg(Math.asin(on.y)), lon: MathUtils.radToDeg(Math.atan2(-on.z, on.x)) };
+  }
 
   /** What a visitor means who taps the picture. Satellites are small, so the nearest one counts. */
   function pick(x: number, y: number): Picked {
@@ -345,17 +380,13 @@ export function createFilm(onChange: () => void = () => {}) {
       }
     }
     if (line) return { ring: line.ring, at: line.at };
-    const ray = new Raycaster();
-    ray.setFromCamera(new Vector2((x / screen.x) * 2 - 1, 1 - (y / screen.y) * 2), camera);
-    const hit = ray.ray.intersectSphere(new Sphere(CENTRE.clone().negate(), 1), new Vector3());
-    if (!hit) return null;
-    const on = stage!.toGlobe(hit);
-    return { lat: MathUtils.radToDeg(Math.asin(on.y)), lon: MathUtils.radToDeg(Math.atan2(-on.z, on.x)) };
+    return groundAt(x, y);
   }
 
   return {
     draw,
     pick,
+    groundAt,
     isInSpace,
 
     setFleet(next: readonly Berth[]) {
@@ -394,6 +425,7 @@ export function createFilm(onChange: () => void = () => {}) {
       quarter.aim(next);
       town.points.rotation.y = quarter.group.rotation.y;
       space.aim(next, spot, isHomeShown);
+      ground.setHome(isHomeShown ? next.place : null, REGION);
       void build();
     },
 
@@ -415,6 +447,7 @@ export function createFilm(onChange: () => void = () => {}) {
       picture.colorSpace = SRGBColorSpace;
       picture.minFilter = LinearMipmapLinearFilter;
       picture.anisotropy = Math.min(4, anisotropy);
+      ground.setAnisotropy(anisotropy);
       earth = picture;
       sky.uniforms.uEarth.value = picture;
       cities = createCities(new Int16Array(data));
@@ -427,6 +460,7 @@ export function createFilm(onChange: () => void = () => {}) {
     dispose() {
       isDisposed = true;
       earth?.dispose();
+      ground.dispose();
       generalCraft.forEach(release);
       for (const scene of [backdrop, lights, near, far]) release(scene);
       sky.uniforms.uNoise.value.dispose();

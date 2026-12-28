@@ -7,7 +7,6 @@ import { displayValue, fieldName, text } from "./text";
 import { Button, Ltr, Notice, Select, Table } from "./ui";
 
 const KINDS = [
-  { value: "transponders", label: text.nav.transponders },
   { value: "satellites", label: text.nav.satellites },
   { value: "coverage", label: text.nav.coverage },
 ];
@@ -165,10 +164,6 @@ function problemText(problem: NonNullable<PlannedRow["problem"]>): string {
       return text.import.invalid(problem.fields);
     case "repeated":
       return text.import.repeated(problem.line);
-    case "ambiguous":
-      return text.import.ambiguous;
-    case "unknownSatellite":
-      return text.import.unknownSatellite;
     case "noradTaken":
       return text.import.noradTaken(problem.satellite);
   }
