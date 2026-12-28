@@ -40,6 +40,12 @@ export function classOf(orbit: string, [perigee, apogee]: readonly [number, numb
   return [middle < LOW_FROM ? "LLEO" : "LEO", ...tilt].join("/");
 }
 
+/** CelesTrak names the members of some fleets in another way than GCAT names the fleet. */
+const ALIASES: Record<string, RegExp> = { Guowang: /^(guowang|hulianwang|whdw)/i, Kuiper: /^(kuiper|amazon leo)/i };
+export const isMember = (fleet: string, name: string) => ALIASES[fleet]?.test(name) ?? name.toLowerCase().startsWith(fleet.toLowerCase());
+/** Fewer members than this do not speak for their fleet. */
+const ENOUGH = 20;
+
 const middleOf = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
 /** Writes the heights of today over those of the catalogue. Runs after every sync that changes either. */
@@ -50,20 +56,24 @@ export async function measureHeights(db: Db): Promise<number> {
   ]);
   const list = <T>(source: (typeof saved)[number]["source"]) => (saved.find((row) => row.source === source)?.data as T[] | undefined) ?? [];
   const isFresh = ({ line1 }: Listed) => Math.abs(Date.now() - epochOf(line1)) < OLDEST;
-  const single = new Map(list<Listed>("satnogs").filter(isFresh).map(({ id, line2 }) => [id, heightsOf(line2)]));
-  const starlinks = list<string>("starlink").map(unpacked).filter(isFresh).map(({ line2 }) => heightsOf(line2));
+  const packedOnes = [...list<string>("starlink"), ...list<string>("active")].map(unpacked);
+  const elements = [...list<Listed>("satnogs"), ...packedOnes].filter(isFresh).map(({ id, name, line2 }) => ({ id, name, heights: heightsOf(line2) }));
+  const single = new Map(elements.map(({ id, heights }) => [id, heights]));
 
   const measured = rows.flatMap(({ slug, noradId, name, orbit }) => {
-    let heights: readonly [number, number] | undefined = noradId === null ? WORKING_HEIGHTS[name] : single.get(noradId);
-    if (noradId === null && name === "Starlink" && starlinks.length > 0) {
-      heights = [middleOf(starlinks.map(([low]) => low)), middleOf(starlinks.map(([, high]) => high))];
+    let heights: readonly [number, number] | undefined = noradId === null ? undefined : single.get(noradId);
+    if (noradId === null) {
+      const members = elements.filter((one) => isMember(name, one.name)).map((one) => one.heights);
+      if (members.length >= ENOUGH) heights = [middleOf(members.map(([low]) => low)), middleOf(members.map(([, high]) => high))];
     }
-    return heights ? [{ slug, low: heights[0], high: heights[1], orbit: classOf(orbit, heights) }] : [];
+    const from = heights ? "measured" : "published";
+    heights ??= noradId === null ? WORKING_HEIGHTS[name] : undefined;
+    return heights ? [{ slug, low: heights[0], high: heights[1], orbit: classOf(orbit, heights), from }] : [];
   });
   if (measured.length === 0) return 0;
   const field = (name: string) => sql`json_extract(new.value, ${`$.${name}`})`;
   await db.run(sql`
-    UPDATE ${spacecraft} SET perigee_km = ${field("low")}, apogee_km = ${field("high")}, orbit = ${field("orbit")}
+    UPDATE ${spacecraft} SET perigee_km = ${field("low")}, apogee_km = ${field("high")}, orbit = ${field("orbit")}, orbit_from = ${field("from")}
     FROM json_each(${JSON.stringify(measured)}) AS new WHERE ${eq(spacecraft.slug, field("slug"))}`);
   return measured.length;
 }
