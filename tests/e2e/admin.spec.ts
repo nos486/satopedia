@@ -229,7 +229,11 @@ async function syncFrom(files: Record<string, string>) {
 }
 
 test("a sync from files fills the satellite list and reports what is missing", async () => {
-  const { active, geotab, orgs } = gcatFiles([{ norad: 40984, name: "Turksat 4B", lon: "50.02E" }]);
+  const { active, geotab, orgs } = gcatFiles([
+    { norad: 40984, name: "Turksat 4B", lon: "50.02E" },
+    { norad: 20580, name: "Test Telescope", orbit: "LEO/I", category: "AST" },
+    ...Array.from({ length: 100 }, (_, i) => ({ norad: 44000 + i, name: `Starlink-${i + 1}`, orbit: "LEO/I" })),
+  ]);
   await syncFrom({ active, geotab });
   await expect(alert(page)).toContainText("هر سه فایل");
   await syncFrom({ active, geotab, orgs });
@@ -242,6 +246,53 @@ test("a sync from files fills the satellite list and reports what is missing", a
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "دریافت CSV کمبودها" }).click();
   expect(await readFile(await (await download).path(), "utf8")).toContain("turksat-4b,Turksat 4B,Intelsat US,50");
+});
+
+test("satellites of other orbits have a list and pages of their own", async ({ browser, baseURL }) => {
+  const visitor = await (await browser.newContext({ baseURL })).newPage();
+  await visitor.goto("/fa/satellites");
+  await visitor.getByRole("link", { name: "همه نوع ماهواره، در همه مدارها" }).click();
+  await expect(visitor.getByRole("link", { name: /Starlink/ })).toContainText("100 ماهواره");
+  await visitor.getByRole("combobox", { name: "کاربرد" }).selectOption("science");
+  await visitor.getByRole("combobox", { name: "مدار", exact: true }).selectOption("low");
+  await visitor.getByRole("button", { name: "نمایش" }).click();
+  await expect(visitor.getByText("1 مورد", { exact: true })).toBeVisible();
+  await visitor.getByRole("link", { name: /Test Telescope/ }).click();
+  await expect(visitor.getByRole("heading", { level: 1, name: "Test Telescope" })).toBeVisible();
+  await expect(visitor.getByText("مدار پایین زمین")).toBeVisible();
+  await visitor.goto("/en/satellites/starlink-fleet");
+  await expect(visitor.getByText("A fleet of 100 working satellites")).toBeVisible();
+  expect((await visitor.goto("/en/satellites/no-such-satellite"))!.status()).toBe(404);
+  expect((await visitor.request.get("/api/photos/none.jpg")).status()).toBe(404);
+  await visitor.context().close();
+});
+
+test("an admin's own text and picture replace what is shown for a satellite", async ({ browser, baseURL }) => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.goto("/admin/encyclopedia?q=Test+Telescope");
+  await page.getByRole("link", { name: "ویرایش", exact: true }).click();
+  await page.getByLabel("توضیح فارسی").fill("متن آزمایشی من");
+  await page.getByLabel("عکس تازه").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
+  await save();
+  await expect(alert(page)).toContainText("نام عکاس و مجوز");
+  await expect(page.getByLabel("توضیح فارسی")).toHaveValue("متن آزمایشی من");
+  await page.getByLabel("عکاس", { exact: true }).fill("Test Agency");
+  await page.getByLabel("مجوز عکس").fill("CC0");
+  await page.getByLabel("عکس تازه").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("<svg/>") });
+  await save();
+  await expect(alert(page)).toContainText("نیست");
+  await page.getByLabel("عکس تازه").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
+  await save();
+  await expect(page.getByText("ذخیره شد.")).toBeVisible();
+
+  const visitor = await (await browser.newContext({ baseURL })).newPage();
+  await visitor.goto("/fa/satellites/test-telescope");
+  await expect(visitor.getByText("متن آزمایشی من")).toBeVisible();
+  await expect(visitor.getByText("عکس: Test Agency")).toBeVisible();
+  const picture = visitor.getByRole("img", { name: "عکس Test Telescope" });
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  await visitor.context().close();
 });
 
 test("channels and countries come with the site, and an admin's edit shows on the satellite's page", async ({ browser, baseURL }) => {

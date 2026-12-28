@@ -36,7 +36,7 @@ function settle(measured: number, positions: Set<number>): number {
   return position;
 }
 
-export function slugFor(source: GcatSatellite, taken: Set<string>): string {
+export function slugFor(source: Pick<GcatSatellite, "name" | "noradId">, taken: Set<string>): string {
   const plain = source.name
     .normalize("NFKD")
     .toLowerCase()

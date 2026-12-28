@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/d1";
 import handler from "vinext/server/fetch-handler";
 import * as schema from "@/db/schema";
-import { catchUpSources, dailySources, runScheduledSync } from "@/server/sync/run";
+import { catchUpSources, copyPhotos, dailySources, runScheduledSync } from "@/server/sync/run";
 import { CATCH_UP_SCHEDULE, GCAT_SCHEDULE } from "../schedule.config";
 
 export * from "vinext/server/fetch-handler";
@@ -12,10 +12,11 @@ export default {
     const db = drizzle(env.DB, { schema });
     const sources =
       controller.cron === GCAT_SCHEDULE
-        ? (["gcat"] as const)
+        ? (["gcat", "wikimedia"] as const)
         : await (controller.cron === CATCH_UP_SCHEDULE ? catchUpSources : dailySources)(db);
     for (const source of sources) {
       console.log(`${source} sync`, JSON.stringify(await runScheduledSync(db, source)));
     }
+    if (controller.cron === CATCH_UP_SCHEDULE) console.log("photos", await copyPhotos(db));
   },
 } satisfies ExportedHandler<Env>;

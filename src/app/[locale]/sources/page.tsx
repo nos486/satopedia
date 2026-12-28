@@ -14,6 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 const CREDITS = [
   { key: "gcat", name: "GCAT (J. McDowell, planet4589.org/space/gcat)", url: "https://planet4589.org/space/gcat", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" },
   { key: "celestrak", name: "CelesTrak", url: "https://celestrak.org", license: null, licenseUrl: null },
+  { key: "wikimedia", name: "Wikipedia, Wikimedia Commons, Wikidata", url: "https://www.wikimedia.org", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/" },
   { key: "geonames", name: "GeoNames", url: "https://www.geonames.org", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" },
   { key: "iranCities", name: "@code-plate/iran-cities", url: "https://www.npmjs.com/package/@code-plate/iran-cities", license: "MIT", licenseUrl: null },
   { key: "cldr", name: "Unicode CLDR", url: "https://cldr.unicode.org", license: "Unicode License v3", licenseUrl: "https://www.unicode.org/license.txt" },
