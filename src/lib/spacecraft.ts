@@ -15,6 +15,8 @@ export type SpacecraftSummary = {
   operator: string;
   kinds: Kind[];
   layer: Layer | null;
+  /** The id of its system or brand in `GROUPS`. */
+  group: string | null;
   perigeeKm: number | null;
   apogeeKm: number | null;
   inclination: number | null;
@@ -25,7 +27,7 @@ export type SpacecraftSummary = {
 /** One row of /api/spacecraft. The list is long, so names of fields and kinds are not repeated in it. */
 export type PackedSpacecraft = [
   string, string, number | null, string, number[], number, number | null, number | null, number | null,
-  SpacecraftSummary["inclinations"], string | null,
+  SpacecraftSummary["inclinations"], string | null, string | null,
 ];
 
 export const packSpacecraft = (s: SpacecraftSummary): PackedSpacecraft => [
@@ -40,6 +42,7 @@ export const packSpacecraft = (s: SpacecraftSummary): PackedSpacecraft => [
   s.inclination,
   s.inclinations,
   s.nameFa,
+  s.group,
 ];
 
 export const unpackSpacecraft = (row: PackedSpacecraft): SpacecraftSummary => ({
@@ -54,4 +57,5 @@ export const unpackSpacecraft = (row: PackedSpacecraft): SpacecraftSummary => ({
   inclination: row[8],
   inclinations: row[9],
   nameFa: row[10],
+  group: row[11],
 });

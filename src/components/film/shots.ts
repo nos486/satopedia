@@ -216,9 +216,25 @@ export type Spot = {
   size: number;
   /** Its degrees along the belt, or null on another orbit. */
   position: number | null;
+  /** Stays the same while the satellite moves. */
+  id: string;
+  /** Where it flies to, for one that is seen moving over the ground, or null for one that stands still. */
+  heading: Vector3 | null;
 };
-export const spotOnBelt = (position: number): Spot => ({ at: onGlobe(0, position, ORBIT_RADIUS), size: 1, position });
-export const spotAt = (at: Vector3): Spot => ({ at, size: Math.min(1, (at.length() - 1) * 0.55), position: null });
+export const spotOnBelt = (position: number): Spot => ({
+  at: onGlobe(0, position, ORBIT_RADIUS),
+  size: 1,
+  position,
+  id: `belt:${position}`,
+  heading: null,
+});
+export const spotAt = (at: Vector3, id: string, heading: Vector3 | null = null): Spot => ({
+  at,
+  size: Math.min(1, (at.length() - 1) * 0.55),
+  position: null,
+  id,
+  heading,
+});
 
 /** What the globe shows while the visitor looks around. */
 export type Goal = {
@@ -230,6 +246,36 @@ export type Goal = {
 };
 /** How far the visitor turned and moved the camera from there: radians, and a factor for the distance. */
 export type Turned = { yaw: number; pitch: number; zoom: number };
+
+/** How far the camera is above the level of a moving satellite, in radians, and how far beside its path. */
+const CHASE = { above: 0.72, beside: 0.45 };
+/** The farthest that the camera follows from, in Earth radii: the whole orbit of a low satellite fits in the picture. */
+const FARTHEST_CHASE = 5;
+/** As far as the visitor can move away from a view, see `Turned`. */
+const MOST_ZOOM = 2.2;
+
+/**
+ * From behind and above a satellite that flies over the ground, so that the Earth runs through under it.
+ * Farther away, the satellite stays in the middle and the camera sees more and more of its orbit.
+ */
+function chaseView(stage: Stage, { at, size, heading }: Spot & { heading: Vector3 }, widen: number, turned: Turned): View {
+  const outward = at.clone().normalize();
+  const side = heading.clone().cross(outward).normalize();
+  const forward = outward.clone().cross(side);
+  const [above, around] = [MathUtils.clamp(CHASE.above + turned.pitch, 0.05, 1.5), Math.PI + CHASE.beside + turned.yaw];
+  const direction = outward
+    .clone()
+    .multiplyScalar(Math.sin(above))
+    .addScaledVector(forward, Math.cos(above) * Math.cos(around))
+    .addScaledVector(side, Math.cos(above) * Math.sin(around));
+  const close = 2.6 * size * widen ** 0.5;
+  const farther = Math.max(1, FARTHEST_CHASE * at.length() * widen / close) ** (1 / Math.log(MOST_ZOOM));
+  const distance = turned.zoom > 1 ? close * farther ** Math.log(turned.zoom) : close * turned.zoom;
+  const eye = at.clone().addScaledVector(direction, distance);
+  const floor = 1 + (at.length() - 1) * 0.3;
+  if (eye.length() < floor) eye.setLength(floor);
+  return { focus: stage.fromGlobe(at), eye: stage.fromGlobe(eye), up: outward.applyMatrix4(stage.turn), fov: 38 };
+}
 
 /** How near to a point on the ground the camera comes, in Earth radii: about 27 km. */
 const CLOSEST = 0.0043;
@@ -285,9 +331,9 @@ export const isOverGround = ({ satellite, isClose, reach }: Goal) => !(isClose &
 
 /** How far the visitor can zoom from the start of a view, and how much slower the ground passes when it is near. */
 export function reachOfZoom(aspect: number, goal: Goal) {
-  if (!isOverGround(goal)) return { nearest: 0.18, farthest: 2.2, paceAt: () => 1 };
+  if (!isOverGround(goal)) return { nearest: 0.18, farthest: MOST_ZOOM, paceAt: () => 1 };
   const height = startOf(aspect, goal).distance - 1;
-  return { nearest: CLOSEST / height, farthest: 2.2, paceAt: (zoom: number) => Math.min(1, 0.17 * height * zoom) };
+  return { nearest: CLOSEST / height, farthest: MOST_ZOOM, paceAt: (zoom: number) => Math.min(1, 0.17 * height * zoom) };
 }
 
 /** The turn, from the start of a view, that brings the camera over a place. */
@@ -301,6 +347,10 @@ export function turnTo(aspect: number, goal: Goal, place: Point): Pick<Turned, "
  * satellite itself with the Earth behind it.
  */
 export function exploreView(stage: Stage, aspect: number, goal: Goal, turned: Turned): View {
+  const { satellite } = goal;
+  if (goal.isClose && satellite?.heading) {
+    return chaseView(stage, { ...satellite, heading: satellite.heading }, Math.max(1, 1 / aspect), turned);
+  }
   const { focus, direction, distance, floor } = startOf(aspect, goal);
   const start = latLonOf(direction);
   if (isOverGround(goal)) {

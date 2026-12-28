@@ -265,9 +265,9 @@ test("satellites of other orbits have a list and pages of their own", async ({ b
   await expect(visitor.getByText(/^100 satellites ·/)).toBeVisible();
   await expect(visitor.getByText(/100\W* satellites at/)).toBeVisible();
   const fleet = await (await visitor.request.get("/api/satellites/starlink-fleet")).json();
-  expect(fleet).toMatchObject({ members: 100, kinds: ["telecom", "internet"], layer: "low", orbitalPosition: null, coverage: [] });
+  expect(fleet).toMatchObject({ members: 100, kinds: ["telecom", "internet"], group: "starlink", layer: "low", orbitalPosition: null, coverage: [] });
   const others = ((await (await visitor.request.get("/api/spacecraft")).json()) as PackedSpacecraft[]).map(unpackSpacecraft);
-  expect(others.find((s) => s.slug === "test-telescope")).toMatchObject({ kinds: ["science"], layer: "low", members: null });
+  expect(others.find((s) => s.slug === "test-telescope")).toMatchObject({ kinds: ["science"], layer: "low", group: null, members: null });
   expect((await visitor.request.get("/api/satellites/no-such-satellite")).status()).toBe(404);
   expect((await visitor.goto("/en/satellites/no-such-satellite"))!.status()).toBe(404);
   expect((await visitor.request.get("/api/photos/none.jpg")).status()).toBe(404);

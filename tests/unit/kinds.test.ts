@@ -31,7 +31,7 @@ test("orbit classes are in layers", () => {
 
 test("a packed row can be read back", () => {
   const starlink: SpacecraftSummary = {
-    slug: "starlink-fleet", name: "Starlink", nameFa: null, members: 9000, operator: "SpaceX", kinds: ["telecom", "internet"],
+    slug: "starlink-fleet", name: "Starlink", nameFa: null, group: "starlink", members: 9000, operator: "SpaceX", kinds: ["telecom", "internet"],
     layer: "lowest", perigeeKm: 540, apogeeKm: 550, inclination: null, inclinations: [[53, 6200], [43, 2100]],
   };
   for (const row of [starlink, { ...starlink, kinds: [], layer: null, inclinations: null }]) {

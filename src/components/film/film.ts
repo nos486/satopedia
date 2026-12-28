@@ -26,7 +26,8 @@ import { createNeighbourhood } from "./neighbourhood";
 import { onRing, reachOf, type Ring, type RingLayer } from "./rings";
 import { altitudeKm, METRE, placeLandmark, type Spot, type Stage, type View } from "./shots";
 import { createSky } from "./sky";
-import { createSpace, SWING, type Berth, type Dot, type Show } from "./space";
+import type { Line } from "./layers";
+import { createSpace, SWING, type Berth, type Show } from "./space";
 
 const between = (value: number, low: number, high: number) => MathUtils.smoothstep(value, low, high);
 const SPACE_KM = 150;
@@ -73,8 +74,8 @@ export type Labels = {
   marked: Vector2 | null;
 };
 
-/** `at` is a point on the axes of the globe. */
-export type Picked = { position: number; at: Vector3 } | { ring: Ring; at: Vector3 } | { dot: Dot; at: Vector3 } | { lat: number; lon: number } | null;
+/** `at` is a point on the axes of the globe, and `dot` the number of a satellite among those with a real place. */
+export type Picked = { position: number; at: Vector3 } | { ring: Ring; at: Vector3 } | { dot: number; at: Vector3 } | { lat: number; lon: number } | null;
 
 /** Frees what the graphics card holds for a part of the scene. */
 function release(root: Object3D) {
@@ -111,9 +112,8 @@ export function createFilm(onChange: () => void = () => {}) {
   let heroAt: number | null = null;
   let heroSize = 1;
   let rings: readonly Ring[] = [];
-  let dots: readonly Dot[] = [];
   /** The point that the short information about a satellite stands beside. */
-  let marked: Vector3 | null = null;
+  let marked: { at: Vector3; dot: number | null } | null = null;
   let berths: readonly Berth[] = [];
   let reach: Partial<Record<RingLayer, number>> = {};
   let cities: ReturnType<typeof createCities> | null = null;
@@ -174,8 +174,11 @@ export function createFilm(onChange: () => void = () => {}) {
     onChange();
   }
 
-  /** `motion` is the time in seconds for what moves by itself: cars, clouds and the wave. */
-  function draw(renderer: WebGLRenderer, { view, show, offset }: Frame, motion: number): Labels {
+  /**
+   * `motion` is the time in seconds for what moves by itself: cars, clouds and the wave. `moment` is when the
+   * satellites are where they are shown.
+   */
+  function draw(renderer: WebGLRenderer, { view, show, offset }: Frame, motion: number, moment: number): Labels {
     renderer.getSize(screen);
     renderer.getDrawingBufferSize(drawing);
     const pixel = drawing.y / screen.y;
@@ -245,7 +248,7 @@ export function createFilm(onChange: () => void = () => {}) {
     function drawSpace() {
       const shown = between(Math.log10(height), 2.2, 3.5);
       // Closer than the ground below, or the Earth would not hide the satellites behind it.
-      lens(Math.min(0.05, altitude * 0.3), 120);
+      lens(Math.min(0.05, altitude * 0.3, distance * 0.3), 120);
       eyeOnGlobe.copy(stage!.toGlobe(view.eye));
       if (cities) {
         cities.uniforms.uScale.value = pixel;
@@ -259,7 +262,9 @@ export function createFilm(onChange: () => void = () => {}) {
       space.home.position.setLength(1 + Math.min(0.002, altitude * 0.02));
       const groundShown = isClose * between(height, GROUND_KM, 3);
       hasPictures = ground.update(camera, space.globe.matrixWorld, drawing.y, groundShown, isMap ? SHARPEST : REGION);
-      space.show(show, heroAt, motion, pixel, drawing);
+      space.show(show, heroAt, motion, moment, pixel, drawing);
+      // The words beside a satellite go with it.
+      if (marked && marked.dot !== null) space.dots.each((index, at) => index === marked!.dot && marked!.at.copy(at));
       renderer.clearDepth();
       renderer.render(far, camera);
     }
@@ -303,7 +308,7 @@ export function createFilm(onChange: () => void = () => {}) {
         height < 3 && landmark.children.length > 0
           ? place(landmark.position.clone().add(new Vector3(0, building.height * landmark.scale.y, 0)))
           : null,
-      marked: isFar && marked && !isBehindEarth(eyeOnGlobe, marked) ? place(stage!.fromGlobe(marked)) : null,
+      marked: isFar && marked && !isBehindEarth(eyeOnGlobe, marked.at) ? place(stage!.fromGlobe(marked.at)) : null,
       home: isFar && !isHomeHidden ? place(new Vector3()) : null,
       satellite: isFar && show.hero > 0.5 ? place(space.target.clone().addScaledVector(stage!.north, 0.66 * heroSize * show.hero)) : null,
     };
@@ -340,13 +345,14 @@ export function createFilm(onChange: () => void = () => {}) {
   /** What a visitor means who taps the picture. Satellites are small, so the nearest one counts. */
   function pick(x: number, y: number): Picked {
     if (!isInSpace()) return null;
-    let closest: { dot: Dot; away: number } | null = null;
-    for (const dot of dots) {
-      const at = isBehindEarth(eyeOnGlobe, dot.at) ? null : place(stage!.fromGlobe(dot.at));
+    let closest: { dot: number; at: Vector3 } | null = null;
+    let least = 14;
+    space.dots.each((dot, there) => {
+      const at = isBehindEarth(eyeOnGlobe, there) ? null : place(stage!.fromGlobe(there));
       const away = at ? Math.hypot(at.x - x, at.y - y) : Infinity;
-      if (away < (closest?.away ?? 14)) closest = { dot, away };
-    }
-    if (closest) return { dot: closest.dot, at: closest.dot.at.clone() };
+      if (away < least) [closest, least] = [{ dot, at: there.clone() }, away];
+    });
+    if (closest) return closest;
     let nearest: { position: number; away: number } | null = null;
     for (const { position } of berths) {
       const point = inOrbit(position);
@@ -394,13 +400,15 @@ export function createFilm(onChange: () => void = () => {}) {
       space.setRings(next);
     },
 
-    setDots(next: readonly Dot[]) {
-      dots = next;
-      space.setDots(next);
-    },
+    dots: space.dots,
+    setOrbits: (lines: readonly Line[], at: number) => space.setOrbits(lines, at),
+    setGround: (line: Line | null) => space.setGround(line),
+    /** Moves the large satellite on. */
+    follow: (spot: Spot) => space.follow(stage!, spot),
 
-    mark(at: Vector3 | null) {
-      marked = at;
+    /** Follows a point, or a satellite that moves. */
+    mark(at: Vector3 | null, dot: number | null = null) {
+      marked = at && { at: at.clone(), dot };
     },
 
     /**

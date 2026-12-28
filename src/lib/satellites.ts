@@ -1,6 +1,7 @@
 import { formatPosition } from "./format";
 import type { Kind, Layer } from "./kinds";
 import { normalize } from "./search";
+import type { OrbitTrust, PositionTrust, ServiceTrust } from "./trust";
 import type { coverage, satellites, spacecraft } from "@/db/schema";
 
 type Row = typeof satellites.$inferSelect;
@@ -13,6 +14,8 @@ export type SatelliteSummary = Pick<
   /** Empty when no source says what it is for. */
   kinds: Kind[];
   layer: Layer;
+  /** The id of its system or brand in `GROUPS`. */
+  group: string | null;
 };
 
 /** Everything the site knows about one satellite or fleet, of the ring or of another orbit. */
@@ -42,9 +45,14 @@ export type SatelliteDetails = Pick<
   > & {
     kinds: Kind[];
     layer: Layer | null;
-    /** The position, status and confidence of a satellite of the ring; null for the others. */
+    group: string | null;
+    /** The position and confidence of a satellite of the ring; null for the others. A fleet has no status. */
     orbitalPosition: number | null;
     status: Row["status"] | null;
+    /** How sure it is; see trust.ts. */
+    trust: { service: ServiceTrust; position: PositionTrust | null; orbit: OrbitTrust | null };
+    /** What a source says about whether it works. */
+    service: { en: string; fa: string; source: string } | null;
     confidence: Row["confidence"] | null;
     /** Where it was last measured to be, if CelesTrak has it. */
     measured: { longitude: number; inclination: number; date: string } | null;

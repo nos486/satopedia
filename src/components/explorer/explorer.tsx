@@ -5,32 +5,37 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import type { Vector3 } from "three";
 import { getPathname, Link } from "@/i18n/navigation";
 import { formatAltitude, formatPosition, isolate, localName } from "@/lib/format";
-import { KINDS, LAYER_KM, LAYERS, type Kind, type Layer } from "@/lib/kinds";
+import { groupOf, GROUPS } from "@/lib/groups";
+import { KINDS, LAYER_KM, LAYERS, type Layer } from "@/lib/kinds";
 import { look } from "@/lib/look";
 import { groupByPosition, wrapLongitude, type SatelliteDetails } from "@/lib/satellites";
 import { modelFor } from "@/models/catalog";
 import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
-import { useSkyData } from "@/state/sky";
 import { useSpacecraft } from "@/state/spacecraft";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
 import { TIMES } from "../film/chapters";
 import type { Labels, Picked } from "../film/film";
 import type { Command, SceneHandle } from "../film/film-scene";
-import { faint, layerReach, onRing, ringsOf } from "../film/rings";
+import { faint, onRing, outermost, ringsOf } from "../film/rings";
 import type { Berth } from "../film/space";
 import { FlatBelt } from "../globe/flat-belt";
+import { nameOfGroup } from "../kind-layer-filter";
 import { LAYER_COLORS } from "../layer-colors";
 import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
 import { corner, Icon, Menu } from "./corner";
-import { find, NO_FILTER, type Filter } from "./find";
+import { find, NO_FILTER, passes, refined, type Filter } from "./find";
 import { Hint, type HintItem } from "./hint";
+import type { Watched } from "./swarm-watcher";
 import { useDetails } from "./use-details";
 
 const Scene = lazy(() => import("../film/film-scene"));
 const Finder = lazy(() => import("./finder"));
 const Dossier = lazy(() => import("./dossier"));
+const SwarmWatcher = lazy(() => import("./swarm-watcher"));
+const Overhead = lazy(() => import("./live").then(({ Overhead }) => ({ default: Overhead })));
+const Flight = lazy(() => import("./live").then(({ Flight }) => ({ default: Flight })));
 const SkyView = lazy(() => import("../sky/sky-view"));
 
 const kilometres = (km: number) => km.toLocaleString("en");
@@ -57,6 +62,9 @@ const INTRO: Command = { view: "film", chapter: "home" };
 const SPACE: Command = { view: "explore" };
 const ROOF: Command = { view: "film", chapter: "home", isHeld: true };
 const SIGNAL: Command = { view: "film", chapter: "signal", isHeld: false };
+/** How many times faster the satellites can move, so that a turn around the Earth takes a minute and a half. */
+const FAST = 60;
+const NONE = new Uint8Array();
 const CENTRED = { x: 0, y: 0 };
 
 const never = () => () => {};
@@ -100,8 +108,9 @@ type Hinted = {
   slugs: readonly string[];
   /** In place of `slugs`, for a satellite that is only one of a page, or has none. */
   only: HintItem | null;
- 
   at: Vector3;
+  /** Its number in the swarm, for one that moves. */
+  dot: number | null;
   isPinned: boolean;
 };
 
@@ -124,15 +133,20 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const asked = new URLSearchParams(useQuery());
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const slug = chosen === undefined ? (opened?.slug ?? asked.get("sat")) : chosen;
+  /** One satellite by its catalogue number, such as a single Starlink, whose page is that of the fleet. */
+  const askedId = asked.get("n") === null ? NaN : Number(asked.get("n"));
+  const [chosenId, setChosenId] = useState<number | null | undefined>(undefined);
+  const id = chosenId === undefined ? (Number.isInteger(askedId) ? askedId : null) : chosenId;
   const [changed, setChanged] = useState<Filter | null>(null);
   const askedKind = KINDS.find((kind) => kind === asked.get("kind")) ?? null;
   const askedLayer = LAYERS.find((layer) => layer === asked.get("layer")) ?? null;
+  const askedGroup = GROUPS.find(({ id }) => id === asked.get("group"))?.id ?? null;
   const askedQuery = asked.get("q") ?? "";
-  const filter = useMemo<Filter>(() => changed ?? { ...NO_FILTER, query: askedQuery, kind: askedKind, layer: askedLayer }, [changed, askedQuery, askedKind, askedLayer]);
+  const filter = useMemo<Filter>(() => changed ?? { ...NO_FILTER, query: askedQuery, kind: askedKind, layer: askedLayer, group: askedGroup }, [changed, askedQuery, askedKind, askedLayer, askedGroup]);
 
   const [command, setCommand] = useState<Command | null>(null);
   const place = useSavedPlace();
-  const skipsIntro = reducedMotion || start !== "space" || slug !== null || askedKind !== null || askedLayer !== null;
+  const skipsIntro = reducedMotion || start !== "space" || slug !== null || id !== null || askedKind !== null || askedLayer !== null || askedGroup !== null;
   const now = command ?? (start === "eye" && place ? ROOF : skipsIntro ? SPACE : INTRO);
   const isInSpace = now.view === "explore";
   const isOnRoof = now === ROOF;
@@ -145,7 +159,10 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const others = useSpacecraft(!saves || command !== null || start === "list");
   const satellites = useMemo(() => (list.state === "ready" ? list.satellites : []), [list]);
   const spacecraft = useMemo(() => (others.state === "ready" ? others.spacecraft : []), [others]);
-  const found = useMemo(() => find(satellites, spacecraft, filter, place), [satellites, spacecraft, filter, place]);
+  const [watched, setWatched] = useState<Watched | null>(null);
+  const swarm = watched?.swarm ?? null;
+  const overhead = useMemo(() => new Set(watched?.above?.flatMap(({ index }) => watched.swarm.slugs[index] ?? [])), [watched]);
+  const found = useMemo(() => find(satellites, spacecraft, filter, place, overhead), [satellites, spacecraft, filter, place, overhead]);
   const satellite = satellites.find((s) => s.slug === slug) ?? null;
   const details = useDetails(slug, opened);
   const full = typeof details === "object" ? details : null;
@@ -158,11 +175,37 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const [emptyPosition, setEmptyPosition] = useState<number | null>(null);
   const position = satellite?.orbitalPosition ?? full?.orbitalPosition ?? emptyPosition;
 
+  const member = useMemo(() => {
+    if (!swarm) return null;
+    const index = id !== null ? swarm.indexOf(id) : craft?.members === null ? swarm.slugs.indexOf(craft.slug) : -1;
+    return index < 0 ? null : index;
+  }, [swarm, id, craft]);
+  /** With the page of a fleet open, the scene is about that fleet alone. */
+  const fleet = craft && craft.members !== null && member === null ? craft : null;
+  const isFiltered = filter.kind !== null || filter.layer !== null || filter.group !== null || filter.query.trim() !== "";
+  const isWhole = filter.group !== null || fleet !== null;
+  /** What the scene shows of the other orbits. */
+  const subjects = useMemo(() => (fleet ? [fleet] : found.others), [fleet, found.others]);
+  const total = subjects.reduce((sum, { members }) => sum + (members ?? 1), 0);
+  const slugs = useMemo(() => new Set(subjects.map((one) => one.slug)), [subjects]);
+  const hasQuery = filter.query.trim() !== "" || filter.onlyUp;
+  const shown = useMemo(() => {
+    if (!swarm) return NONE;
+    return Uint8Array.from({ length: swarm.count }, (_, index) => {
+      const [name, own] = [swarm.names[index]!, swarm.slugs[index]!];
+      if (fleet || hasQuery) return Number(own !== null && slugs.has(own));
+      const about = { name, kinds: swarm.kinds[index]!, layer: swarm.layers[index]! };
+      return Number(passes({ ...about, group: filter.group && groupOf(about) }, filter));
+    });
+  }, [swarm, fleet, hasQuery, slugs, filter]);
+  const known = useMemo(() => shown.reduce((sum, one) => sum + one, 0), [shown]);
+
   const rings = useMemo(() => {
-    const everyone = ringsOf(found.others);
-    if (!craft) return everyone;
-    return [...faint(everyone), ...ringsOf([craft])];
-  }, [found.others, craft]);
+    // Real orbits take the place of the lines that only stand for them.
+    const everyone = isWhole && known * 2 >= total ? [] : ringsOf(subjects);
+    if (!craft || fleet) return everyone;
+    return member === null ? [...faint(everyone), ...ringsOf([craft])] : faint(everyone);
+  }, [subjects, isWhole, known, total, craft, fleet, member]);
   const [isPatient, setIsPatient] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setIsPatient(false), PATIENCE);
@@ -171,17 +214,18 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const hasList = list.state !== "loading" || !isPatient;
 
   const berths = useMemo<Berth[]>(() => {
-    const shown = isInSpace ? found.groups : groupByPosition(satellites).map((group) => ({ ...group, isUp: true }));
+    const shown = fleet && isInSpace ? [] : isInSpace ? found.groups : groupByPosition(satellites).map((group) => ({ ...group, isUp: true }));
     const all = shown.map((group) => ({ position: group.position, count: group.satellites.length, isUp: group.isUp }));
     // The chosen one stays, whatever the filter says.
     if (position !== null && !all.some((berth) => berth.position === position)) all.push({ position, count: 1, isUp: true });
     return all;
-  }, [found.groups, satellites, position, isInSpace]);
-  const spot = useMemo<{ position: number | null; at: [number, number, number]; slug: string | null } | null>(() => {
-    if (position !== null) return { position, at: [0, 0, 0], slug: null };
-    const own = craft && ringsOf([craft])[0];
-    return own ? { position: null, at: onRing(own, 0.1), slug: craft!.members === null ? craft!.slug : null } : null;
-  }, [position, craft]);
+  }, [found.groups, satellites, position, isInSpace, fleet]);
+  const spot = useMemo<{ position: number | null; at: [number, number, number]; member: number | null } | null>(() => {
+    if (position !== null) return { position, at: [0, 0, 0], member: null };
+    if (member !== null) return { position: null, at: [0, 2, 0], member };
+    const own = craft && !fleet && ringsOf([craft])[0];
+    return own ? { position: null, at: onRing(own, 0.1), member: null } : null;
+  }, [position, craft, fleet, member]);
   const isUp = place !== null && position !== null && look(place.lat, place.lon, position).elevation > 0;
   const model = useMemo(() => {
     if (full) return modelFor(full);
@@ -189,16 +233,11 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     const nameEn = satellite?.nameEn ?? craft?.name;
     return nameEn ? modelFor({ nameEn, purpose: satellite?.purpose ?? null, manufacturer: null }) : null;
   }, [full, satellite, craft]);
-  const isShown = useCallback(
-    ({ kinds, layer }: { kinds: readonly Kind[]; layer: Layer | null }) =>
-      (filter.kind === null || kinds.includes(filter.kind)) && (filter.layer === null || layer === filter.layer),
-    [filter.kind, filter.layer],
-  );
-  const [isPlaced, setIsPlaced] = useState(false);
-  const sky = useSkyData();
-  const hasPlaces = sky.state === "ready" && Object.keys(sky.data.pages).length > 0;
-  const reach = useMemo(() => (filter.layer && filter.layer !== "geostationary" ? layerReach(rings, filter.layer) : null), [rings, filter.layer]);
+  const isBeltShown = !fleet && (found.groups.length > 0 || !isFiltered);
+  // Without the belt the camera comes as close as the orbits that are left allow.
+  const reach = useMemo(() => (isBeltShown ? null : outermost(subjects)), [isBeltShown, subjects]);
 
+  const [isFast, setIsFast] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [isFinderOpen, setIsFinderOpen] = useState(start === "list");
@@ -219,7 +258,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const names = useRef<Partial<Record<keyof Labels["layers"] | "home" | "landmark" | "vertical" | "horizontal", HTMLElement | null>>>({});
   const hintBox = useRef<HTMLDivElement>(null);
   const makers = useRef<HTMLParagraphElement>(null);
-  const isFileOpen = slug !== null && (satellite !== null || craft !== null || full !== null);
+  const isFileOpen = member !== null || (slug !== null && (satellite !== null || craft !== null || full !== null));
 
   const [offset, setOffset] = useState(CENTRED);
   useEffect(() => {
@@ -233,8 +272,8 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
 
   // The address follows what is open, so that a link or the other language shows the same.
   const write = useCallback(
-    (nextSlug: string | null, { kind, layer }: Filter) => {
-      const query = new URLSearchParams({ ...(kind && { kind }), ...(layer && { layer }) });
+    (nextSlug: string | null, { kind, layer, group }: Filter, nextId: number | null = null) => {
+      const query = new URLSearchParams({ ...(kind && { kind }), ...(group && { group }), ...(layer && { layer }), ...(nextId !== null && { n: `${nextId}` }) });
       const path = getPathname({ locale, href: nextSlug ? `/satellites/${nextSlug}` : "/" });
       window.history.replaceState(null, "", query.size > 0 ? `${path}?${query}` : path);
     },
@@ -269,37 +308,51 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     [isInSpace, isIntro],
   );
 
+  const momentOf = useCallback(() => scene.current?.moment() ?? Date.now(), []);
   const hiding = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(hiding.current), []);
   const hint = useCallback((next: Hinted | null) => {
     clearTimeout(hiding.current);
     setHinted(next);
-    scene.current?.mark(next?.at ?? null);
+    scene.current?.mark(next?.at ?? null, next?.dot);
   }, []);
   const hideSoon = () => {
     clearTimeout(hiding.current);
     if (!hinted?.isPinned) hiding.current = setTimeout(() => hint(null), REACHABLE);
   };
 
-  function select(next: string | null) {
-      hint(null);
-      setChosen(next);
-      setEmptyPosition(null);
-      if (now.view === "film" && !isOnRoof) setCommand(SPACE);
-      if (next && isNarrow()) setIsFinderOpen(false);
-      write(next, filter);
+  function select(next: string | null, nextId: number | null = null) {
+    // A satellite with a page of its own needs no number in the address.
+    const isMember = nextId !== null && (next === null || spacecraft.find((s) => s.slug === next)?.members != null);
+    hint(null);
+    setChosen(next);
+    setChosenId(isMember ? nextId : null);
+    setEmptyPosition(null);
+    if (next === null && nextId === null) setIsFast(false);
+    if (now.view === "film" && !isOnRoof) setCommand(SPACE);
+    if ((next !== null || nextId !== null) && isNarrow()) setIsFinderOpen(false);
+    write(next, filter, isMember ? nextId : null);
   }
 
   function changeFilter(change: Partial<Filter>) {
-    const next = { ...filter, ...change };
+    const next = refined(filter, change, satellites, spacecraft);
     setChanged(next);
     if (isIntro) setCommand(SPACE);
     hint(null);
-    write(slug, next);
+    // What was chosen before does not stay among what it is no part of.
+    const flown = member === null ? null : { name: swarm!.names[member]!, kinds: swarm!.kinds[member]!, layer: swarm!.layers[member]! };
+    const one = flown ? { ...flown, group: groupOf(flown) } : (craft ?? satellite);
+    const isLeft = one !== null && passes(one, next);
+    if (!isLeft) {
+      setChosen(null);
+      setChosenId(null);
+      setEmptyPosition(null);
+    }
+    write(isLeft ? slug : null, next, isLeft ? id : null);
   }
 
   function showLayer(layer: Layer) {
-    if (slug) select(null);
+    if (isFileOpen) select(null);
     changeFilter({ layer: filter.layer === layer ? null : layer });
   }
 
@@ -312,37 +365,38 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
   const slugsAt = (picked: Picked) => {
     if (!picked || !("at" in picked)) return null;
     if ("ring" in picked) return picked.ring.slugs;
-    if ("dot" in picked) return picked.dot.slug ? [picked.dot.slug] : [];
+    if ("dot" in picked) return [];
     return found.groups.find((group) => group.position === picked.position)?.satellites.map((s) => s.slug) ?? (slug ? [slug] : []);
   };
   const onlyAt = (picked: Picked): HintItem | null => {
-    if (!picked || !("dot" in picked)) return null;
-    const { name, slug: page, kinds } = picked.dot;
-    return { slug: page, name, about: [...kinds.map((kind) => kindName(kind)), t("rightNow")].join(" · ") };
+    if (!picked || !("dot" in picked) || !swarm) return null;
+    const [name, page, kinds] = [swarm.names[picked.dot]!, swarm.slugs[picked.dot]!, swarm.kinds[picked.dot]!];
+    return { slug: page, id: swarm.ids[picked.dot]!, name, about: [...kinds.map((kind) => kindName(kind)), t("rightNow")].join(" · ") };
   };
+  const dotAt = (picked: Picked) => (picked && "dot" in picked ? picked.dot : null);
   function pick(picked: Picked) {
     const slugs = slugsAt(picked);
-    if (slugs && picked && "at" in picked) hint({ slugs, only: onlyAt(picked), at: picked.at, isPinned: true });
+    if (slugs && picked && "at" in picked) hint({ slugs, only: onlyAt(picked), at: picked.at, dot: dotAt(picked), isPinned: true });
     else if (hinted) hint(null);
     else if (picked && "lat" in picked && isInSpace && !isFileOpen) void placeAt(picked.lat, picked.lon, 120).then(setPlace);
   }
   function hover(picked: Picked) {
     if (hinted?.isPinned) return;
     const slugs = slugsAt(picked);
-    if (slugs && picked && "at" in picked) hint({ slugs, only: onlyAt(picked), at: picked.at, isPinned: false });
+    if (slugs && picked && "at" in picked) hint({ slugs, only: onlyAt(picked), at: picked.at, dot: dotAt(picked), isPinned: false });
     else if (hinted) hideSoon();
   }
 
   const about = (one: string): HintItem[] => {
     const onBelt = satellites.find((s) => s.slug === one);
     if (onBelt) {
-      return [{ slug: one, name: localName(onBelt, locale), about: [isolate(formatPosition(wrapLongitude(onBelt.orbitalPosition))), ...onBelt.kinds.map((kind) => kindName(kind))].join(" · ") }];
+      return [{ slug: one, id: null, name: localName(onBelt, locale), about: [isolate(formatPosition(wrapLongitude(onBelt.orbitalPosition))), ...onBelt.kinds.map((kind) => kindName(kind))].join(" · ") }];
     }
     const other = spacecraft.find((s) => s.slug === one);
     if (!other) return [];
     const height = other.perigeeKm === null ? [] : [isolate(formatAltitude(other.perigeeKm))];
     const members = other.members === null ? [] : [t("members", { count: other.members.toLocaleString("en") })];
-    return [{ slug: one, name: (locale === "fa" && other.nameFa) || other.name, about: [...members, ...height, ...other.kinds.map((kind) => kindName(kind))].join(" · ") }];
+    return [{ slug: one, id: null, name: (locale === "fa" && other.nameFa) || other.name, about: [...members, ...height, ...other.kinds.map((kind) => kindName(kind))].join(" · ") }];
   };
 
   const canFly = isLive && isReady && !reducedMotion;
@@ -368,11 +422,12 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
     setSkyIs("fading");
     timers.current = [setTimeout(() => setSkyIs("away"), FADING)];
     setCommand(SPACE);
-    write(slug, filter);
+    write(slug, filter, id);
   }
 
   const message = list.state === "loading" || others.state === "loading" ? t("loading") : list.state === "failed" || others.state === "failed" ? t("failed") : null;
-  const active = [filter.kind && kindName(filter.kind), filter.layer && layerName(filter.layer)].filter(Boolean).join("، ");
+  const isMember = member !== null && (id !== null || !slug);
+  const active = [filter.group ? nameOfGroup(filter.group, locale) : filter.kind && kindName(filter.kind), filter.layer && layerName(filter.layer)].filter(Boolean).join("، ");
   const label = "pointer-events-none absolute top-0 left-0 rounded-sm bg-night/80 px-2 text-sm font-bold whitespace-nowrap opacity-0";
   const still = isInSpace ? "orbit" : now.view === "film" && now.chapter === "signal" ? "signal" : "home";
 
@@ -403,7 +458,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
                 spot={spot}
                 isUp={isUp}
                 rings={rings}
-                isBeltShown={filter.layer === null || filter.layer === "geostationary"}
+                isBeltShown={isBeltShown}
                 reach={reach}
                 craft={model?.id ?? null}
                 command={now}
@@ -412,13 +467,15 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
                 isInstant={reducedMotion}
                 onReady={() => setIsReady(true)}
                 onTick={tick}
-                onPlaced={setIsPlaced}
-                isShown={isShown}
+                swarm={swarm}
+                shown={shown}
+                hasOrbits={isWhole}
+                speed={isFast ? FAST : 1}
                 onPick={pick}
                 onHover={hover}
                 onOpen={() => {
-                  const first = hinted?.slugs[0];
-                  if (first) select(first);
+                  if (hinted?.only) select(hinted.only.slug, hinted.only.id);
+                  else if (hinted?.slugs[0]) select(hinted.slugs[0]);
                 }}
                 onGrab={() => setCommand(SPACE)}
               />
@@ -452,7 +509,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
       {place && skyNow !== "away" && (
         <div className={`absolute inset-0 transition-opacity duration-600 ${skyNow === "fading" ? "opacity-0" : "starting:opacity-0"}`} inert={skyNow === "fading"}>
           <Suspense fallback={null}>
-            <SkyView place={place} selected={slug} onSelect={select} kind={filter.kind} layer={filter.layer} />
+            <SkyView place={place} selected={slug} onSelect={select} kind={filter.kind} layer={filter.layer} group={filter.group} />
           </Suspense>
         </div>
       )}
@@ -466,6 +523,10 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
           onLeave={hideSoon}
         />
       )}
+
+      <Suspense fallback={null}>
+        {(isInSpace || isOnRoof) && wants3d && <SwarmWatcher place={place} onChange={setWatched} />}
+      </Suspense>
 
       <header className="pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[1fr_minmax(0,22rem)_1fr] items-center gap-2 bg-linear-to-b from-night/85 to-transparent px-3 py-2 max-sm:grid-cols-[minmax(0,1fr)_auto] sm:px-4">
         <Link href="/" className="pointer-events-auto w-fit py-2 text-lg font-bold max-sm:hidden">
@@ -516,6 +577,13 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
               satellites={satellites}
               spacecraft={spacecraft}
               message={message}
+              overhead={
+                (isFiltered || fleet) && (
+                  <Suspense fallback={null}>
+                    <Overhead watched={watched} shown={shown} total={Math.max(total, known)} onSelect={select} />
+                  </Suspense>
+                )
+              }
               onSelect={select}
               onPosition={showPosition}
             />
@@ -531,12 +599,27 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
         >
           <CloseButton label={t("close")} onClose={() => select(null)} />
           <h2 className="text-2xl leading-snug font-bold">
-            <bdi>{full ? localName(full, locale) : satellite ? localName(satellite, locale) : (locale === "fa" && craft!.nameFa) || craft!.name}</bdi>
+            <bdi>{isMember ? swarm!.names[member!] : full ? localName(full, locale) : satellite ? localName(satellite, locale) : (locale === "fa" && craft?.nameFa) || craft?.name}</bdi>
           </h2>
-          <p className="mt-1 text-muted">{about(slug!)[0]?.about}</p>
-          {craft && isLive && isInSpace && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t(isPlaced ? "wasHere" : "notHere")}</p>}
+          <p className="mt-1 text-muted">
+            {isMember && slug && `${locale === "fa" && craft?.nameFa ? craft.nameFa : (craft?.name ?? "")} · `}
+            {slug ? about(slug)[0]?.about : swarm!.kinds[member!]!.map((kind) => kindName(kind)).join(" · ")}
+          </p>
+          {member !== null && swarm && (
+            <Suspense fallback={null}>
+              <Flight swarm={swarm} index={member} above={watched?.above ?? null} moment={momentOf} isFast={isFast} onFast={isLive && !reducedMotion ? setIsFast : null} />
+            </Suspense>
+          )}
+          {fleet && (
+            <div className="mt-4">
+              <Suspense fallback={null}>
+                <Overhead watched={watched} shown={shown} total={total} onSelect={select} />
+              </Suspense>
+            </div>
+          )}
+          {craft && !fleet && member === null && isLive && isInSpace && <p className="mt-3 border-s-2 border-line ps-3 text-sm text-muted">{t("notHere")}</p>}
           <div className="mt-5">
-            {full ? (
+            {!slug ? null : full ? (
               <Suspense fallback={<p className="text-muted">{t("loading")}</p>}>
                 <Dossier
                   details={full}
@@ -595,7 +678,7 @@ export function Explorer({ title, menu, start = "space", opened = null }: Props)
         </p>
       )}
       {isInSpace && !isFileOpen && (
-        <p className={`pointer-events-none absolute right-3 bottom-7 max-w-56 rounded-sm bg-night/60 px-2 py-1 text-xs text-muted sm:right-4 max-lg:hidden`}>{hasPlaces && t("dots")} {t("note")}</p>
+        <p className={`pointer-events-none absolute right-3 bottom-7 max-w-56 rounded-sm bg-night/60 px-2 py-1 text-xs text-muted sm:right-4 max-lg:hidden`}>{known > 0 && t("dots")} {t("note")}</p>
       )}
     </div>
   );

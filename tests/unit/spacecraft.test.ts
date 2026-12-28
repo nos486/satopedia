@@ -1,11 +1,11 @@
-import { eq, isNotNull } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { articles, auditLog, photos, satellites, spacecraft, syncRuns } from "@/db/schema";
 import { clearData } from "@/server/catalogue";
 import { dumpDatabase } from "@/server/backup";
 import { revertEntries } from "@/server/changes";
 import { getContent, pictureType, saveContent, savePhoto } from "@/server/content";
-import { catchUpSources, continueArticles, copyPhotos, dailySources, runSync, userAgent } from "@/server/sync/run";
+import { catchUpSources, continueArticles, copyPhotos, dailySources, runScheduledSync, runSync, userAgent } from "@/server/sync/run";
 import { SourceError } from "@/server/sync/source-error";
 import { familyOf } from "@/server/sync/spacecraft";
 import { contentFields } from "@/server/validation";
@@ -49,6 +49,11 @@ test("other orbits are kept apart from the geostationary list, with large fleets
   expect(starlink).toMatchObject({ noradId: null, members: 100, launchDate: "2019-05-24", lastLaunchDate: "2023-05-24" });
   expect(starlink!.inclinations).toHaveLength(1);
   expect(starlink!.inclinations![0]![1]).toBe(100);
+});
+
+test("the modules of a station are not satellites of their own", async () => {
+  await sync([{ norad: 25544, name: "Zarya", orbit: "LLEO/I", category: "SS" }, { norad: 26400, name: "Zvezda", orbit: "LLEO/I", category: "SS" }]);
+  expect((await t.db.select().from(spacecraft)).map((row) => row.name)).toEqual(["International Space Station"]);
 });
 
 test("a renamed satellite keeps its address, and one that is gone disappears", async () => {
@@ -132,17 +137,19 @@ test("reading goes on where a refusal stopped it, and a new look-up keeps what w
   expect(planArticles(await readItemsOf(), hubble, complete)).toEqual(complete.filter((row) => row.subject === "norad:20580"));
 });
 
-test("articles wait for the list of satellites, and a failure is tried once more after an hour", async () => {
+test("articles wait for the list of satellites, and a failure is tried again every hour for a while", async () => {
   expect(await catchUpSources(t.db)).not.toContain("wikimedia");
   await sync();
   expect(await catchUpSources(t.db)).toContain("wikimedia");
-  await runSync(t.db, "u", "wikimedia", undefined, never);
-  expect(await catchUpSources(t.db)).not.toContain("wikimedia");
-  await t.db.update(syncRuns).set({ startedAt: Date.now() - 61 * 60_000 }).where(eq(syncRuns.source, "wikimedia"));
-  expect(await catchUpSources(t.db)).toContain("wikimedia");
-  await runSync(t.db, "u", "wikimedia", undefined, never);
-  await t.db.update(syncRuns).set({ startedAt: Date.now() - 61 * 60_000 }).where(eq(syncRuns.source, "wikimedia"));
-  expect(await catchUpSources(t.db)).not.toContain("wikimedia");
+  const anHourLater = () =>
+    t.db.update(syncRuns).set({ startedAt: sql`${syncRuns.startedAt} - ${61 * 60_000}` }).where(eq(syncRuns.source, "wikimedia"));
+  for (let failures = 1; failures <= 8; failures++) {
+    expect(await runScheduledSync(t.db, "wikimedia", never)).toMatchObject({ ok: false });
+    expect(await catchUpSources(t.db)).not.toContain("wikimedia");
+    await anHourLater();
+    expect((await catchUpSources(t.db)).includes("wikimedia")).toBe(failures < 8);
+  }
+  expect(await runScheduledSync(t.db, "wikimedia", never)).toBeNull();
   expect(await dailySources(t.db)).toContain("wikimedia");
 });
 
