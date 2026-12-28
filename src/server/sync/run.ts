@@ -12,9 +12,9 @@ import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
 import { planCatalogue } from "./plan";
 import { readStation, readVisual, STATION_URL, VISUAL_URL } from "./sky";
-import { readSpacecraft } from "./spacecraft";
+import { CATALOGUE_VERSION, readSpacecraft } from "./spacecraft";
 import { SourceError } from "./source-error";
-import { readArticles } from "./wikimedia";
+import { fillArticles, planArticles, readItems, WIKIDATA_URL } from "./wikimedia";
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
@@ -147,7 +147,7 @@ async function syncGcat(db: Db, userId: string, files: GcatFiles) {
     db.delete(reviewItems).where(isOneOf(reviewItems.id, open)),
     ...insertStatements(db, reviewItems, reviews.map((item) => ({ ...item, dismissed: false, updatedAt }))),
   ]);
-  return { ...counts, others: await syncSpacecraft(db, files) };
+  return { ...counts, others: await syncSpacecraft(db, files), version: CATALOGUE_VERSION };
 }
 
 /** Inserts many rows in few statements: D1 allows 100 parameters each, and JSON is one. */
@@ -180,9 +180,24 @@ async function syncWikimedia(db: Db, fetcher: Fetcher) {
     ...row,
     subject: subjectOf(row),
   }));
-  const { articles: rows, read } = await readArticles(fetcher, subjects);
+  const items = readItems(await fetcher(WIKIDATA_URL));
+  if (items.length === 0) throw new SourceError("tooFew", "0");
+  const rows = planArticles(items, subjects, await db.select().from(articles));
   await db.batch([db.delete(articles), ...insertAsJson(db, articles, rows)]);
-  return { read, articles: rows.length, photos: rows.filter((row) => row.photo).length };
+  return { read: items.length, articles: rows.length, photos: rows.filter((row) => row.photo).length };
+}
+
+/** Wikimedia allows 10 requests a minute to clients that give no contact. */
+const WIKIMEDIA_PACE = { requests: 40, pauseMs: 7_000 };
+
+/** Reads more of the articles that Wikidata pointed to. A refusal ends it until the next run, ten minutes later. */
+export async function continueArticles(db: Db, fetcher: Fetcher = fetchText, pace = WIKIMEDIA_PACE): Promise<void> {
+  try {
+    console.log("articles", await fillArticles(db, fetcher, pace));
+  } catch (cause) {
+    if (!(cause instanceof SourceError)) throw cause;
+    console.warn("articles stopped", cause.message);
+  }
 }
 
 const PHOTOS_PER_RUN = 40;
@@ -198,17 +213,23 @@ const fetchPhoto: PhotoFetcher = async (url) => {
 };
 
 /** Copies some of the pictures that are still missing. Many short runs spare Wikimedia's servers. */
-export async function copyPhotos(db: Db, fetcher: PhotoFetcher = fetchPhoto): Promise<number> {
+export async function copyPhotos(db: Db, fetcher: PhotoFetcher = fetchPhoto, pauseMs = 1_500): Promise<number> {
   const missing = await db
     .selectDistinct({ name: articles.photo, url: articles.photoUrl })
     .from(articles)
-    .where(and(isNotNull(articles.photo), notExists(db.select().from(photos).where(eq(photos.name, articles.photo)))))
+    .where(and(isNotNull(articles.photoUrl), notExists(db.select().from(photos).where(eq(photos.name, articles.photo)))))
     .orderBy(sql`random()`) // so that one that keeps failing does not hold up the others
     .limit(PHOTOS_PER_RUN);
   let copied = 0;
   for (const { name, url } of missing) {
     if (!name || !url) continue;
-    const photo = new URL(url).hostname === "upload.wikimedia.org" ? await fetcher(url) : "refused";
+    const isCommons = new URL(url).hostname === "upload.wikimedia.org";
+    const photo = await (isCommons ? fetcher(url) : Promise.resolve("refused" as const)).catch((cause: unknown) => {
+      console.warn("photos stopped", cause instanceof Error ? cause.message : cause);
+      return null;
+    });
+    if (!photo) break; // the next run goes on from here
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
     const usable = photo !== "refused" && /^image\/(jpeg|png|webp)$/.test(photo.type) && photo.data.length <= PHOTO_BYTES;
     await db
       .insert(photos)
@@ -244,8 +265,12 @@ async function syncVisual(db: Db, text: string) {
 }
 
 const isLoaded = (run: SyncRun) => run.counts?.version === COVERAGE_VERSION;
-/** Whether a run already knew the satellites of every orbit. */
-const hasEveryOrbit = (run: SyncRun) => run.counts?.others !== undefined;
+/** Whether a run made the list of every orbit the way this version of the site does. */
+const hasEveryOrbit = (run: SyncRun) => run.counts?.version === CATALOGUE_VERSION;
+const RETRY_PAUSE = 60 * MINUTE;
+/** One more try an hour after a failure. After a second one the daily run takes over. */
+const mayRetry = (runs: SyncRun[]) =>
+  runs[0]?.status !== "failed" || (runs[1]?.status !== "failed" && runs[0].startedAt < Date.now() - RETRY_PAUSE);
 
 /** Articles are looked up for the satellites that GCAT listed, so its list comes first. */
 const lacksArticles = (gcat: SyncRun[], wikimedia: SyncRun[]) =>
@@ -268,7 +293,7 @@ export async function dailySources(db: Db): Promise<SyncSource[]> {
   ];
 }
 
-/** What a fresh deploy still lacks. A source that failed waits for the daily run instead of being asked every ten minutes. */
+/** What a fresh deploy still lacks. A source that failed is not asked again every ten minutes. */
 export async function catchUpSources(db: Db): Promise<SyncSource[]> {
   const [published, gcat, celestrak, wikimedia, station, visual] = await Promise.all([
     lastRuns(db, "published", 5),
@@ -280,11 +305,11 @@ export async function catchUpSources(db: Db): Promise<SyncSource[]> {
   ]);
   return [
     ...(published.some(isLoaded) ? [] : (["published"] as const)),
-    ...(gcat.some(hasEveryOrbit) || gcat[0]?.status === "failed" ? [] : (["gcat"] as const)),
+    ...(gcat.some(hasEveryOrbit) || !mayRetry(gcat) ? [] : (["gcat"] as const)),
     ...(celestrak.length > 0 ? [] : (["celestrak"] as const)),
     ...(station.length > 0 ? [] : (["station"] as const)),
     ...(visual.length > 0 ? [] : (["visual"] as const)),
-    ...(lacksArticles(gcat, wikimedia) && wikimedia.length === 0 ? (["wikimedia"] as const) : []),
+    ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia) ? (["wikimedia"] as const) : []),
   ];
 }
 
