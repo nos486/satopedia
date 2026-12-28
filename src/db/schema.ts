@@ -229,6 +229,12 @@ export const photos = sqliteTable("photos", {
   data: blob("data", { mode: "buffer" }),
 });
 
+/** What the sky page needs of one source, as the source last gave it: the space station's path, or orbital elements. */
+export const skyOrbits = sqliteTable("sky_orbits", {
+  source: text("source", { enum: ["station", "visual"] }).primaryKey(),
+  data: text("data", { mode: "json" }).$type<unknown>().notNull(),
+});
+
 /** What a sync found but must not decide by itself. A dismissed item stays, so that it is not asked again. */
 export const reviewItems = sqliteTable("review_items", {
   id: text("id").primaryKey(), // kind and subject, so that a repeated sync finds its own item

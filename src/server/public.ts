@@ -3,11 +3,12 @@ import { and, asc, eq, like, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getDb } from "@/db";
-import { articles, content, coverage, orbits, photos, satellites, spacecraft } from "@/db/schema";
+import { articles, content, coverage, orbits, photos, satellites, skyOrbits, spacecraft } from "@/db/schema";
 import { isAtPosition } from "@/lib/coverage";
 import { ORBIT_GROUPS, orbitGroups, type OrbitGroup } from "@/lib/spacecraft";
 import type { SatelliteSummary } from "@/lib/satellites";
-import type { Satellite } from "./changes";
+import { STATION_ID, type SkyData, type StationPath } from "@/lib/sky/passers";
+import { isOneOf, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
 
 /**
@@ -200,4 +201,19 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
       countries: countries.map((row) => row.country!),
       hasOthers: others[0]!.count > 0,
     };
+  });
+
+/** The orbits of the satellites that cross the sky, with their pages on this site. */
+export const readSky = () =>
+  read<SkyData>(async () => {
+    const db = getDb();
+    const saved = new Map((await db.select().from(skyOrbits)).map(({ source, data }) => [source, data]));
+    const station = (saved.get("station") as StationPath | undefined) ?? null;
+    const others = (saved.get("visual") as SkyData["others"] | undefined) ?? [];
+    const ids = [...new Set([STATION_ID, ...others.map((elements) => Number(elements.NORAD_CAT_ID))])];
+    const rows = await db
+      .select({ noradId: spacecraft.noradId, slug: spacecraft.slug, purpose: spacecraft.purpose })
+      .from(spacecraft)
+      .where(isOneOf(spacecraft.noradId, ids));
+    return { station, others, pages: Object.fromEntries(rows.map(({ noradId, ...page }) => [noradId, page])) };
   });

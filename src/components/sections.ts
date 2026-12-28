@@ -1,4 +1,5 @@
 export const sections = [
+  { key: "sky", href: "/sky" },
   { key: "satellites", href: "/satellites" },
   { key: "polarization", href: "/lab/polarization" },
   { key: "learn", href: "/learn" },

@@ -36,7 +36,7 @@ export function createLabels(holder: HTMLElement) {
           const element = document.createElement("bdi");
           element.className = `absolute top-0 left-0 block whitespace-nowrap text-sm leading-6 ${TONES[label.tone]}`;
           element.textContent = label.text;
-          holder.append(element);
+          holder.appendChild(element);
           entry = { element, width: element.offsetWidth, look };
           shown.set(label.key, entry);
         }

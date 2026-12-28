@@ -8,6 +8,8 @@ export type SkyData = {
   station: StationPath | null;
   /** Orbital elements with the names of the CCSDS message that CelesTrak sends. */
   others: OMMJsonObject[];
+  /** The pages of these satellites on this site, by catalogue number. */
+  pages: Record<string, { slug: string; purpose: string | null }>;
 };
 
 export const STATION_ID = 25544;
@@ -75,7 +77,7 @@ export type Track = {
   seenAt: (frame: Frame, place: Point) => Vec | null;
 };
 
-export function tracksFrom({ station, others }: SkyData): Track[] {
+export function tracksFrom({ station, others }: Pick<SkyData, "station" | "others">): Track[] {
   const tracks: Track[] = [];
   if (station) {
     tracks.push({

@@ -6,6 +6,7 @@
   },
   "nav": {
     "label": "Site sections",
+    "sky": "My sky",
     "satellites": "Satellites",
     "polarization": "Signal lab",
     "learn": "Lessons"
@@ -44,6 +45,10 @@
     "horizontal": "Horizontal wave (H)"
   },
   "sections": {
+    "sky": {
+      "title": "The sky through your eyes",
+      "description": "The satellites, planets and stars over your city right now, and which of them you can see."
+    },
     "satellites": {
       "title": "Satellites",
       "description": "Satellites by position, band and operator, with the facts about each one."
@@ -345,7 +350,9 @@
       "naturalEarth": "Coastlines and borders on the globe, public domain.",
       "nasa": "Elevation map of the Earth, public domain.",
       "vazirmatn": "The typeface of this site.",
-      "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it."
+      "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
+      "iss": "The path of the International Space Station, public domain.",
+      "stars": "The places of the stars and the lines of the constellations, from the XHIP catalogue."
     },
     "rowsTitle": "Sources of the satellite entries",
     "rowsIntro": "The source of each satellite is also given on its own page."
@@ -413,5 +420,163 @@
     "photoFrom": "from Wikimedia Commons",
     "none": "No description of this satellite was found.",
     "photoSource": "photo source"
+  },
+  "sky": {
+    "title": "The sky through your eyes",
+    "intro": "What is passing over your city right now.",
+    "sceneLabel": "The sky over {place}. Drag or use the arrow keys to turn, + and - to move closer and back.",
+    "example": "Tehran, until you choose your city",
+    "changeCity": "Change city",
+    "done": "Done",
+    "mode": "What to show",
+    "modes": {
+      "drawn": "Everything",
+      "eye": "Only my eyes"
+    },
+    "eyeNote": {
+      "day": "It is day. The eye finds only the Sun and sometimes the Moon.",
+      "twilight": "It is not fully dark yet. Only the brightest lights are out.",
+      "night": "This is what you see from a large city under a clear sky.",
+      "satellites": "{count, plural, =0 {No satellite can be seen with the eye right now.} one {One satellite can be seen with the eye right now.} other {# satellites can be seen with the eye right now.}}"
+    },
+    "layers": {
+      "label": "Show or hide",
+      "belt": "Fixed satellites",
+      "passers": "Passing satellites",
+      "stars": "Stars",
+      "names": "Names"
+    },
+    "time": {
+      "label": "Time",
+      "slider": "Up to 24 hours ahead",
+      "live": "Now",
+      "tonight": "Go to tonight",
+      "fast": "Fast",
+      "normal": "Normal speed",
+      "deviceClock": "your device's clock"
+    },
+    "phone": {
+      "start": "Hold your phone up to the sky",
+      "stop": "Stop following the phone",
+      "failed": "This phone does not tell the site where it points. Turn with your finger instead.",
+      "hint": "If the direction is a little off, move the phone in a figure of eight a few times."
+    },
+    "hint": "Drag to look around, tap any light to move closer",
+    "close": "Close",
+    "page": "This satellite's page",
+    "height": "Height above the horizon",
+    "direction": "Direction",
+    "distance": "Distance from you",
+    "brightness": "Estimated brightness",
+    "magnitude": "magnitude {value}",
+    "enlarged": "The model is drawn far larger than it would look.",
+    "kinds": {
+      "belt": "Fixed satellite, position {position}",
+      "rocket": "The last stage of a rocket, left in orbit",
+      "satellite": "Passing satellite",
+      "station": "Crewed space station",
+      "telescope": "Space telescope",
+      "planet": "Planet",
+      "moon": "The Moon, {lit} lit"
+    },
+    "alsoHere": "At the same point",
+    "status": {
+      "belt": "The eye cannot see it: it is about 36,000 km away and very faint. Its place in the sky is real.",
+      "visible": "You can see it with your eyes if the sky is clear: a steady light that moves smoothly and does not blink.",
+      "low": "It is bright enough, but so close to the horizon that buildings hide it.",
+      "inShadow": "The eye cannot see it: it is in the Earth's shadow, where no sunlight reaches it.",
+      "brightSky": "The eye cannot see it: the sky is still too bright.",
+      "below": "It is below the horizon now.",
+      "worldVisible": "You can see it with your eyes now if the sky is clear.",
+      "worldDay": "It is above the horizon, but lost in the bright sky.",
+      "worldBelow": "It is below the horizon now."
+    },
+    "nextPass": "Next pass you can see with your eyes: {time}",
+    "nowTitle": "Over {place} now",
+    "nowEmpty": "None of the satellites whose orbits we have is above the horizon now.",
+    "nowNote": "These are the bright satellites on CelesTrak's list and the space station, not every satellite that passes over you.",
+    "nowStationOnly": "For now we only have the path of the space station. Other passing satellites appear once CelesTrak answers.",
+    "loading": "Loading the paths of the satellites…",
+    "failed": "The paths of passing satellites could not be loaded. The fixed satellites, the Moon, the planets and the stars are right without them.",
+    "beltCount": "{count, plural, =0 {No fixed satellite is above the horizon here.} one {One position with fixed satellites is above the horizon.} other {# positions with fixed satellites are above the horizon.}}",
+    "badge": {
+      "visible": "Visible to the eye",
+      "low": "Near the horizon",
+      "inShadow": "In the Earth's shadow",
+      "brightSky": "Sky too bright",
+      "below": "Below the horizon"
+    },
+    "passesTitle": "When should I look up?",
+    "passesIntro": "At these times, from {place} and under a clear sky, you can see it without a telescope.",
+    "passesNone": "No pass can be seen with the eye in the next three days.",
+    "passesLoading": "Working out the passes…",
+    "passFromTo": "From the {from} to the {to}",
+    "passHighest": "up to {height} above the horizon",
+    "minutes": "{count, plural, one {# minute} other {# minutes}}",
+    "watch": "Watch it now",
+    "truthTitle": "What is real here, and what is drawn?",
+    "truth": {
+      "real": "The places of the stars, the Moon, the planets and the satellites are worked out for your city and time.",
+      "drawn": "The buildings, the Milky Way, the colour of the sky and the size of the models are drawn. The Moon is three times too large.",
+      "weather": "We do not know your weather. The sky is always drawn clear.",
+      "privacy": "Your city stays in this browser, and everything is worked out there."
+    },
+    "mapLabel": "Map of the sky: the middle is straight above you, and the edge of the circle is the horizon.",
+    "planets": {
+      "mercury": "Mercury",
+      "venus": "Venus",
+      "mars": "Mars",
+      "jupiter": "Jupiter",
+      "saturn": "Saturn",
+      "moon": "Moon"
+    },
+    "famous": {
+      "iss": "International Space Station",
+      "tiangong": "Tiangong space station",
+      "hubble": "Hubble Space Telescope"
+    },
+    "stars": {
+      "sirius": "Sirius",
+      "canopus": "Canopus",
+      "arcturus": "Arcturus",
+      "vega": "Vega",
+      "capella": "Capella",
+      "rigel": "Rigel",
+      "procyon": "Procyon",
+      "betelgeuse": "Betelgeuse",
+      "altair": "Altair",
+      "aldebaran": "Aldebaran",
+      "spica": "Spica",
+      "antares": "Antares",
+      "pollux": "Pollux",
+      "fomalhaut": "Fomalhaut",
+      "deneb": "Deneb",
+      "regulus": "Regulus",
+      "polaris": "Polaris",
+      "achernar": "Achernar",
+      "acrux": "Acrux"
+    },
+    "figures": {
+      "orion": "Orion",
+      "ursaMajor": "Great Bear",
+      "cassiopeia": "Cassiopeia",
+      "cygnus": "Swan",
+      "leo": "Lion",
+      "taurus": "Bull",
+      "gemini": "Twins",
+      "scorpius": "Scorpion",
+      "pegasus": "Pegasus",
+      "perseus": "Perseus",
+      "andromeda": "Andromeda",
+      "lyra": "Lyre",
+      "aquila": "Eagle",
+      "bootes": "Herdsman",
+      "virgo": "Virgin",
+      "sagittarius": "Archer",
+      "canisMajor": "Great Dog",
+      "auriga": "Charioteer",
+      "centaurus": "Centaur",
+      "crux": "Southern Cross"
+    }
   }
 }

@@ -45,6 +45,12 @@ const NUMBERS = [
 ] as const;
 const COLUMNS = ["OBJECT_NAME", "OBJECT_ID", "EPOCH", ...NUMBERS] as const;
 
+/** Tells an uploaded file of low orbits from CelesTrak's list of geosynchronous ones, which turn once a day. */
+export function isVisualFile(text: string): boolean {
+  const [head = "", first = ""] = text.split(/\r?\n/, 2);
+  return Number(first.split(",")[head.split(",").indexOf("MEAN_MOTION")]) > 1.5;
+}
+
 /** Reads CelesTrak's CSV and keeps only what the calculation of the orbit needs. */
 export function readVisual(text: string): OMMJsonObject[] {
   let rows: Record<string, string>[];
