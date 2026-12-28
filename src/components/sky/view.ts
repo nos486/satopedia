@@ -56,7 +56,9 @@ export type Settings = {
   /** No movement that the visitor did not ask for. */
   still: boolean;
   /** Where the details card is, so that the model stands beside it. */
-  card: "left" | "right" | "bottom";
+  card: "top" | "bottom";
+  /** Where the part of the picture that no panel covers has its middle, from -1 on the left to 1. */
+  middle: number;
   loadModel: (target: Target) => Promise<Group> | null;
   text: {
     wind: (azimuth: number) => string;
@@ -428,15 +430,16 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         [eye.yaw, eye.pitch, eye.fov] = [drive.azimuth, drive.elevation, drive.fov];
         // From here on it goes by itself, to the usual height unless it follows something.
         [aim.yaw, aim.pitch, aim.fov] = [drive.azimuth, restingPitch(), wideView()];
-        [eye.shiftX, eye.shiftY] = [0, 0];
         age = 5;
       }
       eye.yaw += drive ? 0 : turnBetween(eye.yaw, aim.yaw) * jump;
       eye.pitch += drive ? 0 : (aim.pitch - eye.pitch) * jump;
       eye.fov += drive ? 0 : (aim.fov - eye.fov) * jump;
-      const [shiftX, shiftY] = !target ? [0, 0] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
-      eye.shiftX += drive ? 0 : (shiftX - eye.shiftX) * jump;
-      eye.shiftY += drive ? 0 : (shiftY - eye.shiftY) * jump;
+      // The other camera looks straight ahead. It takes over before the picture of this one has faded.
+      const [shiftX, shiftY] = drive ? [0, 0] : [settings.middle, !target ? 0 : settings.card === "bottom" ? 0.12 : -0.1];
+      const slide = drive && !still ? closer(delta, 9) : jump;
+      eye.shiftX += (shiftX - eye.shiftX) * slide;
+      eye.shiftY += (shiftY - eye.shiftY) * slide;
       const shift = (one: PerspectiveCamera) => {
         one.aspect = screen.x / screen.y;
         one.updateProjectionMatrix();

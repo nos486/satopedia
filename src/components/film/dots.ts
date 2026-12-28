@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, Sphere, Vector3 } from "three";
 import type { Layer } from "@/lib/kinds";
 import { ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
 import type { Vec } from "@/lib/sky/directions";
@@ -62,6 +62,8 @@ export function createDots() {
     }),
   );
   points.frustumCulled = false;
+  // Satellites without a place now have no number here, so three.js must not measure how far they reach.
+  points.geometry.boundingSphere = new Sphere(new Vector3(), 2 * ORBIT_RADIUS);
   points.visible = false;
   let places: Step | null = null;
   let shown = new Uint8Array();

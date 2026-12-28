@@ -638,6 +638,7 @@
     "heights": "Terrain Tiles",
     "note": "The heights and tilts of the lines are real, and each line stands for several satellites. The satellites are drawn far larger than they are.",
     "notHere": "The height and tilt of this orbit are real, but the place of the satellite on it is an example, not where it is right now.",
+    "notHereNow": "The place of the satellite on this orbit is an example, not where it is right now. The orbit itself may have changed since the launch.",
     "rightNow": "where it is right now",
     "dots": "The bright points are where satellites with a known orbit are right now.",
     "neighbours": "Others at",
