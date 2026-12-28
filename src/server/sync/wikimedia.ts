@@ -1,4 +1,6 @@
-import type { articles } from "@/db/schema";
+import { and, eq, isNotNull, isNull, like, notLike } from "drizzle-orm";
+import type { Db } from "@/db";
+import { articles } from "@/db/schema";
 import { nameKey } from "./identity";
 import type { Fetcher } from "./run";
 import { SourceError } from "./source-error";
@@ -7,7 +9,7 @@ export type Article = typeof articles.$inferSelect;
 /** Something that may have an article: a satellite, or a fleet by its name. */
 export type Subject = { subject: string; name: string; noradId: number | null; cosparId: string | null };
 
-type Item = { cospar: string; norad: number | null; image: string | null; en: string | null; fa: string | null };
+export type Item = { cospar: string; norad: number | null; image: string | null; en: string | null; fa: string | null };
 
 const QUERY = `SELECT ?cospar ?norad ?image ?en ?fa WHERE {
   ?item wdt:P247 ?cospar.
@@ -25,8 +27,8 @@ const FLEET_ARTICLES: Record<string, string> = {
   OneWeb: "Eutelsat OneWeb",
   Kuiper: "Project Kuiper",
   Qianfan: "Qianfan",
+  Guowang: "Guowang",
   Flock: "Planet Labs",
-  Lemur: "Spire Global",
 };
 
 const TEXT_LIMIT = 1500;
@@ -108,113 +110,180 @@ type Page = {
   imageinfo?: { thumburl?: string; descriptionurl: string; extmetadata?: Record<string, { value: string } | undefined> }[];
 };
 
-/** Asks a wiki about many titles, a few at a time, and gives each title its page. */
+/** Asks a wiki about some titles in one request, and gives each title its page. */
 async function readPages(
   fetcher: Fetcher,
   host: string,
   titles: string[],
-  perRequest: number,
   parameters: Record<string, string>,
 ): Promise<Map<string, Page>> {
-  const pages = new Map<string, Page>();
-  for (let i = 0; i < titles.length; i += perRequest) {
-    const asked = titles.slice(i, i + perRequest);
-    const search = new URLSearchParams({
-      action: "query",
-      format: "json",
-      formatversion: "2",
-      ...parameters,
-      titles: asked.join("|"),
-    });
-    type Renamed = { from: string; to: string }[];
-    const { query } = parse<{ query?: { pages?: Page[]; normalized?: Renamed; redirects?: Renamed } }>(
-      await fetcher(`https://${host}/w/api.php?${search}`),
-      host,
-    );
-    if (!query?.pages) throw new SourceError("format", host);
-    const found = new Map(query.pages.map((page) => [page.title, page]));
-    const renamed = new Map([...(query.normalized ?? []), ...(query.redirects ?? [])].map(({ from, to }) => [from, to]));
-    for (const title of asked) {
+  const search = new URLSearchParams({
+    action: "query",
+    format: "json",
+    formatversion: "2",
+    ...parameters,
+    titles: titles.join("|"),
+  });
+  type Renamed = { from: string; to: string }[];
+  const { query } = parse<{ query?: { pages?: Page[]; normalized?: Renamed; redirects?: Renamed } }>(
+    await fetcher(`https://${host}/w/api.php?${search}`),
+    host,
+  );
+  if (!query?.pages) throw new SourceError("format", host);
+  const byTitle = new Map(query.pages.map((page) => [page.title, page]));
+  const renamed = new Map([...(query.normalized ?? []), ...(query.redirects ?? [])].map(({ from, to }) => [from, to]));
+  return new Map(
+    titles.flatMap((title) => {
       let current = title;
       for (let step = 0; step < 3 && renamed.has(current); step++) current = renamed.get(current)!;
-      const page = found.get(current);
-      if (page && !page.missing) pages.set(title, page);
-    }
-  }
-  return pages;
+      const page = byTitle.get(current);
+      return page && !page.missing ? [[title, page] as const] : [];
+    }),
+  );
 }
 
-const unique = (values: (string | null | undefined)[]) => [...new Set(values.filter((value) => value != null))];
+const blank = (subject: string): Article => ({
+  subject,
+  titleEn: null,
+  textEn: null,
+  titleFa: null,
+  textFa: null,
+  photo: null,
+  photoUrl: null,
+  photoPage: null,
+  photoCredit: null,
+  photoLicence: null,
+  photoLicenceUrl: null,
+});
 
-/** The introduction of each subject's Wikipedia articles, and its picture when the licence allows reuse. */
-export async function readArticles(fetcher: Fetcher, subjects: Subject[]): Promise<{ articles: Article[]; read: number }> {
-  const items = readItems(await fetcher(WIKIDATA_URL));
-  if (items.length === 0) throw new SourceError("tooFew", "0");
+/**
+ * Which articles and picture belong to each subject, from one answer of Wikidata. What was already read
+ * stays. A title without a text, or a picture without an address, is still to be read by `fillArticles`.
+ */
+export function planArticles(items: Item[], subjects: Subject[], saved: Article[]): Article[] {
   const byCospar = Map.groupBy(items, (item) => item.cospar);
-
-  type Wanted = { subject: Subject; item: Pick<Item, "en" | "fa" | "image"> };
-  const wanted = subjects.flatMap((subject): Wanted[] => {
-    const fleet = subject.noradId === null ? FLEET_ARTICLES[subject.name] : undefined;
-    if (fleet) return [{ subject, item: { en: fleet, fa: null, image: null } }];
+  const known = new Map(saved.map((row) => [row.subject, row]));
+  return subjects.flatMap((subject): Article[] => {
+    const before = known.get(subject.subject) ?? blank(subject.subject);
+    if (subject.noradId === null) {
+      const title = FLEET_ARTICLES[subject.name];
+      if (!title) return [];
+      return [before.titleEn === title ? before : { ...blank(subject.subject), titleEn: title }];
+    }
     const item = subject.cosparId ? itemFor(subject, byCospar.get(subject.cosparId) ?? []) : null;
-    return item ? [{ subject, item }] : [];
-  });
-
-  const introduction = { prop: "extracts", exintro: "1", explaintext: "1", exlimit: "max", redirects: "1" };
-  const isFleet = (subject: Subject) => subject.noradId === null;
-  const single = wanted.filter(({ subject }) => !isFleet(subject));
-  const english = await readPages(fetcher, "en.wikipedia.org", unique(single.map(({ item }) => item.en)), 20, introduction);
-  const fleets = await readPages(
-    fetcher,
-    "en.wikipedia.org",
-    unique(wanted.filter(({ subject }) => isFleet(subject)).map(({ item }) => item.en)),
-    20,
-    { ...introduction, prop: "extracts|pageimages|langlinks", piprop: "name", lllang: "fa", lllimit: "max" },
-  );
-  for (const [title, page] of fleets) english.set(title, page);
-  const completed = wanted.map(({ subject, item }) => {
-    const page = isFleet(subject) && item.en ? fleets.get(item.en) : undefined;
-    return {
-      subject,
-      en: item.en,
-      fa: item.fa ?? page?.langlinks?.[0]?.title ?? null,
-      image: item.image ?? page?.pageimage?.replaceAll("_", " ") ?? null,
+    if (!item) return [];
+    const picture = {
+      photo: before.photo,
+      photoUrl: before.photoUrl,
+      photoPage: before.photoPage,
+      photoCredit: before.photoCredit,
+      photoLicence: before.photoLicence,
+      photoLicenceUrl: before.photoLicenceUrl,
     };
+    return [
+      {
+        ...blank(subject.subject),
+        titleEn: item.en,
+        textEn: item.en === before.titleEn ? before.textEn : null,
+        titleFa: item.fa,
+        textFa: item.fa === before.titleFa ? before.textFa : null,
+        photo: item.image,
+        ...(item.image === before.photo && picture),
+      },
+    ];
   });
-  const persian = await readPages(fetcher, "fa.wikipedia.org", unique(completed.map(({ fa }) => fa)), 10, introduction);
-  const pictures = await readPages(
-    fetcher,
-    "commons.wikimedia.org",
-    unique(completed.map(({ image }) => image && `File:${image}`)),
-    25,
-    {
-      prop: "imageinfo",
-      iiprop: "url|extmetadata",
-      iiurlwidth: String(THUMBNAIL_WIDTH),
-      iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl",
-    },
-  );
+}
 
-  const articles = completed.flatMap(({ subject, en, fa, image }): Article[] => {
-    const page = en ? english.get(en) : undefined;
-    const faPage = fa ? persian.get(fa) : undefined;
-    const picture = image ? pictures.get(`File:${image}`)?.imageinfo?.[0] : undefined;
+const INTRODUCTION = { prop: "extracts", exintro: "1", explaintext: "1", exlimit: "max", redirects: "1" };
+const PICTURE = {
+  prop: "imageinfo",
+  iiprop: "url|extmetadata",
+  iiurlwidth: String(THUMBNAIL_WIDTH),
+  iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl",
+};
+
+/** Reads what `missing` lacks for the titles in `column`. Fleets have no Wikidata item, so their article names the rest. */
+type Step = {
+  host: string;
+  column: "titleEn" | "titleFa" | "photo";
+  missing: "textEn" | "textFa" | "photoUrl";
+  fleets?: boolean;
+  perRequest: number;
+};
+const STEPS: Step[] = [
+  { host: "en.wikipedia.org", column: "titleEn", missing: "textEn", fleets: true, perRequest: 20 },
+  { host: "en.wikipedia.org", column: "titleEn", missing: "textEn", fleets: false, perRequest: 20 },
+  { host: "fa.wikipedia.org", column: "titleFa", missing: "textFa", perRequest: 10 },
+  { host: "commons.wikimedia.org", column: "photo", missing: "photoUrl", perRequest: 25 },
+];
+
+/** What one answer says about a title. A title that leads nowhere is removed, so that it is not asked again. */
+function found(step: Step, page: Page | undefined): Partial<Article> {
+  if (step.column === "photo") {
+    const picture = page?.imageinfo?.[0];
     const licence = plainText(picture?.extmetadata?.LicenseShortName?.value ?? "");
-    const usable = picture?.thumburl && FREE_LICENCE.test(licence) ? picture : undefined;
-    const article: Article = {
-      subject: subject.subject,
-      titleEn: page?.extract ? page.title : null,
-      textEn: page?.extract ? shorten(page.extract) : null,
-      titleFa: faPage?.extract ? faPage.title : null,
-      textFa: faPage?.extract ? shorten(faPage.extract) : null,
-      photo: usable ? image : null,
-      photoUrl: usable?.thumburl ?? null,
-      photoPage: usable?.descriptionurl ?? null,
-      photoCredit: usable ? plainText(usable.extmetadata?.Artist?.value ?? "") || null : null,
-      photoLicence: usable ? licence : null,
-      photoLicenceUrl: usable?.extmetadata?.LicenseUrl?.value || null,
+    if (!picture?.thumburl || !FREE_LICENCE.test(licence)) return { photo: null };
+    return {
+      photoUrl: picture.thumburl,
+      photoPage: picture.descriptionurl,
+      photoCredit: plainText(picture.extmetadata?.Artist?.value ?? "") || null,
+      photoLicence: licence,
+      photoLicenceUrl: picture.extmetadata?.LicenseUrl?.value || null,
     };
-    return article.textEn || article.textFa || article.photo ? [article] : [];
-  });
-  return { articles, read: items.length };
+  }
+  const text = page?.extract ? shorten(page.extract) : null;
+  if (step.column === "titleFa") return text ? { textFa: text } : { titleFa: null };
+  return {
+    ...(text ? { textEn: text } : { titleEn: null }),
+    ...(step.fleets && {
+      titleFa: page?.langlinks?.[0]?.title ?? null,
+      photo: page?.pageimage?.replaceAll("_", " ") ?? null,
+    }),
+  };
+}
+
+/** Reads some of the texts and picture credits that are still missing, and returns how many requests it made. */
+export async function fillArticles(
+  db: Db,
+  fetcher: Fetcher,
+  { requests, pauseMs }: { requests: number; pauseMs: number },
+): Promise<number> {
+  let made = 0;
+  for (const step of STEPS) {
+    const column = articles[step.column];
+    const missing = articles[step.missing];
+    while (made < requests) {
+      const rows = await db
+        .selectDistinct({ title: column })
+        .from(articles)
+        .where(
+          and(
+            isNotNull(column),
+            isNull(missing),
+            step.fleets === undefined ? undefined : (step.fleets ? like : notLike)(articles.subject, "fleet:%"),
+          ),
+        )
+        .limit(step.perRequest);
+      if (rows.length === 0) break;
+      if (made > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      const titles = rows.map((row) => row.title!);
+      const isPicture = step.column === "photo";
+      const parameters = isPicture
+        ? PICTURE
+        : step.fleets
+          ? { ...INTRODUCTION, prop: "extracts|pageimages|langlinks", piprop: "name", lllang: "fa", lllimit: "max" }
+          : INTRODUCTION;
+      const asked = (title: string) => (isPicture ? `File:${title}` : title);
+      const pages = await readPages(fetcher, step.host, titles.map(asked), parameters);
+      made++;
+      const updates = titles.map((title) =>
+        db
+          .update(articles)
+          .set(found(step, pages.get(asked(title))))
+          .where(and(eq(column, title), isNull(missing))),
+      );
+      await db.batch(updates as [(typeof updates)[number], ...typeof updates]);
+    }
+  }
+  return made;
 }

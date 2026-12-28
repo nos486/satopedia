@@ -8,7 +8,11 @@ type Member = Omit<Spacecraft, "slug" | "members" | "lastLaunchDate">;
 /** Families this large get one page. A page for each of ten thousand Starlinks would tell nobody anything. */
 const FLEET_SIZE = 100;
 /** Names that many different kinds of satellite share. */
-const NOT_A_FLEET = new Set(["Kosmos", "Yaogan"]);
+const NOT_A_FLEET = new Set(["Kosmos", "Yaogan", "USA"]);
+/** Better-known names of families that GCAT writes in its own way. */
+const FLEET_NAMES: Record<string, string> = { "OneWeb SL": "OneWeb", "Qianfan Xingzuo": "Qianfan", WHDW: "Guowang" };
+/** Raise this after a change to what is made of GCAT's files, so that the site reads them again. */
+export const CATALOGUE_VERSION = 2;
 /** GCAT lists a station under the name of its first module. */
 const STATIONS: Record<number, string> = {
   25544: "International Space Station",
@@ -65,7 +69,10 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
     saved.flatMap((row) => (row.noradId && !taken.has(row.slug) ? [[row.noradId, row.slug] as const] : [])),
   );
   for (const slug of slugs.values()) taken.add(slug);
-  const families = Map.groupBy(found, (row) => familyOf(row.name));
+  const families = Map.groupBy(found, (row) => {
+    const family = familyOf(row.name);
+    return FLEET_NAMES[family] ?? family;
+  });
   return [...families].flatMap(([family, members]): Spacecraft[] => {
     if (!family || members.length < FLEET_SIZE || NOT_A_FLEET.has(family)) {
       return members.map((row) => ({
