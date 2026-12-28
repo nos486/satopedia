@@ -1,4 +1,6 @@
-import type { satellites } from "@/db/schema";
+import { formatPosition } from "./format";
+import { normalize } from "./search";
+import type { coverage, satellites } from "@/db/schema";
 
 type Row = typeof satellites.$inferSelect;
 
@@ -7,6 +9,30 @@ export type SatelliteSummary = Pick<
   Row,
   "slug" | "nameEn" | "nameFa" | "operator" | "orbitalPosition" | "launchDate" | "bands" | "status" | "polSkewOffsetDeg" | "purpose"
 >;
+
+/** What the scene on the home page adds to the list once a satellite is chosen. */
+export type SatelliteDetails = Pick<
+  Row,
+  "country" | "manufacturer" | "launchMassKg" | "descriptionEn" | "descriptionFa" | "sourceName" | "sourceUrl"
+> & {
+  /** What sources say about its position, or null when that could not be read. */
+  coverage:
+    | Pick<
+        typeof coverage.$inferSelect,
+        | "id"
+        | "areaEn"
+        | "areaFa"
+        | "countries"
+        | "tvChannels"
+        | "hdChannels"
+        | "radioStations"
+        | "networks"
+        | "sourceName"
+        | "sourceUrl"
+        | "asOf"
+      >[]
+    | null;
+};
 
 /**
  * What the lists show at first. A satellite whose purpose is not known yet stays in, so that nobody misses
@@ -26,3 +52,9 @@ export function groupByPosition<T extends { orbitalPosition: number }>(satellite
     .map(([position, group]) => ({ position, satellites: group }))
     .sort((a, b) => a.position - b.position);
 }
+
+/** What a satellite is found by. */
+export const satelliteKeys = (s: SatelliteSummary) =>
+  [s.nameEn, s.nameFa ?? "", s.operator, formatPosition(s.orbitalPosition), String(s.orbitalPosition)]
+    .filter(Boolean)
+    .map(normalize);

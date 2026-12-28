@@ -37,7 +37,7 @@ Every scene is loaded on its own through `SceneFrame`, which shows a 2D stand-in
 
 The Earth textures in `public/earth` and the city list in `src/data/cities.json` are generated. The scripts in `scripts/assets` say how and from what.
 
-The home page opens with a film in `src/components/film`: `shots.ts` holds the camera moves and every frame depends only on its time. Its still pictures in `public/film` are drawn by `scripts/assets/build-film-stills.mjs`, which has to run again after a change to the film.
+The home page is one 3D scene in `src/components/film`. `shots.ts` holds the camera views, and `director.ts` decides between the film, the visitor's own look around the globe and the flights from one to the other. Its still pictures in `public/film` are drawn by `scripts/assets/build-film-stills.mjs`, which has to run again after a change to the film.
 
 The lessons are MDX files in `content/lessons`, one for each language.
 

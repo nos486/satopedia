@@ -23,7 +23,8 @@ export function usePlaceName(): (place: Place) => string {
   return ({ nameEn, nameFa, lat, lon }) => (nameEn ? localName({ nameEn, nameFa }, locale) : formatCoordinates(lat, lon));
 }
 
-export function CityPicker() {
+/** `compact` is a single row for a place over a picture: the field with a button beside it. */
+export function CityPicker({ compact = false }: { compact?: boolean }) {
   const t = useTranslations("place");
   const locale = useLocale();
   const place = useSavedPlace();
@@ -48,11 +49,15 @@ export function CityPicker() {
     );
   }
 
-  return (
-    <div>
+  const failure = (
+    <p role="status" className={`text-sm text-alert ${compact && gps === "failed" ? "bg-night/90 px-3 py-1" : ""}`}>
+      {gps === "failed" && t("locateFailed")}
+    </p>
+  );
+  const field = (
       <Combobox
         label={t("label")}
-        placeholder={t("placeholder")}
+        placeholder={compact ? t("label") : t("placeholder")}
         chosen={place ? placeName(place) : ""}
         onFocus={load}
         search={(query) =>
@@ -73,15 +78,40 @@ export function CityPicker() {
           return found === 0 ? t("none") : null;
         }}
       />
+  );
+
+  if (compact) {
+    return (
+      <div>
+        <div className="flex gap-2 [&_label]:sr-only [&>div]:grow">
+          {field}
+          <button
+            type="button"
+            onClick={locate}
+            disabled={gps === "asking"}
+            aria-label={gps === "asking" ? t("locating") : t("locate")}
+            className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-sm border border-muted bg-panel hover:border-ink disabled:cursor-default disabled:opacity-50"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden className="size-6 fill-none stroke-ink stroke-2">
+              <circle cx="12" cy="12" r="6" />
+              <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />
+            </svg>
+          </button>
+        </div>
+        {failure}
+      </div>
+    );
+  }
+  return (
+    <div>
+      {field}
       <p className="mt-2 flex flex-wrap items-center gap-x-4 text-sm text-muted">
         <button type="button" onClick={locate} disabled={gps === "asking"} className={`cursor-pointer py-2 ${styles.link}`}>
           {gps === "asking" ? t("locating") : t("locate")}
         </button>
         {place?.nameEn && <Ltr>{formatCoordinates(place.lat, place.lon)}</Ltr>}
       </p>
-      <p role="status" className="text-sm text-alert">
-        {gps === "failed" && t("locateFailed")}
-      </p>
+      {failure}
     </div>
   );
 }
