@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { SyncSource } from "@/server/sync/run";
-import { reviewAction, syncAction, syncUploadAction, type FormState } from "./actions";
+import { reviewAction, syncAction, syncAllAction, syncUploadAction, type FormState } from "./actions";
 import { text } from "./text";
 import { Button, Notice } from "./ui";
 
@@ -16,8 +16,20 @@ export function SyncButton({ source, disabled }: { source: SyncSource; disabled:
   return (
     <form action={action}>
       <input type="hidden" name="source" value={source} />
-      <Button kind="primary" disabled={pending || disabled} aria-label={`${text.sync.run} ${text.sync.sources[source].name}`}>
+      <Button disabled={pending || disabled} aria-label={`${text.sync.run} ${text.sync.sources[source].name}`}>
         {pending ? text.sync.pending : text.sync.run}
+      </Button>
+      <Answer state={state} />
+    </form>
+  );
+}
+
+export function SyncAllButton() {
+  const [state, action, pending] = useActionState(syncAllAction, null);
+  return (
+    <form action={action}>
+      <Button kind="primary" disabled={pending}>
+        {pending ? text.sync.pending : text.sync.runAll}
       </Button>
       <Answer state={state} />
     </form>

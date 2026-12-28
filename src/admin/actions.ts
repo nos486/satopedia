@@ -4,16 +4,18 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
+import { SYNC_SOURCES } from "@/db/options";
 import { auditLog } from "@/db/schema";
 import { changePassword, login, logout } from "@/server/auth";
 import { revertEntries } from "@/server/changes";
 import { planImport, runImport, type ImportKind, type ImportPlan, type PlanResult } from "@/server/csv";
 import { clearData, type ClearScope } from "@/server/catalogue";
+import { createCoverage, updateCoverage } from "@/server/coverage";
 import { createSatellite, deleteSatellite, updateSatellite } from "@/server/satellites";
 import { clearSessionCookie, getSession, readToken, requireAdmin, setSessionCookie } from "@/server/session";
 import { gcatFileKind, type GcatFiles } from "@/server/sync/gcat";
 import { decide, type Decision } from "@/server/sync/review";
-import { runSync, type SyncResult, type SyncSource } from "@/server/sync/run";
+import { runSync, type SyncResult } from "@/server/sync/run";
 import {
   findNearDuplicates,
   parseFilter,
@@ -22,7 +24,7 @@ import {
   type BulkPatch,
   type Selection,
 } from "@/server/transponders";
-import { channelList, invalidFields, satelliteFields, slugSchema, transponderFields } from "@/server/validation";
+import { channelList, coverageFields, invalidFields, satelliteFields, slugSchema, transponderFields } from "@/server/validation";
 import { text } from "./text";
 
 export type FormState = {
@@ -104,6 +106,29 @@ export async function saveSatelliteAction(_state: FormState, form: FormData): Pr
   const result = await updateSatellite(getDb(), userId, slug.data, fields.data, unlock);
   if (result === "missing") return answer({ error: text.common.missing, values });
   if (result === "noradTaken") return answer({ error: text.satellites.noradTaken, invalid: ["noradId"], values });
+  if (result === "saved") refreshPublicPages();
+  return answer({ ok: result === "saved" ? text.common.saved : text.common.nothingChanged });
+}
+
+export async function saveCoverageAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const values = typedValues(form);
+  const fields = coverageFields.safeParse(Object.fromEntries(form));
+  const id = slugSchema.safeParse(form.get("id"));
+  if (!fields.success || !id.success) {
+    const invalid = [...(id.success ? [] : ["id"]), ...(fields.success ? [] : invalidFields(fields.error))];
+    return answer({ error: text.common.invalid(invalid), invalid, values });
+  }
+
+  if (form.get("mode") === "create") {
+    const created = await createCoverage(getDb(), userId, id.data, fields.data);
+    if (created === "exists") return answer({ error: text.coverage.exists, invalid: ["id"], values });
+    refreshPublicPages();
+    redirect(`/admin/coverage/${id.data}?saved=1`);
+  }
+
+  const result = await updateCoverage(getDb(), userId, id.data, fields.data, form.getAll("unlock").map(String));
+  if (result === "missing") return answer({ error: text.common.missing, values });
   if (result === "saved") refreshPublicPages();
   return answer({ ok: result === "saved" ? text.common.saved : text.common.nothingChanged });
 }
@@ -203,6 +228,7 @@ export type ImportState =
   | { step: "choose"; error?: string; done?: string }
   | { step: "preview"; kind: ImportKind; file: string; plan: ImportPlan; error?: string };
 
+const IMPORT_KINDS: ImportKind[] = ["satellites", "transponders", "coverage"];
 const MAX_FILE_CHARACTERS = 2 * 1024 * 1024;
 
 const importError = (result: PlanResult & { ok: false }): string => {
@@ -213,7 +239,7 @@ const importError = (result: PlanResult & { ok: false }): string => {
 export async function importAction(_state: ImportState, form: FormData): Promise<ImportState> {
   const { userId } = await requireAdmin();
   const db = getDb();
-  const kind: ImportKind = form.get("kind") === "satellites" ? "satellites" : "transponders";
+  const kind = IMPORT_KINDS.find((known) => known === form.get("kind")) ?? "transponders";
   const upload = form.get("file");
   const file = upload instanceof File ? await upload.text() : String(upload ?? "");
   if (!file || file.length > MAX_FILE_CHARACTERS) return { step: "choose", error: text.import.noFile };
@@ -245,20 +271,36 @@ export async function deleteSatelliteAction(_state: FormState, form: FormData): 
   redirect("/admin/satellites");
 }
 
-const syncAnswer = (result: SyncResult): FormState => {
-  if (result.ok) return answer({ ok: text.sync.done });
+const syncAnswer = (result: SyncResult): FormState =>
+  result.ok ? answer({ ok: text.sync.done }) : answer({ error: syncError(result) });
+
+function syncError(result: SyncResult & { ok: false }): string {
   const [problem = "", ...detail] = result.error.split(":");
   const message = text.sync.errors[problem as keyof typeof text.sync.errors];
-  return answer({ error: typeof message === "function" ? message(detail.join(":")) : (message ?? text.common.error) });
-};
+  return typeof message === "function" ? message(detail.join(":")) : (message ?? text.common.error);
+}
 
 export async function syncAction(_state: FormState, form: FormData): Promise<FormState> {
   const { userId } = await requireAdmin();
-  const source: SyncSource = form.get("source") === "celestrak" ? "celestrak" : "gcat";
+  const source = SYNC_SOURCES.find((known) => known === form.get("source"));
+  if (!source) return answer({ error: text.common.error });
   const result = await runSync(getDb(), userId, source);
   if (result.ok) refreshPublicPages();
   revalidatePath("/admin/sync");
   return syncAnswer(result);
+}
+
+/** Reads every source that may be asked now. One that fails does not stop the others. */
+export async function syncAllAction(): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const failed: string[] = [];
+  for (const source of SYNC_SOURCES) {
+    const result: SyncResult = await runSync(getDb(), userId, source);
+    if (!result.ok && result.error !== "tooSoon") failed.push(`${text.sync.sources[source].name}: ${syncError(result)}`);
+  }
+  refreshPublicPages();
+  revalidatePath("/admin/sync");
+  return failed.length > 0 ? answer({ error: failed.join(" ") }) : answer({ ok: text.sync.done });
 }
 
 /** The same sync from files that an admin downloaded. Their content, not their name, tells what they are. */

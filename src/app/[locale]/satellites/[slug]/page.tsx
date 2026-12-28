@@ -2,14 +2,16 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { Broadcasts } from "@/components/broadcasts";
 import { ClientMessages } from "@/components/client-messages";
 import { LookFromHere } from "@/components/look-from-here";
 import { SatelliteModel } from "@/components/globe/satellite-model";
 import { Ltr, Notice, PageIntro, styles } from "@/components/ui";
 import { Link } from "@/i18n/navigation";
+import { ownerName } from "@/lib/country";
 import { formatAngle, formatPosition, isolate, localName, withUnit } from "@/lib/format";
-import { wrapLongitude } from "@/lib/satellites";
-import { readOrbit, readSatellite, readSatellites } from "@/server/public";
+import { isForCommunications, wrapLongitude } from "@/lib/satellites";
+import { readCoverage, readOrbit, readSatellite, readSatellites } from "@/server/public";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +49,10 @@ export default async function SatellitePage({ params }: Props) {
     );
   }
 
-  const orbit = satellite.noradId ? await readOrbit(satellite.noradId) : null;
+  const [orbit, coverage] = await Promise.all([
+    satellite.noradId ? readOrbit(satellite.noradId) : null,
+    isForCommunications(satellite) ? readCoverage(satellite.orbitalPosition) : null,
+  ]);
   const name = localName(satellite, locale);
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
   const description = locale === "fa" ? satellite.descriptionFa : satellite.descriptionEn;
@@ -58,6 +63,7 @@ export default async function SatellitePage({ params }: Props) {
   const facts: [string, ReactNode][] = [
     [t("facts.position"), <Ltr key="v">{position}</Ltr>],
     [t("facts.operator"), <bdi key="v">{satellite.operator}</bdi>],
+    [t("facts.country"), satellite.country ? <bdi key="v">{ownerName(satellite.country, locale)}</bdi> : unknown],
     [t("facts.status"), statusName(satellite.status)],
     [t("facts.launch"), satellite.launchDate ? <Ltr key="v">{satellite.launchDate}</Ltr> : unknown],
     [t("facts.bands"), satellite.bands.length > 0 ? <Ltr key="v">{satellite.bands.join(", ")}</Ltr> : unknown],
@@ -68,7 +74,7 @@ export default async function SatellitePage({ params }: Props) {
     ],
   ];
   // These come from the open catalogues and are left out where those say nothing.
-  if (satellite.purpose) facts.splice(2, 0, [t("facts.purpose"), purposeName(satellite.purpose)]);
+  if (satellite.purpose) facts.splice(3, 0, [t("facts.purpose"), purposeName(satellite.purpose)]);
   if (satellite.manufacturer) facts.push([t("facts.manufacturer"), <bdi key="v">{satellite.manufacturer}</bdi>]);
   if (satellite.launchMassKg) {
     facts.push([t("facts.mass"), <Ltr key="v">{withUnit(Math.round(satellite.launchMassKg), "kg")}</Ltr>]);
@@ -93,19 +99,24 @@ export default async function SatellitePage({ params }: Props) {
           {t("backToList")}
         </Link>
       </p>
+      <header className="mb-8">
+        <h1 className="text-4xl leading-snug font-bold sm:text-5xl sm:leading-snug">
+          <bdi>{name}</bdi>
+        </h1>
+        {name !== satellite.nameEn && (
+          <p className="mt-1 text-lg text-muted">
+            <Ltr>{satellite.nameEn}</Ltr>
+          </p>
+        )}
+      </header>
       <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[1fr_24rem]">
         <div>
-          <h1 className="text-4xl leading-snug font-bold sm:text-5xl sm:leading-snug">
-            <bdi>{name}</bdi>
-          </h1>
-          {name !== satellite.nameEn && (
-            <p className="mt-1 text-lg text-muted">
-              <Ltr>{satellite.nameEn}</Ltr>
-            </p>
-          )}
-          {description && <p className="mt-6 max-w-prose text-lg">{description}</p>}
+          {description && <p className="max-w-prose text-lg">{description}</p>}
 
-          <dl className="mt-8 border-t border-line">
+          {coverage && <Broadcasts rows={coverage} position={position} />}
+
+          <h2 className="mt-12 text-2xl font-bold">{t("factsTitle")}</h2>
+          <dl className="mt-4 border-t border-line">
             {facts.map(([label, value]) => (
               <div key={label} className="grid grid-cols-[10rem_1fr] gap-4 border-b border-line py-3">
                 <dt className="text-muted">{label}</dt>
@@ -140,7 +151,7 @@ export default async function SatellitePage({ params }: Props) {
           )}
         </div>
 
-        <div className="space-y-8 max-lg:row-start-2">
+        <div className="space-y-8 max-lg:order-first">
           <ClientMessages of={["look", "scene"]}>
             <SatelliteModel label={t("modelAlt")} caption={t("modelCaption")} />
             <LookFromHere position={satellite.orbitalPosition} />

@@ -6,6 +6,7 @@ import type { Satellite } from "@/server/changes";
 import { deleteSatelliteAction, saveSatelliteAction } from "./actions";
 import { fieldName, text } from "./text";
 import { Button, Notice, Select, TextArea, TextField } from "./ui";
+import { UnlockFields } from "./unlock-fields";
 
 export function SatelliteForm({ satellite, saved }: { satellite: Satellite | null; saved?: boolean }) {
   const [state, action, pending] = useActionState(saveSatelliteAction, null);
@@ -60,21 +61,7 @@ export function SatelliteForm({ satellite, saved }: { satellite: Satellite | nul
         <TextArea {...field("note")} dir="auto" />
       </div>
 
-      {satellite && satellite.lockedFields.length > 0 ? (
-        <fieldset className="border border-line p-4">
-          <legend className="px-2">{text.satellites.locked}</legend>
-          <p className="text-sm text-muted">{text.satellites.lockedHint}</p>
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-            {satellite.lockedFields.map((name) => (
-              <label key={name} className="flex items-center gap-2">
-                <input type="checkbox" name="unlock" value={name} />
-                {fieldName(name)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      ) : null}
-
+      <UnlockFields fields={satellite?.lockedFields ?? []} />
       <div>
         <Button kind="primary" disabled={pending}>
           {text.common.save}

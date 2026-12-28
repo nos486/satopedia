@@ -1,4 +1,5 @@
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { Network } from "@/lib/coverage";
 import {
   BANDS,
   POLARIZATIONS,
@@ -42,6 +43,27 @@ export const satellites = sqliteTable("satellites", {
   note: text("note"),
   lockedFields: text("locked_fields", { mode: "json" }).$type<string[]>().notNull(), // edited by an admin, never overwritten by sync
   ...source,
+});
+
+/** What a source publishes about the channels and viewers of an orbital position, one row per service area. */
+export const coverage = sqliteTable("coverage", {
+  id: text("id").primaryKey(),
+  positions: text("positions", { mode: "json" }).$type<number[]>().notNull(), // degrees, east positive
+  areaEn: text("area_en").notNull(),
+  areaFa: text("area_fa"),
+  countries: text("countries", { mode: "json" }).$type<string[]>().notNull(), // main ones, as ISO 3166 codes
+  tvChannels: integer("tv_channels"),
+  hdChannels: integer("hd_channels"),
+  radioStations: integer("radio_stations"),
+  homesMillions: real("homes_millions"),
+  viewersMillions: real("viewers_millions"),
+  networks: text("networks", { mode: "json" }).$type<Network[]>().notNull(),
+  platforms: text("platforms", { mode: "json" }).$type<string[]>().notNull(),
+  sourceName: text("source_name").notNull(),
+  sourceUrl: text("source_url"),
+  asOf: text("as_of"), // YYYY, YYYY-MM or YYYY-MM-DD, the date of the figures
+  visible: integer("visible", { mode: "boolean" }).notNull(),
+  lockedFields: text("locked_fields", { mode: "json" }).$type<string[]>().notNull(), // as in satellites
 });
 
 export const transponders = sqliteTable(
@@ -111,7 +133,7 @@ export const auditLog = sqliteTable(
     userId: text("user_id").notNull(),
     at: text("at").notNull(),
     action: text("action", { enum: AUDIT_ACTIONS }).notNull(),
-    entity: text("entity", { enum: ["satellite", "transponder"] }).notNull(),
+    entity: text("entity", { enum: ["satellite", "transponder", "coverage"] }).notNull(),
     entityId: text("entity_id").notNull(),
     before: text("before", { mode: "json" }).$type<unknown>(),
     after: text("after", { mode: "json" }).$type<unknown>(),

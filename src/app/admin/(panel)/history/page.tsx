@@ -91,13 +91,15 @@ async function BatchDetails({ batchId }: { batchId: string }) {
   );
 }
 
-type Named = { nameEn?: string; orbitalPosition: number; frequencyMHz?: number; polarization?: string; symbolRateKs?: number };
+type Named = { nameEn?: string; areaEn?: string; positions?: number[]; orbitalPosition: number; frequencyMHz?: number; polarization?: string; symbolRateKs?: number };
 
 function EntrySummary({ entry }: { entry: AuditEntry }) {
   const before = entry.before as Record<string, unknown> | null;
   const after = entry.after as Record<string, unknown> | null;
   const row = (after ?? before) as Named;
-  const name = row.nameEn ?? `${row.orbitalPosition}° ${row.frequencyMHz} ${row.polarization} ${row.symbolRateKs}`;
+  const name = row.areaEn
+    ? `${row.positions?.join(", ")}° ${row.areaEn}`
+    : row.nameEn ?? `${row.orbitalPosition}° ${row.frequencyMHz} ${row.polarization} ${row.symbolRateKs}`;
   const changes =
     before && after
       ? changedFields(before, after)
