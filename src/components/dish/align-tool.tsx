@@ -11,6 +11,7 @@ import { useObserver, useSavedDishOffset, useSavedPlace } from "@/state/observer
 import { useSatellites } from "@/state/satellites";
 import { CityPicker, usePlaceName } from "../city-picker";
 import { SatellitePicker } from "../satellite-picker";
+import { Suggestions } from "../suggestions";
 import { Choice, Ltr, Notice, styles } from "../ui";
 import { diagrams } from "./dish-diagrams";
 import { DishTrainer } from "./dish-trainer";
@@ -18,6 +19,7 @@ import { DishTrainer } from "./dish-trainer";
 export function AlignTool() {
   const t = useTranslations("align");
   const tLook = useTranslations("look");
+  const tSuggestions = useTranslations("suggestions");
   const locale = useLocale();
   const params = useSearchParams();
   const list = useSatellites();
@@ -105,7 +107,30 @@ export function AlignTool() {
 
       <div className="mt-8">
         {!place || position === null ? (
-          <Notice>{!place ? t("needPlace") : t("needSatellite")}</Notice>
+          <>
+            <Notice>{!place ? t("needPlace") : t("needSatellite")}</Notice>
+            {place && (
+              <div className="mt-10">
+                <Suggestions
+                  place={place}
+                  actions={({ positions, satellites: [nearest] }) => (
+                    <button
+                      type="button"
+                      className={styles.primary}
+                      onClick={() => {
+                        if (nearest) return chooseSatellite(nearest);
+                        const degrees = wrapLongitude(positions[0]!);
+                        setIsTyping(true);
+                        typePosition({ degrees: String(Math.abs(degrees)), side: degrees < 0 ? "W" : "E" });
+                      }}
+                    >
+                      {tSuggestions("choose")}
+                    </button>
+                  )}
+                />
+              </div>
+            )}
+          </>
         ) : (
           <Result
             // A new target starts from the beginning.

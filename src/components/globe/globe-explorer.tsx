@@ -12,6 +12,7 @@ import { useSatellites } from "@/state/satellites";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
 import { SatellitePicker } from "../satellite-picker";
 import { SceneFrame } from "../scene/scene-frame";
+import { Suggestions } from "../suggestions";
 import { Ltr, styles } from "../ui";
 import { FlatBelt } from "./flat-belt";
 
@@ -21,6 +22,7 @@ const NONE: SatelliteSummary[] = [];
 export function GlobeExplorer() {
   const t = useTranslations("globe");
   const tLook = useTranslations("look");
+  const tSuggestions = useTranslations("suggestions");
   const locale = useLocale();
   const list = useSatellites();
   const place = useSavedPlace();
@@ -169,6 +171,11 @@ export function GlobeExplorer() {
             </div>
           ) : (
             <p className="max-w-prose text-muted">
+              {place && (
+                <a href="#suggestions" className={`mb-2 block ${styles.link}`}>
+                  {tSuggestions("jump", { place: label })}
+                </a>
+              )}
               {list.state === "failed"
                 ? t("listFailed")
                 : list.state === "ready" && satellites.length === 0
@@ -178,6 +185,36 @@ export function GlobeExplorer() {
           )}
         </div>
       </div>
+
+      {place && (
+        <div className="mt-14">
+          <Suggestions
+            place={place}
+            actions={({ positions, satellites: [satellite] }) => (
+              <>
+                <Link
+                  href={satellite ? `/align?sat=${satellite.slug}` : `/align?pos=${wrapLongitude(positions[0]!)}`}
+                  className={styles.primary}
+                >
+                  {tSuggestions("align")}
+                </Link>
+                {satellite && (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    onClick={() => {
+                      select(satellite.slug);
+                      document.getElementById("globe")?.scrollIntoView();
+                    }}
+                  >
+                    {tSuggestions("onGlobe")}
+                  </button>
+                )}
+              </>
+            )}
+          />
+        </div>
+      )}
 
       {place && visible.length > 0 && (
         <section className="mt-14" aria-labelledby="visible-title">
