@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { COVERAGE } from "../../src/data/coverage";
 import { REGIONS } from "../../src/db/options";
 import { countryName } from "../../src/lib/country";
 import { COUNTRIES_OF } from "../../src/lib/regions";
@@ -47,6 +48,7 @@ test("rows of one position are put together, and only those that match", () => {
       row("wide", [13], { regions: ["middle-east"], tvChannels: 950 }),
       row("named", [13], { countries: ["IQ", "IR"], tvChannels: 50 }),
       row("italy", [13], { countries: ["IT"] }),
+      row("speakers", [13], { tvChannels: 999 }),
     ],
     [],
     TEHRAN,
@@ -55,11 +57,13 @@ test("rows of one position are put together, and only those that match", () => {
   expect(others).toEqual([]);
   expect(only!.namesCountry).toBe(true);
   expect(only!.reasons.map(({ row, region }) => [row.id, region])).toEqual([["named", null], ["wide", "middle-east"]]);
+  expect(only!.unplaced.map(({ id }) => id)).toEqual(["speakers"]);
 });
 
 test("positions that a source treats as one are one suggestion, others stay apart", () => {
   const more = { regions: ["middle-east" as const] };
   expect(positions([row("7w", [-7, -8], more)])).toEqual([[-7, -8]]);
+  expect(positions([row("paksat", [38, 38.2], more)])).toEqual([[38]]);
   expect(positions([row("saudi", [26, 30.5], more)])).toHaveLength(2);
   expect(positions([row("a", [52], more), row("b", [52.5], more)])).toHaveLength(2);
 });
@@ -71,6 +75,13 @@ test("only working communications satellites are listed, the nearest first", () 
   ];
   const [found] = suggest([row("13e", [13], { countries: ["IR"] })], all, TEHRAN, TODAY);
   expect(found!.satellites.map((s) => s.slug)).toEqual(["exact", "near"]);
+});
+
+test("the bundled data has suggestions for Tehran, those that name Iran first", () => {
+  const found = suggest(COVERAGE, [], TEHRAN, TODAY);
+  expect(found.slice(0, 2).map((s) => s.positions[0])).toEqual([13, 52]);
+  expect(found.slice(0, 2).every((s) => s.namesCountry)).toBe(true);
+  expect(found.slice(2).some((s) => s.namesCountry)).toBe(false);
 });
 
 test("figures are old after three years, and unknown dates are not called old", () => {

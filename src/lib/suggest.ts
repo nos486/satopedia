@@ -22,6 +22,8 @@ export type Suggestion = {
   satellites: SatelliteSummary[];
   /** Rows that name the country come first. */
   reasons: Reason[];
+  /** Rows about the same position that name no country or region, so they are no reason by themselves. */
+  unplaced: CoverageSummary[];
   namesCountry: boolean;
   direction: Look;
 };
@@ -75,11 +77,17 @@ export function suggest(
       const main = positions[0]!;
       const here = reasons.filter(({ row }) => row.positions.some((p) => positions.includes(p)));
       return {
-        positions,
+        positions: positions.filter((p, index) => !isAtPosition(positions.slice(0, index), p)),
         satellites: working
           .filter((s) => isAtPosition(positions, s.orbitalPosition))
           .sort((a, b) => gap(a.orbitalPosition, main) - gap(b.orbitalPosition, main)),
         reasons: here,
+        unplaced: rows.filter(
+          (row) =>
+            row.countries.length === 0 &&
+            row.regions.length === 0 &&
+            row.positions.some((p) => isAtPosition(positions, p)),
+        ),
         namesCountry: here.some(({ region }) => region === null),
         direction: look(place.lat, place.lon, main),
       };

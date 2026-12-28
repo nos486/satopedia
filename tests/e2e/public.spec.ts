@@ -140,7 +140,7 @@ test("a city gets suggestions from sources that name its country or region", asy
   await expect(suggestions).toContainText("The source names the region (the Middle East), not Iran itself.");
   expect(requests.filter((request) => /tehran|35\.6|51\.3|=IR/i.test(request))).toEqual([]);
 
-  await suggestions.getByRole("button", { name: "Choose 42°E" }).click();
+  await suggestions.getByRole("button", { name: /Choose.*42°E/ }).click();
   await expect(page).toHaveURL("/en/align?sat=south-sat");
   await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("195.8°");
   await expect(suggestions).toHaveCount(0);
@@ -151,7 +151,7 @@ test("a suggested position without a listed satellite can be chosen too", async 
   await useCoverage(page);
   await page.goto("/en/align");
   await chooseCity(page, "Tehran");
-  await page.getByRole("button", { name: "Choose 13°E" }).click();
+  await page.getByRole("button", { name: /Choose.*13°E/ }).click();
   await expect(page).toHaveURL("/en/align?pos=13");
   await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("233.6°");
 });

@@ -6,7 +6,7 @@ import { Link } from "@/i18n/navigation";
 import { countryName } from "@/lib/country";
 import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
 import { LOW_ELEVATION } from "@/lib/look";
-import { isOld, suggest, type Reason, type Suggestion } from "@/lib/suggest";
+import { isOld, suggest, type CoverageSummary, type Suggestion } from "@/lib/suggest";
 import { wrapLongitude } from "@/lib/satellites";
 import { useCoverage } from "@/state/coverage";
 import { useSavedPlace, type Place } from "@/state/observer";
@@ -101,12 +101,13 @@ function Item({
   const t = useTranslations("suggestions");
   const tLook = useTranslations("look");
   const locale = useLocale();
-  const { positions, satellites, reasons, namesCountry, direction } = suggestion;
+  const { positions, satellites, reasons, unplaced, namesCountry, direction } = suggestion;
+  const rows = [...reasons.map(({ row }) => row), ...unplaced];
   // The same network can be on several rows. Those of the visitor's country come first.
-  const networks = [...new Map(reasons.flatMap(({ row }) => row.networks).map((n) => [n.name, n])).values()]
+  const networks = [...new Map(rows.flatMap((row) => row.networks).map((n) => [n.name, n])).values()]
     .sort((a, b) => Number(b.country === country) - Number(a.country === country))
     .slice(0, NETWORKS_SHOWN);
-  const platforms = [...new Set(reasons.flatMap(({ row }) => row.platforms))];
+  const platforms = [...new Set(rows.flatMap((row) => row.platforms))];
   const region = reasons[0]?.region;
 
   return (
@@ -175,8 +176,8 @@ function Item({
           </p>
         )}
         <ul className="mt-4 space-y-1 text-sm text-muted">
-          {reasons.map((reason) => (
-            <Source key={reason.row.id} reason={reason} today={today} />
+          {rows.map((row) => (
+            <Source key={row.id} row={row} today={today} />
           ))}
         </ul>
         <button
@@ -192,7 +193,7 @@ function Item({
 }
 
 /** What one source says: for whom, how many channels, who says it and when. */
-function Source({ reason: { row }, today }: { reason: Reason; today: Date }) {
+function Source({ row, today }: { row: CoverageSummary; today: Date }) {
   const t = useTranslations("suggestions");
   const locale = useLocale();
   return (
