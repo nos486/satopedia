@@ -153,11 +153,10 @@ export const SERVICE: Record<string, Service> = {
   41241: clockFailed,
   41384: clockFailed,
   41469: clockFailed,
-  // Galileo: GSAT0201, 0202, 0204, 0209 and 0210, which GCAT counts as GalileoSat-5, 6, 8, 12 and 13
+  // Galileo: GSAT0201, 0202, 0204 and 0210, which GCAT counts as GalileoSat-5, 6, 8 and 13
   40128: notUsable,
   40129: notUsable,
   40545: notUsable,
-  41174: notUsable,
   41550: notUsable,
   40889: {
     // GSAT0205
