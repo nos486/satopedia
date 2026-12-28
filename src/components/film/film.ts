@@ -114,7 +114,8 @@ export function createFilm(home: { lat: number; lon: number } | null, positions:
     if (height >= 0.7) drawTown();
     if (height > 150) {
       const shown = between(Math.log10(height), 2.2, 3.5);
-      lens(0.05, 60);
+      // Closer than the ground below, or the Earth would not hide the satellites behind it.
+      lens(Math.min(0.05, altitude * 0.4), 60);
       if (cities) {
         cities.uniforms.uScale.value = pixel;
         cities.uniforms.uFade.value = shown;
