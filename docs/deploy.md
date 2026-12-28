@@ -1,67 +1,61 @@
 # بالا آوردن Satopedia در Cloudflare
 
-سایت روی یک Worker اجرا می‌شود و داده‌اش در یک دیتابیس D1 است. به Node.js نسخه 22.18 یا بالاتر نیاز داری.
+سایت روی یک Worker اجرا می‌شود و داده‌اش در یک دیتابیس D1 است. همه کارها از [داشبورد Cloudflare](https://dash.cloudflare.com) انجام می‌شود و بعد از راه‌اندازی، هر push به `main` سایت را خودکار منتشر می‌کند.
 
 ## قبل از شروع: طرح حساب
 
-طرح رایگان Workers برای هر درخواست فقط [۱۰ میلی‌ثانیه پردازش](https://developers.cloudflare.com/workers/platform/limits/) می‌دهد. بررسی رمز ادمین در آزمایش محلی حدود ۱۵۰ میلی‌ثانیه طول کشید، پس ورود به پنل روی طرح رایگان احتمالاً خطا می‌دهد. برای پنل، طرح [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) با حداقل ۵ دلار در ماه لازم است.
+طرح رایگان Workers برای هر درخواست فقط [۱۰ میلی‌ثانیه پردازش](https://developers.cloudflare.com/workers/platform/limits/) می‌دهد. بررسی رمز ادمین در آزمایش محلی حدود ۱۵۰ میلی‌ثانیه طول کشید، پس پنل به طرح [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) نیاز دارد.
 
 ## بار اول
 
-1. کد را بگیر و وارد حساب Cloudflare شو:
+1. **دیتابیس:** در داشبورد یک دیتابیس D1 با نام `satopedia` بساز و شناسه‌اش (Database ID) را کپی کن.
 
-   ```sh
-   git clone https://github.com/nos486/satopedia.git
-   cd satopedia
-   npm ci
-   npx cf auth login
-   ```
+2. **شناسه:** در GitHub فایل `database.config.ts` را روی شاخه `main` ویرایش کن و شناسه را به‌جای مقدار `DATABASE_ID` بگذار. این شناسه محرمانه نیست.
 
-2. دیتابیس را بساز:
+3. **Worker:** به **Workers & Pages** برو، **Create application** را بزن و مخزن `satopedia` را از GitHub وصل کن. نوع پروژه Worker است، نه Pages. نام Worker را `satopedia` بگذار و این مقدارها را وارد کن:
 
-   ```sh
-   npx cf d1 create --name satopedia
-   ```
+   | تنظیم | مقدار |
+   | --- | --- |
+   | Production branch | `main` |
+   | Build command | `npx cf build` |
+   | Deploy command | `npm run db:migrate && npx cf deploy --prebuilt` |
+   | متغیر build به نام `NODE_VERSION` | `24` |
 
-3. مقدار `uuid` را از خروجی بردار و در فایل `database.config.ts` به‌جای مقدار `DATABASE_ID` بگذار. این شناسه محرمانه نیست. تغییر را commit کن تا دفعه بعد هم بماند.
+4. **دسترسی توکن:** توکنی که Cloudflare برای build می‌سازد به D1 دسترسی ندارد. مجوز **D1: Edit** را به آن اضافه کن، وگرنه ساختن جدول‌ها خطا می‌دهد.
 
-4. جدول‌ها را بساز:
+5. **شاخه‌های دیگر:** build را برای شاخه‌های غیر از `main` خاموش کن. پیش‌نمایش آن شاخه‌ها به همین دیتابیس اصلی وصل می‌شود.
 
-   ```sh
-   npm run db:migrate
-   ```
+6. **رمز ادمین:** بلافاصله بعد از اولین انتشار موفق به `/admin` برو، با `admin` و رمز `admin` وارد شو و رمز را عوض کن. تا این کار را نکنی، هر کسی که نشانی را بداند می‌تواند زودتر از تو وارد شود.
 
-5. سایت را منتشر کن:
-
-   ```sh
-   npm run deploy
-   ```
-
-   نشانی سایت، که به `workers.dev` ختم می‌شود، در خروجی نوشته می‌شود.
-
-6. **همان لحظه** به `/admin` برو، با `admin` و رمز `admin` وارد شو و رمز را عوض کن. تا این کار را نکنی، هر کسی که نشانی را بداند می‌تواند زودتر از تو وارد شود.
+7. **داده:** از «ورود فایل» اول فایل ماهواره‌ها و بعد فایل ترانسپوندرها را وارد کن.
 
 ## دامنه خودت
 
-در داشبورد Cloudflare به **Workers & Pages** برو، `satopedia` را باز کن و از **Settings** بخش دامنه‌ها، دامنه را اضافه کن. DNS دامنه باید روی همان حساب Cloudflare باشد.
+در تنظیمات Worker، بخش دامنه‌ها، دامنه را اضافه کن. DNS دامنه باید روی همان حساب Cloudflare باشد.
 
 ## به‌روزرسانی
 
+هر commit روی `main` سایت را دوباره می‌سازد. جدول‌های تازه هم قبل از انتشار خودکار ساخته می‌شوند.
+
+## انتشار از ترمینال
+
+اگر نخواستی از داشبورد استفاده کنی، با Node.js نسخه 22.18 یا بالاتر:
+
 ```sh
-git pull
 npm ci
+npx cf auth login
 npm run db:migrate
 npm run deploy
 ```
 
-`db:migrate` فقط تغییرهای جدید جدول‌ها را اجرا می‌کند و اجرای دوباره‌اش ضرری ندارد.
-
 ## اگر رمز ادمین گم شد
 
-این دستور حساب ادمین را پاک می‌کند. ورود بعدی دوباره با `admin` و `admin` است، پس فوری وارد شو و رمز را عوض کن.
+این دستورها حساب ادمین را پاک می‌کنند. در داشبورد، آن‌ها را در کنسول دیتابیس D1 اجرا کن. ورود بعدی دوباره با `admin` و `admin` است، پس فوری وارد شو و رمز را عوض کن.
 
-```sh
-npx cf d1 query <DATABASE_ID> --sql "DELETE FROM sessions; DELETE FROM admin_users; DELETE FROM login_attempts;"
+```sql
+DELETE FROM sessions;
+DELETE FROM admin_users;
+DELETE FROM login_attempts;
 ```
 
 ## پشتیبان
