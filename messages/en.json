@@ -130,7 +130,7 @@
   "satelliteStatus": {
     "active": "Active",
     "backup": "Backup",
-    "retired": "Retired",
+    "retired": "Out of service",
     "unknown": "Not verified"
   },
   "satellite": {
@@ -184,7 +184,18 @@
       "asOf": "as of {date}",
       "undated": "undated"
     },
-    "factsTitle": "Satellite details"
+    "factsTitle": "Satellite details",
+    "serviceNote": {
+      "operator": "Its operator lists it in its fleet.",
+      "unlisted": "The GCAT catalogue no longer counts it as working, so it may be out of service.",
+      "guess": "The GCAT catalogue counts it among the satellites that may still work. No other source confirms it."
+    },
+    "positionNote": {
+      "measured": "Measured on {date}",
+      "old": "Last measured on {date}. It may have moved since.",
+      "published": "From a published source, not measured"
+    },
+    "serviceSource": "Source: {source}"
   },
   "lab": {
     "intro": "See the wave in front of the LNB and turn the LNB. The wanted signal and the interference from the opposite polarization change as you go.",
@@ -352,7 +363,12 @@
       "lastLaunch": "Latest launch"
     },
     "heightRange": "{low} to {high}",
-    "atInclination": "{count} satellites at {degrees}"
+    "atInclination": "{count} satellites at {degrees}",
+    "orbitNote": {
+      "measured": "From its latest orbit",
+      "published": "The working height that is published",
+      "launch": "Not confirmed: this is the orbit of the first weeks after launch, and it may have changed."
+    }
   },
   "article": {
     "title": "About {name}",

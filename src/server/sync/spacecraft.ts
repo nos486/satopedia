@@ -1,7 +1,8 @@
+import { STATION_PARTS } from "@/data/corrections";
 import { IN_RING } from "@/data/ring";
 import type { spacecraft } from "@/db/schema";
 import { slugFor } from "./plan";
-import { gcatDate, organizationNames, PURPOSE_OF, readTable, type GcatFiles } from "./gcat";
+import { gcatDate, operatorNames, organizationNames, PURPOSE_OF, readTable, type GcatFiles } from "./gcat";
 
 export type Spacecraft = typeof spacecraft.$inferSelect;
 type Member = Omit<Spacecraft, "slug" | "members" | "lastLaunchDate" | "inclinations">;
@@ -13,7 +14,7 @@ const NOT_A_FLEET = new Set(["Kosmos", "Yaogan", "USA"]);
 /** Better-known names of families that GCAT writes in its own way. */
 const FLEET_NAMES: Record<string, string> = { "OneWeb SL": "OneWeb", "Qianfan Xingzuo": "Qianfan", WHDW: "Guowang" };
 /** Raise this after a change to what is made of GCAT's files, so that the site reads them again. */
-export const CATALOGUE_VERSION = 5;
+export const CATALOGUE_VERSION = 6;
 /** GCAT lists a station under the name of its first module. */
 const STATIONS: Record<number, string> = {
   25544: "International Space Station",
@@ -52,10 +53,11 @@ function inclinationsOf(members: Member[]): Spacecraft["inclinations"] {
 /** Every working satellite outside the geostationary ring, with large fleets as one entry each. */
 export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" | "noradId">[], taken: Set<string>): Spacecraft[] {
   const nameOf = organizationNames(files.orgs);
+  const operatorOf = operatorNames(files.orgs);
   const found: Member[] = [];
   for (const row of readTable("active", files.active)) {
     const norad = Number(/^S(\d+)$/.exec(row.JCAT)?.[1]);
-    if (!norad || !row.Name || !row.OpOrbit || row.OpOrbit.startsWith("GEO")) continue;
+    if (!norad || !row.Name || !row.OpOrbit || row.OpOrbit.startsWith("GEO") || STATION_PARTS.has(norad)) continue;
     const ring = IN_RING[norad];
     if (ring && ring.position !== null) continue; // in the list of the ring
     const orbit = ring ? "GEO" : row.OpOrbit;
@@ -64,7 +66,7 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
     found.push({
       noradId: norad,
       name: STATIONS[norad] ?? row.Name,
-      operator: nameOf(row.Owner) ?? "?",
+      operator: operatorOf(row.Owner),
       country: row.OwnState || null,
       manufacturer: nameOf(row.Manu),
       launchDate: gcatDate(row.LaunchDate),
@@ -75,6 +77,7 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
       perigeeKm: isUnknown ? null : number(row.Perigee),
       apogeeKm: isUnknown ? null : number(row.Apogee),
       inclination: isUnknown ? null : number(row.Inc),
+      orbitFrom: null,
     });
   }
 
@@ -118,6 +121,7 @@ export function readSpacecraft(files: GcatFiles, saved: Pick<Spacecraft, "slug" 
         apogeeKm: middle(members.map((row) => row.apogeeKm)),
         inclination: null, // a fleet flies at several
         inclinations: inclinationsOf(members),
+        orbitFrom: null,
       },
     ];
   });

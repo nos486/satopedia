@@ -189,6 +189,8 @@ export const spacecraft = sqliteTable(
     perigeeKm: real("perigee_km"),
     apogeeKm: real("apogee_km"),
     inclination: real("inclination"),
+    /** Whether the height is today's, from real orbits or from the operator; null for GCAT's, of the first weeks after launch. */
+    orbitFrom: text("orbit_from", { enum: ["measured", "published"] }),
     /** Whole degrees and how many of a fleet fly there; null for a single satellite. */
     inclinations: text("inclinations", { mode: "json" }).$type<[degrees: number, satellites: number][]>(),
   },
