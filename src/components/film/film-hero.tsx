@@ -194,11 +194,13 @@ export function FilmHero({ title }: { title: string }) {
         if (isClimbing) altitude.current.lastElementChild!.textContent = formatAltitude(labels.altitudeKm);
       }
       for (const name of CHAPTERS) {
-        const share = (time - CHAPTER_START[name]) / (chapterEnd[name] - CHAPTER_START[name]);
+        const passed = (time - CHAPTER_START[name]) / (chapterEnd[name] - CHAPTER_START[name]);
+        // Without motion there is nothing to wait for, and the bar marks the part that is shown.
+        const share = isInstant ? Number(name === chapterAt(time)) : passed;
         bars.current[name]?.style.setProperty("transform", `scaleX(${isExploring ? 0 : Math.min(1, Math.max(0, share))})`);
       }
     },
-    [isExploring],
+    [isExploring, isInstant],
   );
 
   function open(next: Chapter) {

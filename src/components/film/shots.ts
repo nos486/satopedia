@@ -108,7 +108,7 @@ function shotsOf(stage: Stage, aspect: number): [number, Shot][] {
   const { cameraAzimuth, north, target, place, satellite, fromGlobe } = stage;
   const level = new Vector3(0, 1, 0);
   // Where a landmark stands on the horizon, the camera looks up a little more to it from the same place.
-  const lookUp = stage.landmark ? (aspect < 0.85 ? 12 : 8) : 0;
+  const lookUp = stage.landmark ? (aspect < 0.85 ? 14 : 9.5) : 0;
   const fromRoof = (azimuth: number, elevation: number, distance: number): Shot => {
     const eye = HOME.clone().addScaledVector(toward(azimuth, elevation), distance * METRE);
     const direction = toward(azimuth, elevation - lookUp);
