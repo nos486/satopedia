@@ -166,7 +166,7 @@ export function createDirector() {
         // Whoever turns around on the way up falls from where they are, and from a roof there is no way down.
         passed: isInstant ? LANDING.seconds : (landing?.passed ?? (isNearGround() ? ON_ROOF : 0)),
         isLeaving: false,
-        joined: landing ? JOINING : 0,
+        joined: landing || !last || isInstant ? JOINING : 0,
         from: last && !landing && !isInstant ? { ...last, view: moved(last.view, stage.toGlobe, stage.back) } : null,
       };
       exploring = exploring ?? { place: stage.place, satellite: null, isClose: false, reach: null, isUp: false, isBeltShown: true, rings: [], offset: { x: 0, y: 0 } };

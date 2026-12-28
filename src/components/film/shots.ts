@@ -375,6 +375,9 @@ export type Look = { azimuth: number; elevation: number; fov: number };
 const EYE = 7.85;
 /** Where the way down starts, in metres. */
 const HIGH = 1.1e7;
+/** Degrees that the camera turns around itself on the way down, and those by which its lens opens in between. */
+const SPIN = 75;
+const RUSH = 20;
 
 /**
  * The way from space onto the roof, `passed` seconds after its start: straight down over the city, and then the
@@ -387,10 +390,12 @@ export function landingAt(passed: number, look: Look): { view: View; look: Look;
   const height = EYE + HIGH ** (1 - fallen) - fallen;
   const tilt = MathUtils.smoothstep(share, 0.52, 1);
   const now: Look = {
-    azimuth: look.azimuth,
+    // The camera turns as it falls, and looks the right way before it looks up.
+    azimuth: look.azimuth - SPIN * (1 - MathUtils.smoothstep(share, 0, 0.62)),
     // Never exactly down, where no direction would be up in the picture.
     elevation: mix(-89.5, look.elevation, tilt),
-    fov: mix(38, look.fov, tilt),
+    // The wider lens makes the fall feel faster.
+    fov: mix(38, look.fov, tilt) + RUSH * Math.sin(Math.PI * Math.min(1, share / 0.7)) ** 2,
   };
   const eye = new Vector3(0, height * METRE, 0);
   const direction = toward(now.azimuth, now.elevation);

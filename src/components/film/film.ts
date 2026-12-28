@@ -21,6 +21,7 @@ import { loadLandmark, loadModel } from "@/models/load";
 import { ORBIT_RADIUS } from "@/lib/look";
 import { inOrbit, isBehindEarth } from "../globe/geometry";
 import { createGround } from "./ground";
+import { createClouds } from "./clouds";
 import { createCities, createStars, createTown } from "./lights";
 import { createNeighbourhood } from "./neighbourhood";
 import { onRing, reachOf, type Ring, type RingLayer } from "./rings";
@@ -101,6 +102,7 @@ export function createFilm(onChange: () => void = () => {}) {
   const quarter = createNeighbourhood();
   quarter.group.scale.setScalar(METRE);
   const space = createSpace();
+  const clouds = createClouds();
   let stage: Stage | null = null;
   let renderer: WebGLRenderer | null = null;
   const landmark = new Group();
@@ -126,12 +128,13 @@ export function createFilm(onChange: () => void = () => {}) {
   let isMap = false;
 
   // Each depth of the picture is a scene of its own, from the sky to what stands nearest.
-  const [backdrop, lights, near, far] = [new Scene(), new Scene(), new Scene(), new Scene()];
+  const [backdrop, lights, near, far, air] = [new Scene(), new Scene(), new Scene(), new Scene(), new Scene()];
   backdrop.add(sky.mesh, stars.points);
   sky.mesh.renderOrder = -1;
   lights.add(town.points);
   near.add(quarter.group, landmark);
   far.add(space.group);
+  air.add(clouds.group);
 
   const drawing = new Vector2();
   const screen = new Vector2();
@@ -246,6 +249,11 @@ export function createFilm(onChange: () => void = () => {}) {
       renderer.render(near, camera);
     }
     if (height >= 0.7) drawTown();
+    clouds.show(view.eye, height, show.dusk);
+    if (clouds.group.visible) {
+      lens(20 * METRE, 150_000 * METRE);
+      renderer.render(air, camera);
+    }
 
     function drawSpace() {
       const shown = between(Math.log10(height), 2.2, 3.5);
@@ -442,7 +450,7 @@ export function createFilm(onChange: () => void = () => {}) {
     /** Prepares every part before it is first shown, so that nothing stutters then. */
     warmUp(on: WebGLRenderer) {
       renderer = on;
-      return Promise.all([backdrop, lights, near, far].map((scene) => on.compileAsync(scene, camera)));
+      return Promise.all([backdrop, lights, near, far, air].map((scene) => on.compileAsync(scene, camera)));
     },
 
     /** Downloads the picture of the Earth and the city lights. The film can start without them. */
@@ -470,7 +478,7 @@ export function createFilm(onChange: () => void = () => {}) {
       earth?.dispose();
       ground.dispose();
       generalCraft.forEach(release);
-      for (const scene of [backdrop, lights, near, far]) release(scene);
+      for (const scene of [backdrop, lights, near, far, air]) release(scene);
       sky.uniforms.uNoise.value.dispose();
     },
   };
