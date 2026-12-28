@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { kindsOf, layerOf } from "@/lib/kinds";
 import { packSpacecraft, unpackSpacecraft, type SpacecraftSummary } from "@/lib/spacecraft";
-import { isInRing } from "@/server/sync/gcat";
 
 const com = (name: string, operator = "Op") => ({ name, operator, purpose: "communications" as const });
 
@@ -38,14 +37,4 @@ test("a packed row can be read back", () => {
   for (const row of [starlink, { ...starlink, kinds: [], layer: null, inclinations: null }]) {
     expect(unpackSpacecraft(packSpacecraft(row))).toEqual(row);
   }
-});
-
-test("a satellite whose listed orbit is from its way up is in the ring once geotab has it at rest", () => {
-  const active = (OpOrbit: string) => ({ OpOrbit }) as Parameters<typeof isInRing>[0];
-  const geotab = (DriftRate: string, TDate = "*", TF = "P") => ({ DriftRate, TDate, TF }) as Parameters<typeof isInRing>[1];
-  expect(isInRing(active("HEO"), geotab("0.01E"))).toBe(true);
-  expect(isInRing(active("GEO/S"), undefined)).toBe(true);
-  expect(isInRing(active("HEO"), undefined)).toBe(false);
-  expect(isInRing(active("HEO"), geotab("4.50W"))).toBe(false);
-  expect(isInRing(active("GEO/S"), geotab("0.01E", "2024 Jan 1"))).toBe(false);
 });

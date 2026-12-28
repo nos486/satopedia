@@ -21,6 +21,8 @@ const SPELLINGS: [RegExp, string][] = [
   [/^intelsatis(?=\d)/, "intelsat"],
   [/^zhongxing/, "chinasat"],
   [/^eutelsat(?=hotbird|konnect)/, ""],
+  [/^(eutelsat\d+)wb$/, "$1westb"],
+  [/^sgs1$/, "hellassat4"], // SaudiGeoSat-1 is the same satellite
 ];
 
 /** "Türksat 4B" and "TURKSAT-4B" give the same key. */
