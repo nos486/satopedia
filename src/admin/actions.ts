@@ -17,7 +17,7 @@ import { clearSessionCookie, getSession, readToken, requireAdmin, setSessionCook
 import { gcatFileKind, type GcatFiles } from "@/server/sync/gcat";
 import { decide, type Decision } from "@/server/sync/review";
 import { runSync, type SyncResult } from "@/server/sync/run";
-import { isVisualFile } from "@/server/sync/sky";
+import { isLinesFile, isVisualFile } from "@/server/sync/sky";
 import {
   findNearDuplicates,
   parseFilter,
@@ -347,7 +347,7 @@ export async function syncUploadAction(_state: FormState, form: FormData): Promi
   let result: SyncResult;
   if (gcat.active && gcat.geotab && gcat.orgs) result = await runSync(getDb(), userId, "gcat", gcat as GcatFiles);
   else if (texts.length === 1 && Object.keys(gcat).length === 0) {
-    result = await runSync(getDb(), userId, isVisualFile(texts[0]!) ? "visual" : "celestrak", texts[0]);
+    result = await runSync(getDb(), userId, isLinesFile(texts[0]!) ? "active" : isVisualFile(texts[0]!) ? "visual" : "celestrak", texts[0]);
   } else return answer({ error: text.sync.errors.files });
   if (result.ok) refreshPublicPages();
   revalidatePath("/admin/sync");

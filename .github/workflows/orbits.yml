@@ -21,8 +21,11 @@ jobs:
     steps:
       - name: Download the list, once and without another try
         run: |
-          curl --fail --compressed --max-time 180 -A "satellite-encyclopedia/1.0 (scheduled update)" \
-            -o active.tle "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle"
+          status=$(curl --compressed --max-time 180 -A "satellite-encyclopedia/1.0 (scheduled update)" \
+            -o active.tle -w '%{http_code}' "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle")
+          echo "CelesTrak answered $status"
+          # The answer says why it refuses. The list of the last run stays in its place.
+          if [ "$status" != 200 ]; then head -c 1500 active.tle; exit 1; fi
           count=$(grep -c '^2 ' active.tle)
           echo "$count satellites"
           test "$count" -gt 10000

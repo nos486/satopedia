@@ -104,6 +104,9 @@ export function readSatnogs(text: string): Listed[] {
   return [...listed.values()];
 }
 
+/** Tells a file of two-line elements from the lists with columns. */
+export const isLinesFile = (text: string) => /^1 \d{5}[A-Z] .*\r?\n2 \d{5} /m.test(text.slice(0, 2000));
+
 /** Reads a file with three lines for each satellite: its name and its elements. Damaged ones are left out. */
 export function readLines(text: string): Listed[] {
   const lines = text.split(/\r?\n/);
