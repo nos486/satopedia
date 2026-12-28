@@ -4,7 +4,27 @@ import { onRing, type Ring } from "./rings";
 
 const STEPS = 96;
 
-/** The orbits of the layers as thin bands. A light runs along each, as much slower as satellites are higher up. */
+/** A line to draw, on the axes of the globe. */
+export type Line = {
+  points: readonly (readonly [number, number, number])[];
+  color: string;
+  /** 1 for the usual strength. */
+  strength: number;
+  /** Times that a light runs along it in a second of the picture, and the share of the way where it starts. */
+  pace: number;
+  start: number;
+};
+
+export const linesOf = (rings: readonly Ring[]): Line[] =>
+  rings.map((ring, which) => ({
+    points: Array.from({ length: STEPS + 1 }, (_, step) => onRing(ring, step / STEPS)),
+    color: LAYER_COLORS[ring.layer],
+    strength: ring.isFaint ? 0.3 : 1,
+    pace: ring.pace,
+    start: (which * 0.618) % 1,
+  }));
+
+/** Lines such as the orbits of the layers, as thin bands. A light runs along each, as much slower as satellites are higher up. */
 export function createLayers() {
   const uniforms = {
     uTime: { value: 0 },
@@ -60,29 +80,31 @@ export function createLayers() {
   return {
     mesh,
 
-    setRings(rings: readonly Ring[]) {
-      const count = rings.length * (STEPS + 1) * 2;
+    setLines(lines: readonly Line[]) {
+      const count = lines.reduce((sum, { points }) => sum + points.length * 2, 0);
       const [at, next, color] = [0, 1, 2].map(() => new Float32Array(count * 3)) as Float32Array[];
       const run = new Float32Array(count * 4);
       const side = new Float32Array(count);
       const index: number[] = [];
       const paint = new Color();
       let vertex = 0;
-      rings.forEach((ring, which) => {
-        paint.set(LAYER_COLORS[ring.layer]);
-        for (let step = 0; step <= STEPS; step++) {
-          const here = onRing(ring, step / STEPS);
-          const ahead = onRing(ring, (step + 0.25) / STEPS);
+      for (const { points, color: name, strength, pace, start } of lines) {
+        paint.set(name);
+        const last = points.length - 1;
+        points.forEach((here, step) => {
+          // At the end the line goes on as it came.
+          const [from, to] = [points[Math.min(step, last - 1)]!, points[Math.min(step + 1, last)]!];
+          const ahead = here.map((value, axis) => value + (to[axis]! - from[axis]!) * 0.25);
           for (const edge of [-1, 1]) {
             at!.set(here, vertex * 3);
             next!.set(ahead, vertex * 3);
             color!.set([paint.r, paint.g, paint.b], vertex * 3);
-            run.set([step / STEPS, ring.pace, (which * 0.618) % 1, ring.isFaint ? 0.3 : 1], vertex * 4);
+            run.set([step / last, pace, start, strength], vertex * 4);
             side[vertex++] = edge;
           }
-          if (step < STEPS) index.push(vertex - 2, vertex - 1, vertex, vertex, vertex - 1, vertex + 1);
-        }
-      });
+          if (step < last) index.push(vertex - 2, vertex - 1, vertex, vertex, vertex - 1, vertex + 1);
+        });
+      }
       mesh.geometry.dispose();
       mesh.geometry = new BufferGeometry()
         .setAttribute("position", new BufferAttribute(at!, 3))

@@ -142,8 +142,10 @@ export function onRing({ perigee, apogee, inclination, node }: Ring, share: numb
 /** The same lines for the background, while another one is the subject. */
 export const faint = (rings: readonly Ring[]): Ring[] => rings.map((ring) => ({ ...ring, isFaint: true }));
 
-/** How far out the orbits of a layer go, or null when none is drawn. */
-export function layerReach(rings: readonly Ring[], layer: Layer): number | null {
-  const here = rings.filter((ring) => ring.layer === layer).map((ring) => ring.apogee);
-  return here.length > 0 ? Math.max(...here) : null;
+/** How far out nearly all of these satellites fly, in Earth radii, or null when nothing is known of them. */
+export function outermost(orbiters: readonly Orbiter[]): number | null {
+  const heights = orbiters.flatMap(({ apogeeKm, members }) => (apogeeKm === null ? [] : [{ apogeeKm, count: members ?? 1 }])).sort((a, b) => a.apogeeKm - b.apogeeKm);
+  let left = heights.reduce((sum, { count }) => sum + count, 0) * 0.95;
+  const last = heights.find(({ count }) => (left -= count) <= 0);
+  return last ? Math.min(FARTHEST, 1 + last.apogeeKm / EARTH_RADIUS_KM) : null;
 }

@@ -35,8 +35,8 @@ const FAST = 60;
 const WATCHING = 8;
 const DOT = " · ";
 
-const isOf = (one: { kinds: readonly Kind[]; layer: OrbitLayer | null }, kind: Kind | null, layer: OrbitLayer | null) =>
-  (kind === null || one.kinds.includes(kind)) && (layer === null || one.layer === layer);
+const isOf = (one: { kinds: readonly Kind[]; layer: OrbitLayer | null; group: string | null }, kind: Kind | null, layer: OrbitLayer | null, group: string | null) =>
+  (group === null || one.group === group) && (kind === null || one.kinds.includes(kind)) && (layer === null || one.layer === layer);
 
 export type SkyViewProps = {
   place: Place;
@@ -46,6 +46,8 @@ export type SkyViewProps = {
   /** Show only satellites of this kind or in this layer. Null shows all. */
   kind: Kind | null;
   layer: OrbitLayer | null;
+  /** Show only one constellation or brand, see groups.ts. */
+  group?: string | null;
   /** Opens like an eye. Leave it out where something else leads into the view. */
   intro?: boolean;
 };
@@ -54,12 +56,13 @@ export type SkyViewProps = {
  * The sky as the visitor sees it from the roofs of their city, to be mounted inside another scene's page. It fills its
  * parent. Its controls stand in the bottom left corner, and what it says about the chosen satellite under the top bar.
  */
-export default function SkyView({ place, selected, onSelect, kind, layer, intro = false }: SkyViewProps) {
+export default function SkyView({ place, selected, onSelect, kind, layer, group = null, intro = false }: SkyViewProps) {
   const t = useTranslations("sky");
   const tWind = useTranslations("look.winds");
   const tScene = useTranslations("scene");
   const locale = useLocale() as Locale;
   const placeName = localName({ nameEn: place.nameEn ?? "", nameFa: place.nameFa ?? null }, locale);
+  const isFiltered = kind !== null || layer !== null || group !== null;
   const list = useSatellites();
   const sky = useSkyData();
   const webGl = useWebGl();
@@ -103,11 +106,11 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
   const shownGroups = useMemo(
     () =>
       groups.flatMap(({ position, satellites }) => {
-        const fitting = satellites.filter((s) => isOf(s, kind, layer));
+        const fitting = satellites.filter((s) => isOf(s, kind, layer, group));
         if (target?.kind === "belt" && target.position === position) return [{ position, satellites: fitting.length > 0 ? fitting : satellites }];
         return fitting.length > 0 ? [{ position, satellites: fitting }] : [];
       }),
-    [groups, kind, layer, target],
+    [groups, kind, layer, group, target],
   );
   const positions = useMemo(() => shownGroups.map(({ position, satellites }) => ({ position, count: satellites.length })), [shownGroups]);
   const shownTracks = useMemo(
@@ -116,9 +119,9 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
         if (target?.kind === "passer" && target.id === id) return true;
         const page = pages?.[id];
         // Without a page nobody has said what it is for or where it belongs.
-        return page ? isOf(page, kind, layer) : kind === null && layer === null;
+        return page ? isOf(page, kind, layer, group) : !isFiltered;
       }),
-    [tracks, pages, kind, layer, target],
+    [tracks, pages, kind, layer, group, isFiltered, target],
   );
 
   const passerName = useCallback(
@@ -135,7 +138,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
       positions,
       tracks: shownTracks,
       drawn: !onlyEyes,
-      layers: { belt: positions.length > 0 || (kind === null && layer === null), passers: true, stars: true, names: true },
+      layers: { belt: positions.length > 0 || !isFiltered, passers: true, stars: true, names: true },
       target,
       still,
       card: isWide ? "right" : "bottom",
@@ -162,7 +165,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, kind, layer, target, still, isWide, groups, shownGroups, tracks, pages, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, isFiltered, target, still, isWide, groups, shownGroups, tracks, pages, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -201,7 +204,7 @@ export default function SkyView({ place, selected, onSelect, kind, layer, intro 
   const sunHeight = useMemo(() => (moment === null ? null : elevationOf(sunDirection(frameAt(place, new Date(moment))))), [place, moment]);
   const visibleCount = over?.seen.filter(({ visibility }) => visibility === "visible").length ?? 0;
   const canDraw = webGl === true && !hasFailed;
-  const isEmpty = (kind !== null || layer !== null) && sky.state !== "loading" && positions.length === 0 && shownTracks.length === 0;
+  const isEmpty = isFiltered && sky.state !== "loading" && positions.length === 0 && shownTracks.length === 0;
 
   return (
     <div role="region" aria-label={t("title")} className="absolute inset-0 overflow-hidden bg-night">

@@ -3,16 +3,19 @@ import { look } from "@/lib/look";
 import { groupByPosition, satelliteKeys, type PositionGroup, type SatelliteSummary } from "@/lib/satellites";
 import { normalize, searchItems } from "@/lib/search";
 import type { SpacecraftSummary } from "@/lib/spacecraft";
+import { GROUPS } from "@/lib/groups";
 
 /** Which satellites the scene and the list show. */
 export type Filter = {
   query: string;
   kind: Kind | null;
   layer: Layer | null;
-  /** Leaves out geostationary satellites below the horizon of the city. */
+  /** One constellation, such as GPS alone among everything for navigation. */
+  group: string | null;
+  /** Leaves out what is below the horizon of the city now, or not known to be above it. */
   onlyUp: boolean;
 };
-export const NO_FILTER: Filter = { query: "", kind: null, layer: null, onlyUp: false };
+export const NO_FILTER: Filter = { query: "", kind: null, layer: null, group: null, onlyUp: false };
 
 export type Group = PositionGroup<SatelliteSummary> & { isUp: boolean };
 type Place = { lat: number; lon: number } | null;
@@ -24,18 +27,28 @@ export type Found = {
   counts: Partial<Record<Layer, number>>;
 };
 
-/** What the filter lets through. A satellite of unknown kind only shows among all kinds. */
-export function find(satellites: readonly SatelliteSummary[], spacecraft: readonly SpacecraftSummary[], filter: Filter, place: Place): Found {
-  const isKind = ({ kinds }: { kinds: readonly Kind[] }) => filter.kind === null || kinds.includes(filter.kind);
+type Sorted = { kinds: readonly Kind[]; layer: Layer | null; group: string | null };
+
+/** Whether the choices let a satellite through. One of unknown kind only shows among all kinds. */
+export const passes = (one: Sorted, { kind, layer, group }: Pick<Filter, "kind" | "layer" | "group">) =>
+  (kind === null || one.kinds.includes(kind)) &&
+  (layer === null || one.layer === layer) &&
+  (group === null || one.group === group);
+
+const NOBODY: ReadonlySet<string> = new Set();
+
+/** What the filter lets through. `above` holds the pages of those that cross the sky of the city now. */
+export function find(satellites: readonly SatelliteSummary[], spacecraft: readonly SpacecraftSummary[], filter: Filter, place: Place, above: ReadonlySet<string> = NOBODY): Found {
+  const anywhere = { ...filter, layer: null };
   const isUp = (position: number) => !place || look(place.lat, place.lon, position).elevation > 0;
   const search = <T,>(items: T[], keys: (item: T) => string[]) =>
     filter.query.trim() ? searchItems(items, keys, filter.query, items.length) : items;
 
   const onBelt = search(
-    satellites.filter((s) => s.status !== "retired" && isKind(s) && (!filter.onlyUp || isUp(s.orbitalPosition))),
+    satellites.filter((s) => s.status !== "retired" && passes(s, anywhere) && (!filter.onlyUp || isUp(s.orbitalPosition))),
     satelliteKeys,
   );
-  const elsewhere = search(spacecraft.filter(isKind), (s) => [normalize(s.name), normalize(s.nameFa ?? ""), normalize(s.operator)].filter(Boolean));
+  const elsewhere = search(spacecraft.filter((s) => passes(s, anywhere) && (!filter.onlyUp || above.has(s.slug))), (s) => [normalize(s.name), normalize(s.nameFa ?? ""), normalize(s.operator)].filter(Boolean));
   const counts: Found["counts"] = {};
   const count = (layer: Layer | null, by: number) => {
     if (layer) counts[layer] = (counts[layer] ?? 0) + by;
@@ -55,3 +68,27 @@ export function find(satellites: readonly SatelliteSummary[], spacecraft: readon
 /** The kinds that at least one satellite has. */
 export const availableKinds = (...lists: (readonly { kinds: readonly Kind[] }[])[]) =>
   new Set(lists.flatMap((list) => list.flatMap(({ kinds }) => kinds)));
+
+export type Members = { group: string; count: number };
+/** The constellations that have satellites of this kind, with how many they have. */
+export function groupsIn(satellites: readonly SatelliteSummary[], spacecraft: readonly SpacecraftSummary[], kind: Kind | null): Members[] {
+  const counts = new Map<string, number>();
+  const add = (one: Sorted, members: number) => {
+    const group = passes(one, { kind, layer: null, group: null }) ? one.group : null;
+    if (group) counts.set(group, (counts.get(group) ?? 0) + members);
+  };
+  for (const one of satellites) if (one.status !== "retired") add(one, 1);
+  for (const one of spacecraft) add(one, one.members ?? 1);
+  return GROUPS.flatMap(({ id }) => (counts.has(id) ? [{ group: id, count: counts.get(id)! }] : []));
+}
+
+/** The filter after a change. A choice that would leave nothing to see beside the new one is given up. */
+export function refined(filter: Filter, change: Partial<Filter>, satellites: readonly SatelliteSummary[], spacecraft: readonly SpacecraftSummary[]): Filter {
+  const next = { ...filter, ...change };
+  if (change.kind !== undefined && next.group && !groupsIn(satellites, spacecraft, next.kind).some(({ group }) => group === next.group)) next.group = null;
+  if ((change.kind !== undefined || change.group !== undefined) && change.layer === undefined && next.layer) {
+    const isLeft = [...satellites, ...spacecraft].some((one) => passes(one, next));
+    if (!isLeft) next.layer = null;
+  }
+  return next;
+}

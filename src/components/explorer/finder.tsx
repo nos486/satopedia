@@ -1,16 +1,16 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { formatPosition, localName } from "@/lib/format";
 import { wrapLongitude, type SatelliteSummary } from "@/lib/satellites";
 import type { SpacecraftSummary } from "@/lib/spacecraft";
 import { useSavedPlace } from "@/state/observer";
-import { KindChoice, LayerChoice } from "../kind-layer-filter";
+import { GroupChoice, KindChoice, LayerChoice } from "../kind-layer-filter";
 import { LAYER_COLORS } from "../layer-colors";
 import { Suggestions } from "../suggestions";
 import { styles } from "../ui";
-import { availableKinds, NO_FILTER, type Filter, type Found } from "./find";
+import { availableKinds, groupsIn, NO_FILTER, type Filter, type Found } from "./find";
 
 /** Rows shown at first, so that thousands of satellites do not slow down a phone. */
 const FIRST = 40;
@@ -25,6 +25,8 @@ type Props = {
   spacecraft: readonly SpacecraftSummary[];
   /** Said in place of a list that is still loading or could not be loaded. */
   message: string | null;
+  /** Who is above the visitor now. */
+  overhead: ReactNode;
   onSelect: (slug: string) => void;
   /** Shows a position, on which no satellite needs to be listed. */
   onPosition: (position: number) => void;
@@ -57,12 +59,13 @@ export default function Finder(props: Props) {
   );
 }
 
-function Filters({ filter, onFilter, found, satellites, spacecraft, message, onSelect }: Props) {
+function Filters({ filter, onFilter, found, satellites, spacecraft, message, overhead, onSelect }: Props) {
   const t = useTranslations("explorer");
   const tPicker = useTranslations("satellitePicker");
   const locale = useLocale();
   const place = useSavedPlace();
   const available = useMemo(() => availableKinds(satellites, spacecraft), [satellites, spacecraft]);
+  const groups = useMemo(() => groupsIn(satellites, spacecraft, filter.kind), [satellites, spacecraft, filter.kind]);
   // Another filter starts with a short list again.
   const [more, setMore] = useState<{ filter: Filter; rows: number }>({ filter, rows: FIRST });
   const rows = more.filter === filter ? more.rows : FIRST;
@@ -101,6 +104,10 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, onS
         className={`mb-5 ${styles.field}`}
       />
       <KindChoice value={filter.kind} onChange={(kind) => onFilter({ kind })} available={available} />
+      <div className="mt-5 empty:hidden">
+        <GroupChoice value={filter.group} onChange={(group) => onFilter({ group })} offered={groups} />
+      </div>
+      <div className="mt-5 empty:hidden">{overhead}</div>
       <div className="mt-5">
         <LayerChoice value={filter.layer} onChange={(layer) => onFilter({ layer })} counts={message ? null : found.counts} />
       </div>
@@ -113,7 +120,7 @@ function Filters({ filter, onFilter, found, satellites, spacecraft, message, onS
 
       <div className="mt-4 flex items-baseline justify-between gap-4">
         <h2 className="font-bold">{t("list")}</h2>
-        {(filter.kind || filter.layer || filter.query || filter.onlyUp) && (
+        {(filter.kind || filter.layer || filter.group || filter.query || filter.onlyUp) && (
           <button type="button" onClick={() => onFilter(NO_FILTER)} className={`min-h-11 cursor-pointer ${styles.link}`}>
             {t("clear")}
           </button>
