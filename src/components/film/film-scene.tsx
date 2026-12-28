@@ -340,7 +340,10 @@ function useGestures(
       if (travelled < 6 || !film.isInSpace()) return;
       if (!canvas.hasPointerCapture(event.pointerId)) canvas.setPointerCapture(event.pointerId);
       if (!latest.current.isExploring) latest.current.onGrab();
-      if (fingers.size === 2) director.zoom(apart / Math.max(1, spread()));
+      if (fingers.size === 2) {
+        const [a, b] = [...fingers.values()] as [typeof now, typeof now];
+        director.zoom(apart / Math.max(1, spread()), groundAt((a.x + b.x) / 2, (a.y + b.y) / 2));
+      }
       else {
         const perPixel = 4 / canvas.clientHeight;
         director.turn(-(now.x - before.x) * perPixel, (now.y - before.y) * perPixel);
@@ -350,6 +353,10 @@ function useGestures(
     const up = (event: PointerEvent) => {
       if (!fingers.delete(event.pointerId) || travelled >= 6 || event.type === "pointercancel") return;
       latest.current.onPick(point(event));
+    };
+    const groundAt = (x: number, y: number) => {
+      const box = canvas.getBoundingClientRect();
+      return film.groundAt(x - box.left, y - box.top);
     };
     const point = (event: MouseEvent) => {
       const box = canvas.getBoundingClientRect();
@@ -375,7 +382,8 @@ function useGestures(
     const wheel = (event: WheelEvent) => {
       if (!latest.current.isExploring) return;
       event.preventDefault();
-      director.zoom(Math.exp(MathUtils.clamp(event.deltaY, -40, 40) * (event.ctrlKey ? 0.01 : 0.004)));
+      const factor = Math.exp(MathUtils.clamp(event.deltaY, -40, 40) * (event.ctrlKey ? 0.01 : 0.004));
+      director.zoom(factor, groundAt(event.clientX, event.clientY));
       invalidate();
     };
     canvas.addEventListener("pointerdown", down);
