@@ -1,0 +1,223 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+
+// The tests share one database and follow an admin's first day, so their order matters.
+test.describe.configure({ mode: "serial" });
+
+const PASSWORD = "a long test password";
+const PANEL_PAGES = [
+  "/admin",
+  "/admin/satellites",
+  "/admin/satellites/new",
+  "/admin/transponders",
+  "/admin/transponders/new",
+  "/admin/drafts",
+  "/admin/import",
+  "/admin/history",
+];
+const API = [
+  "/api/admin/backup",
+  "/api/admin/export/satellites",
+  "/api/admin/export/transponders",
+  "/api/admin/no-such-thing",
+];
+
+let page: Page;
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  page = await (await browser.newContext({ baseURL })).newPage();
+});
+test.afterAll(() => page.context().close());
+
+async function signIn(target: Page, password: string) {
+  await target.goto("/admin/login");
+  await target.getByLabel("نام کاربری").fill("admin");
+  await target.getByLabel("رمز عبور").fill(password);
+  await target.getByRole("button", { name: "ورود" }).click();
+}
+
+// Next.js keeps an empty alert of its own on every page.
+const alert = (target: Page) => target.locator("div[role=alert]:not([id])");
+const save = () => page.getByRole("button", { name: "ذخیره", exact: true }).click();
+
+test("without a session every page leads to login and every API answers 401", async ({ request }) => {
+  for (const path of [...PANEL_PAGES, "/admin/password"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL("/admin/login");
+  }
+  for (const path of API) {
+    expect((await request.get(path)).status(), path).toBe(401);
+    expect((await request.post(path)).status(), path).toBe(path.endsWith("thing") ? 401 : 405);
+  }
+});
+
+test("admin/admin opens nothing but the new password page", async () => {
+  await signIn(page, "admin");
+  await expect(page).toHaveURL("/admin/password");
+  for (const path of PANEL_PAGES) {
+    await page.goto(path);
+    await expect(page).toHaveURL("/admin/password");
+  }
+  for (const path of API) expect((await page.request.get(path)).status(), path).toBe(403);
+});
+
+test("the session cookie is closed to scripts and other sites", async () => {
+  const [cookie] = (await page.context().cookies()).filter((c) => c.name === "satopedia_admin");
+  expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: "Lax" });
+});
+
+test("a new password opens the panel, and admin/admin stops working", async ({ browser, baseURL }) => {
+  await page.goto("/admin/password");
+  await page.getByLabel("رمز فعلی").fill("admin");
+  await page.getByLabel("رمز جدید", { exact: false }).first().fill(PASSWORD);
+  await page.getByLabel("تکرار رمز جدید").fill(PASSWORD);
+  await page.getByRole("button", { name: "ذخیره رمز" }).click();
+  await expect(page).toHaveURL("/admin");
+
+  const other = await (await browser.newContext({ baseURL })).newPage();
+  await signIn(other, "admin");
+  await expect(alert(other)).toHaveText("نام کاربری یا رمز عبور درست نیست.");
+  await other.context().close();
+});
+
+test("the panel is Persian, right to left and hidden from search engines", async () => {
+  const response = await page.goto("/admin");
+  expect(response?.headers()["x-robots-tag"]).toContain("noindex");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.locator("html")).toHaveAttribute("lang", "fa");
+});
+
+test("a satellite can be added and edited, and what the admin changed is locked", async () => {
+  await page.goto("/admin/satellites/new");
+  await page.getByLabel("شناسه").fill("Bad Slug");
+  await page.getByLabel("نام انگلیسی").fill("Test Sat");
+  await page.getByLabel("نام فارسی").fill("ماهواره آزمایشی");
+  await page.getByLabel("موقعیت مداری").fill("42");
+  await page.getByLabel("اپراتور").fill("Tester");
+  await page.getByLabel("نام منبع").fill("Test");
+  await page.getByLabel("Ku").check();
+  await save();
+  await expect(alert(page)).toContainText("شناسه");
+  await expect(page.getByLabel("نام فارسی")).toHaveValue("ماهواره آزمایشی");
+  await expect(page.getByLabel("Ku")).toBeChecked();
+
+  await page.getByLabel("شناسه").fill("test-sat");
+  await save();
+  await expect(page).toHaveURL(/\/admin\/satellites\/test-sat/);
+  await page.getByLabel("شماره NORAD").fill("12345");
+  await save();
+  await expect(page.getByRole("status")).toHaveText("ذخیره شد.");
+  await expect(page.getByLabel("شماره NORAD").and(page.locator("[type=checkbox]"))).toBeVisible();
+});
+
+test("a transponder is added with channels, and a near duplicate needs a second yes", async () => {
+  const fill = async (frequency: string) => {
+    await page.goto("/admin/transponders/new");
+    await page.getByLabel("موقعیت مداری").fill("42");
+    await page.getByLabel("ماهواره", { exact: true }).selectOption("test-sat");
+    await page.getByLabel("فرکانس").fill(frequency);
+    await page.getByLabel("سیمبل‌ریت").fill("27500");
+    await page.getByLabel("نام منبع").fill("Test");
+  };
+  await fill("11000");
+  await page.getByRole("button", { name: "افزودن کانال" }).click();
+  await page.getByLabel("نام", { exact: true }).fill("Channel One");
+  await save();
+  await expect(page).toHaveURL(/\/admin\/transponders\/[0-9a-f-]{36}/);
+  await expect(page.getByLabel("نام", { exact: true })).toHaveValue("Channel One");
+
+  await fill("11002");
+  await save();
+  await expect(page.getByText("احتمالاً تکراری است")).toBeVisible();
+  await expect(page.getByLabel("فرکانس")).toHaveValue("11002");
+  await page.getByRole("button", { name: "با این حال ذخیره کن" }).click();
+  await expect(page).toHaveURL(/\/admin\/transponders\/[0-9a-f-]{36}/);
+});
+
+test("a CSV file is previewed before it is saved", async () => {
+  const csv = [
+    "orbital_position,frequency_mhz,polarization,symbol_rate_ks,system,band,origin,status,verified_at",
+    "42.0,11000,H,27500,DVB-S,Ku,tv_scan,draft,", // changed: the system
+    "42.0,11200,V,30000,DVB-S2,Ku,tv_scan,published,", // new
+    "42.0,11201,V,30000,DVB-S2,Ku,tv_scan,draft,", // new, near duplicate
+    "42.0,oops,V,30000,DVB-S2,Ku,tv_scan,draft,", // broken
+  ].join("\n");
+  await page.goto("/admin/import");
+  await page.getByLabel("فایل CSV").setInputFiles({ name: "t.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "پیش‌نمایش" }).click();
+  await expect(page.locator("dd")).toHaveText(["2", "1", "0", "1"]);
+  await expect(page.getByText(/احتمالاً تکراری با: .42° 11201 V 30000/)).toBeVisible();
+  await page.getByLabel("وارد شود 42° 11201").uncheck();
+  await page.getByRole("button", { name: "وارد کردن 2 ردیف" }).click();
+  await expect(page.getByRole("status")).toHaveText("2 ردیف وارد شد.");
+});
+
+test("drafts are approved in bulk with today's date", async () => {
+  await page.goto("/admin/drafts");
+  await expect(page.getByText("3 نتیجه")).toBeVisible();
+  await page.getByLabel("انتخاب همه این صفحه").check();
+  await page.getByRole("button", { name: "تأیید و انتشار" }).click();
+  await expect(page.getByRole("status")).toHaveText("3 ترانسپوندر تغییر کرد.");
+  await expect(page.getByText("0 نتیجه")).toBeVisible();
+  await page.goto("/admin/transponders?status=published");
+  await expect(page.getByText(new Date().toISOString().slice(0, 10))).toHaveCount(3);
+});
+
+test("a bulk edit changes only the ticked fields", async () => {
+  await page.goto("/admin/transponders?frequency=11200");
+  await page.getByLabel("انتخاب همه این صفحه").check();
+  await page.getByText("ویرایش گروهی").click();
+  await page.getByLabel("ماهواره", { exact: true }).and(page.locator("[type=checkbox]")).check();
+  await page.getByLabel("ماهواره", { exact: true }).and(page.locator("select")).selectOption("test-sat");
+  await page.getByRole("button", { name: "ذخیره برای انتخاب‌شده‌ها" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 ترانسپوندر تغییر کرد.");
+  await expect(page.locator("tbody tr")).toContainText(["test-sat"]);
+  await expect(page.locator("tbody tr")).toContainText(["منتشرشده"]);
+});
+
+test("history undoes a change", async () => {
+  await page.goto("/admin/history");
+  const latest = page.locator("ol > li").first();
+  await expect(latest).toContainText("ویرایش گروهی");
+  await latest.getByRole("button", { name: "برگرداندن" }).click();
+  await expect(page.locator("ol > li").first()).toContainText("برگرداندن تغییر");
+  await page.goto("/admin/transponders?frequency=11200");
+  await expect(page.locator("tbody tr")).not.toContainText(["test-sat"]);
+});
+
+test("exports and the backup download", async () => {
+  await page.goto("/admin");
+  for (const [name, content] of [
+    ["خروجی CSV ماهواره‌ها", "test-sat"],
+    ["خروجی CSV ترانسپوندرها", "11200"],
+    ["پشتیبان دیتابیس (SQL)", 'INSERT INTO "channels"'],
+  ] as const) {
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name }).click(),
+    ]);
+    const body = await readFile(await download.path(), "utf8");
+    expect(body).toContain(content);
+    expect(body).not.toContain("scrypt$");
+  }
+});
+
+test("five wrong passwords lock the login", async ({ browser, baseURL }) => {
+  const other = await (await browser.newContext({ baseURL })).newPage();
+  // The fifth is the attempt with the old password, earlier in this file.
+  for (let i = 0; i < 4; i++) {
+    await signIn(other, `wrong ${i}`);
+    await expect(alert(other)).toHaveText("نام کاربری یا رمز عبور درست نیست.");
+  }
+  await signIn(other, PASSWORD);
+  await expect(alert(other)).toContainText("۱۵ دقیقه");
+  await other.context().close();
+});
+
+test("logging out closes the panel", async () => {
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "خروج" }).click();
+  await expect(page).toHaveURL("/admin/login");
+  await page.goto("/admin/history");
+  await expect(page).toHaveURL("/admin/login");
+});
