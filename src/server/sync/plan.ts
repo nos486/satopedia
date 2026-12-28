@@ -1,5 +1,5 @@
 import { changedFields, type Change, type Satellite } from "../changes";
-import { DRIFTING_DEG_PER_DAY, type GcatSatellite } from "./gcat";
+import type { GcatSatellite } from "./gcat";
 import { compare, distance, identityOf, type Identity } from "./identity";
 
 export const GCAT_NAME = "GCAT (J. McDowell, planet4589.org/space/gcat)";
@@ -9,6 +9,8 @@ export const GCAT_PAGE = "https://planet4589.org/space/gcat/";
 const MOVED_DEG = 0.3;
 /** Satellites at nearly the same place are shown as one position. */
 const SAME_POSITION_DEG = 0.15;
+/** Faster than this, a satellite is on its way and has no position of its own yet. */
+const DRIFTING_DEG_PER_DAY = 0.25;
 
 export type MatchReview = { id: string; kind: "match"; data: { source: GcatSatellite; candidates: string[] } };
 export type InactiveReview = { id: string; kind: "inactive"; data: { slug: string } };
@@ -68,7 +70,7 @@ export function satelliteFrom(source: GcatSatellite, slug: string, positions: Se
     polSkewOffsetDeg: null,
     status: "unknown",
     confidence: "secondary",
-    note: null,
+    note: source.positionSource && `Position: ${source.positionSource}`,
     lockedFields: [],
     sourceName: GCAT_NAME,
     sourceUrl: GCAT_PAGE,
@@ -90,7 +92,8 @@ export function updateFrom(before: Satellite, source: GcatSatellite, positions: 
   // Rows from elsewhere keep their own spelling of the name and operator.
   if (before.sourceName === GCAT_NAME) Object.assign(wanted, { nameEn: source.name, operator: source.operator });
 
-  const moved = !isDrifting(source) && distance(before.orbitalPosition, source.position) > MOVED_DEG;
+  // A position that was not measured is only for satellites that have none here yet.
+  const moved = !source.positionSource && !isDrifting(source) && distance(before.orbitalPosition, source.position) > MOVED_DEG;
   if (moved && !before.lockedFields.includes("orbitalPosition")) {
     wanted.orbitalPosition = settle(source.position, positions);
     wanted.verifiedAt = source.measuredAt;
