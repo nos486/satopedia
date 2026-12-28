@@ -2,16 +2,19 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { ArticlePhoto, ArticleText } from "@/components/article";
 import { Broadcasts } from "@/components/broadcasts";
 import { ClientMessages } from "@/components/client-messages";
 import { LookFromHere } from "@/components/look-from-here";
-import { SatelliteModel } from "@/components/globe/satellite-model";
+import { SpacecraftPage } from "@/components/spacecraft-page";
+import { SatelliteModel } from "@/components/models/satellite-model";
 import { Ltr, Notice, PageIntro, styles } from "@/components/ui";
 import { Link } from "@/i18n/navigation";
 import { ownerName } from "@/lib/country";
 import { formatAngle, formatPosition, isolate, localName, withUnit } from "@/lib/format";
 import { isForCommunications, wrapLongitude } from "@/lib/satellites";
-import { readCoverage, readOrbit, readSatellite, readSatellites } from "@/server/public";
+import { subjectOf } from "@/lib/spacecraft";
+import { readArticle, readContent, readCoverage, readOrbit, readSatellite, readSatellites, readSpacecraft } from "@/server/public";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +23,13 @@ type Props = PageProps<"/[locale]/satellites/[slug]">;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const [{ slug }, locale, t] = await Promise.all([params, getLocale(), getTranslations("satellite")]);
   const satellite = await readSatellite(slug);
-  if (!satellite || satellite === "missing") return {};
+  if (satellite === "missing") {
+    const other = await readSpacecraft(slug);
+    if (!other || other === "missing") return {};
+    const about = await getTranslations("spacecraft");
+    return { title: other.name, description: about("metaDescription", { name: other.name, operator: other.operator }) };
+  }
+  if (!satellite) return {};
   const name = localName(satellite, locale);
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
   return {
@@ -39,8 +48,12 @@ export default async function SatellitePage({ params }: Props) {
     readSatellite(slug),
     readSatellites(),
   ]);
-  if (satellite === "missing") notFound();
-  if (!satellite) {
+  if (satellite === "missing") {
+    const other = await readSpacecraft(slug);
+    if (other === "missing") notFound();
+    if (other) return <SpacecraftPage spacecraft={other} />;
+  }
+  if (!satellite || satellite === "missing") {
     return (
       <>
         <PageIntro title={t("unavailableTitle")} />
@@ -49,9 +62,11 @@ export default async function SatellitePage({ params }: Props) {
     );
   }
 
-  const [orbit, coverage] = await Promise.all([
+  const [orbit, coverage, article, content] = await Promise.all([
     satellite.noradId ? readOrbit(satellite.noradId) : null,
     isForCommunications(satellite) ? readCoverage(satellite.orbitalPosition) : null,
+    satellite.noradId ? readArticle(subjectOf({ noradId: satellite.noradId, name: satellite.nameEn })) : null,
+    readContent(slug),
   ]);
   const name = localName(satellite, locale);
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
@@ -113,6 +128,7 @@ export default async function SatellitePage({ params }: Props) {
         <div>
           {description && <p className="max-w-prose text-lg">{description}</p>}
 
+          {!description && article && <ArticleText article={article} name={name} />}
           {coverage && <Broadcasts rows={coverage} position={position} />}
 
           <h2 className="mt-12 text-2xl font-bold">{t("factsTitle")}</h2>
@@ -152,8 +168,9 @@ export default async function SatellitePage({ params }: Props) {
         </div>
 
         <div className="space-y-8 max-lg:order-first">
-          <ClientMessages of={["look", "scene"]}>
-            <SatelliteModel label={t("modelAlt")} caption={t("modelCaption")} />
+          <ArticlePhoto article={article} content={content} name={name} />
+          <SatelliteModel satellite={{ ...satellite, model: content?.model }} />
+          <ClientMessages of={["look"]}>
             <LookFromHere position={satellite.orbitalPosition} />
           </ClientMessages>
           <Link href={`/?sat=${satellite.slug}`} className={`w-full ${styles.primary}`}>

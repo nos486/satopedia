@@ -184,16 +184,17 @@ export class Kit {
   }
 
   /**
-   * A solar panel, flat in the y-z plane and seen from both sides: `height` along y, `width` along z. The cells
-   * are about `cell` in size.
+   * A solar panel, flat in the y-z plane: `height` along y, `width` along z. The cells are about `cell` in size. They
+   * are drawn on both sides, since a scene may look from either, but a `gold` blanket has a plain back towards +x.
    */
   panel(height: number, width: number, at: V3, { cell = 0.4, color = "#ffffff", back = "#8d949a", thick = 0.05, gold = false }: { cell?: number; color?: string; back?: string; thick?: number; gold?: boolean } = {}) {
     const face = new BoxGeometry(thick, height, width);
     const uv = face.getAttribute("uv");
     for (let i = 0; i < 8; i++) uv.setXY(i, (uv.getX(i) * width) / cell / 4, (uv.getY(i) * height) / cell / 4);
-    face.setIndex(Array.from(face.index!.array).slice(6, 12)); // the face toward -x
+    face.setIndex(Array.from(face.index!.array).slice(gold ? 6 : 0, 12)); // the faces toward +x and -x
     this.add(face.translate(...at), color, { finish: gold ? "goldCells" : "cells" });
-    const rest = new BoxGeometry(thick, height * 1.01, width * 1.01).translate(at[0] + thick * 0.5, at[1], at[2]);
+    // The frame lies between the two faces, or behind the only one.
+    const rest = new BoxGeometry(gold ? thick : thick * 0.4, height * 1.01, width * 1.01).translate(at[0] + (gold ? thick * 0.5 : 0), at[1], at[2]);
     this.add(rest, back, { finish: "metal" });
   }
 

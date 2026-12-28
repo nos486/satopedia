@@ -43,6 +43,7 @@ function drum(kit: Kit, radius: number, height: number) {
   for (let i = 0; i < sides; i++) {
     kit.place({ turn: [0, (i * 360) / sides, 0] }, () => kit.panel(height, (2 * Math.PI * radius) / sides - 0.015, [-radius, 0, 0], { cell: 0.13, thick: 0.02 }));
   }
+  kit.tube([0, -height / 2, 0], [0, height / 2, 0], radius * 0.98, "#16315e", { sides: 40 });
   for (const end of [-1, 1]) {
     kit.tube([0, end * (height / 2 - 0.02), 0], [0, end * (height / 2 + 0.03), 0], radius * 1.005, "#caa04a", { sides: 40, finish: "foil" });
     kit.ring(radius, 0.03, [0, (end * height) / 2, 0], "#d6d9da");

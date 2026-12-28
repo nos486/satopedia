@@ -7,6 +7,7 @@
   "nav": {
     "label": "Site sections",
     "satellites": "Satellites",
+    "models": "3D models",
     "polarization": "Signal lab",
     "learn": "Lessons"
   },
@@ -48,6 +49,10 @@
     "satellites": {
       "title": "Satellites",
       "description": "Satellites by position, band and operator, with the facts about each one."
+    },
+    "models": {
+      "title": "3D models",
+      "description": "Space stations, satellites and the landmarks of cities, to turn around and look at closely."
     },
     "polarization": {
       "title": "Signal lab",
@@ -194,7 +199,8 @@
       "status": "Status",
       "all": "All",
       "purpose": "Purpose"
-    }
+    },
+    "allLink": "Every kind of satellite, in every orbit"
   },
   "satelliteStatus": {
     "active": "Active",
@@ -231,8 +237,6 @@
     },
     "verifiedAt": "Last checked: {date}",
     "notVerified": "No check date is recorded.",
-    "modelAlt": "3D model of a communications satellite",
-    "modelCaption": "A general communications satellite, not the exact shape of this one.",
     "onGlobe": "Show on the globe",
     "neighbours": "Other satellites at {position}",
     "neighboursNote": "One dish that faces this position can receive all of them.",
@@ -397,7 +401,8 @@
       "cldr": "Persian names of major world cities.",
       "naturalEarth": "Coastlines and borders on the globe, public domain.",
       "nasa": "Elevation map of the Earth, public domain.",
-      "vazirmatn": "The typeface of this site."
+      "vazirmatn": "The typeface of this site.",
+      "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it."
     },
     "rowsTitle": "Sources of the satellite entries",
     "rowsIntro": "The source of each satellite is also given on its own page."
@@ -409,6 +414,87 @@
     "earth": "Earth observation",
     "surveillance": "Surveillance",
     "science": "Science",
-    "technology": "Technology test"
+    "technology": "Technology test",
+    "crewed": "Crewed and space stations",
+    "probe": "Space probes",
+    "education": "Education"
+  },
+  "allSatellites": {
+    "title": "Every kind of satellite",
+    "intro": "Working satellites in every orbit: communications, navigation, weather, science, space stations and more. Large fleets such as Starlink share one page.",
+    "filters": {
+      "q": "Search",
+      "purpose": "Purpose",
+      "orbit": "Orbit",
+      "country": "Owner's country",
+      "all": "All",
+      "submit": "Show"
+    },
+    "count": "{count} entries",
+    "empty": "Nothing matches these filters.",
+    "notLoaded": "The list of other orbits is not loaded yet. It fills a few minutes after a deploy.",
+    "members": "{count} satellites",
+    "next": "Next page",
+    "previous": "Previous page",
+    "page": "Page {page} of {pages}",
+    "dishList": "TV satellites by position"
+  },
+  "orbitGroup": {
+    "low": "Low Earth orbit",
+    "medium": "Medium Earth orbit",
+    "geostationary": "Geostationary",
+    "high": "Elongated or very high orbit",
+    "beyond": "Beyond Earth orbit"
+  },
+  "spacecraft": {
+    "metaDescription": "{name}, operated by {operator}: purpose, orbit, owner's country and details.",
+    "fleet": "A fleet of {count} working satellites",
+    "facts": {
+      "orbit": "Orbit",
+      "height": "Height above the Earth",
+      "usualHeight": "Usual height",
+      "inclination": "Angle to the equator",
+      "firstLaunch": "First launch",
+      "lastLaunch": "Latest launch"
+    },
+    "heightRange": "{low} to {high}",
+    "source": "List and details:"
+  },
+  "article": {
+    "title": "About {name}",
+    "source": "From Wikipedia:",
+    "licence": "CC BY-SA 4.0 licence",
+    "englishOnly": "No Persian text was found, so this is the English one.",
+    "photo": "Photo of {name}",
+    "photoBy": "Photo: {author}",
+    "photoFrom": "from Wikimedia Commons",
+    "none": "No description of this satellite was found.",
+    "photoSource": "photo source"
+  },
+  "models": {
+    "intro": "Turn each model by hand, or come closer to see its details. Satellites and buildings are drawn from their known shapes and sizes, so small details may differ from the real ones.",
+    "viewer": "3D model: {name}",
+    "closer": "Closer",
+    "farther": "Farther",
+    "night": "Night",
+    "place": "{city}, {height} high",
+    "all": "See all models",
+    "groups": {
+      "own": "Well-known craft and stations",
+      "family": "Families of communications satellites",
+      "general": "General models",
+      "iran": "Cities of Iran",
+      "world": "Cities of the world"
+    },
+    "note": {
+      "own": "Made after the real shape of this craft.",
+      "family": "Made after the platform that many satellites share.",
+      "general": "Shows a kind of craft, not one of them exactly."
+    },
+    "fit": {
+      "own": "Model of {name}, made after its real shape. Small details may differ.",
+      "family": "Model of the {name} family, which this satellite belongs to or resembles. Its own details differ.",
+      "general": "General model: {name}. It is not the exact shape of this one."
+    }
   }
 }
