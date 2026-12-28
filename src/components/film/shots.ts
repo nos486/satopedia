@@ -206,8 +206,28 @@ export function overview(stage: Stage, other: Point): View {
   return { focus: stage.fromGlobe(middle), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };
 }
 
+/** The farthest the camera goes by itself, so that everything still fits between it and the stars. */
+const MAX_DISTANCE = 45;
+
+/** Where the large satellite stands, on the axes of the globe. */
+export type Spot = {
+  at: Vector3;
+  /** Its size. Close to the Earth it has to be smaller, or it would stick in the ground. */
+  size: number;
+  /** Its degrees along the belt, or null on another orbit. */
+  position: number | null;
+};
+export const spotOnBelt = (position: number): Spot => ({ at: onGlobe(0, position, ORBIT_RADIUS), size: 1, position });
+export const spotAt = (at: Vector3): Spot => ({ at, size: Math.min(1, (at.length() - 1) * 0.55), position: null });
+
 /** What the globe shows while the visitor looks around. */
-export type Goal = { place: Point | null; satellite: number | null; isClose: boolean };
+export type Goal = {
+  place: Point | null;
+  satellite: Spot | null;
+  isClose: boolean;
+  /** How far from the centre of the Earth the orbits go that the view is about, or null for the belt. */
+  reach: number | null;
+};
 /** How far the visitor turned and moved the camera from there: radians, and a factor for the distance. */
 export type Turned = { yaw: number; pitch: number; zoom: number };
 
@@ -215,26 +235,35 @@ export type Turned = { yaw: number; pitch: number; zoom: number };
  * The view for a goal: the whole belt, a city and its line to a satellite seen from the side, or the
  * satellite itself with the Earth behind it.
  */
-export function exploreView(stage: Stage, aspect: number, { place, satellite, isClose }: Goal, turned: Turned): View {
+export function exploreView(stage: Stage, aspect: number, { place, satellite, isClose, reach }: Goal, turned: Turned): View {
   const widen = Math.max(1, 1 / aspect);
   const above = place && place.lat < 0 ? -1 : 1;
   let focus: Vector3;
   let direction: Vector3;
   let distance: number;
+  let floor = 1.25;
   if (isClose && satellite !== null) {
-    const at = onGlobe(0, satellite, ORBIT_RADIUS);
-    const side = place && MathUtils.euclideanModulo(satellite - place.lon + 180, 360) - 180 > 0 ? -1 : 1;
-    focus = onGlobe(0, satellite, ORBIT_RADIUS - 0.12);
-    direction = onGlobe(14 * above, satellite + side * 38).multiplyScalar(2.2).addScaledVector(at, 0.1).normalize();
-    distance = 2.3 * widen ** 0.5;
+    const { at, size, position } = satellite;
+    const side = place && position !== null && MathUtils.euclideanModulo(position - place.lon + 180, 360) - 180 > 0 ? -1 : 1;
+    const outward = at.clone().normalize();
+    const east = new Vector3(0, 1, 0).cross(outward).normalize();
+    focus = at.clone().addScaledVector(outward, -0.12 * size);
+    direction = outward.clone().multiplyScalar(1.05).addScaledVector(east, 0.6 * side).addScaledVector(outward.clone().cross(east), 0.24 * above).normalize();
+    distance = 2.3 * size * widen ** 0.5;
+    floor = Math.min(floor, 1 + (at.length() - 1) * 0.6);
+  } else if (reach !== null || (satellite && satellite.position === null)) {
+    focus = new Vector3();
+    direction = onGlobe(24 * above, (place?.lon ?? 51) + 24);
+    distance = Math.min(MAX_DISTANCE, 3.5 * (reach ?? satellite!.at.length()) * widen);
   } else if (!place && satellite === null) {
     focus = new Vector3();
     direction = onGlobe(24, 80);
     distance = 14 * widen;
   } else {
     // From beside the line between the city and the satellite, so that it is not seen end on.
-    const start = place?.lon ?? satellite!;
-    const between = satellite === null ? 0 : MathUtils.euclideanModulo(satellite - start + 180, 360) - 180;
+    const position = satellite?.position ?? null;
+    const start = place?.lon ?? position!;
+    const between = position === null ? 0 : MathUtils.euclideanModulo(position - start + 180, 360) - 180;
     const middle = start + between * 0.6;
     focus = onGlobe(0, middle, 2.6);
     direction = onGlobe(22 * above, middle + (between > 0 ? -1 : 1) * 54);
@@ -244,7 +273,7 @@ export function exploreView(stage: Stage, aspect: number, { place, satellite, is
   const lat = MathUtils.clamp(Math.asin(direction.y) + turned.pitch, -1.45, 1.45) * MathUtils.RAD2DEG;
   const lon = (Math.atan2(-direction.z, direction.x) + turned.yaw) * MathUtils.RAD2DEG;
   const eye = onGlobe(lat, lon).multiplyScalar(distance * turned.zoom).add(focus);
-  if (eye.length() < 1.25) eye.setLength(1.25);
+  if (eye.length() < floor) eye.setLength(floor);
   return { focus: stage.fromGlobe(focus), eye: stage.fromGlobe(eye), up: stage.north.clone(), fov: 38 };
 }
 

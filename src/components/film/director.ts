@@ -2,6 +2,7 @@ import { MathUtils } from "three";
 import { TIMES, type Chapter } from "./chapters";
 import type { Frame } from "./film";
 import { blendViews, exploreView, overview, setStage, viewAt, type Goal, type Stage, type Turned, type View } from "./shots";
+import type { Ring } from "./rings";
 import { SWING, type Show } from "./space";
 
 const between = (value: number, low: number, high: number) => MathUtils.smoothstep(value, low, high);
@@ -12,6 +13,7 @@ const ARRIVED = 8;
 function filmShow(time: number): Show {
   const closing = between(time, TIMES.dive + 1.2, TIMES.signal);
   return {
+    layers: 0,
     belt: between(time, TIMES.orbit - 1.6, TIMES.orbit) * (1 - 0.6 * closing),
     scale: 0,
     rays: 0,
@@ -31,10 +33,11 @@ export const filmFrame = (stage: Stage, aspect: number, time: number): Frame => 
   offset: { x: 0, y: aspect < 0.85 ? 0.3 : 0.24 },
 });
 
-function exploreShow({ place, satellite, isClose }: Goal, isUp: boolean): Show {
+function exploreShow({ place, satellite, isClose, reach, isBeltShown }: Exploring, isUp: boolean): Show {
   return {
-    belt: 0.9,
-    scale: isClose ? 0.35 : 1,
+    layers: isClose ? 0.25 : reach === null ? 0.62 : 0.9,
+    belt: isBeltShown ? 0.9 : 0.3,
+    scale: isClose ? 0.35 : isBeltShown ? 1 : 0,
     rays: place ? (satellite === null ? 1 : 0.45) : 0,
     fleet: isClose ? 0.16 : 0.42,
     hero: satellite === null ? 0 : isClose ? 0.95 : 0.75,
@@ -70,6 +73,10 @@ const STILL: Turned = { yaw: 0, pitch: 0, zoom: 1 };
 export type Exploring = Goal & {
   /** Whether the satellite stands above the horizon of the place. */
   isUp: boolean;
+  /** Whether the geostationary layer is one of those that the visitor wants to see. */
+  isBeltShown: boolean;
+  /** The orbits in the scene. They fade in when others take their place. */
+  rings: readonly Ring[];
   offset: Frame["offset"];
 };
 
@@ -147,15 +154,17 @@ export function createDirector() {
 
     explore(next: Exploring, isInstant = false) {
       const before = exploring;
-      const isOther = !before || before.satellite !== next.satellite;
+      const isOther = !before || !(before.satellite === next.satellite || (before.satellite && next.satellite && before.satellite.at.equals(next.satellite.at)));
       const isSamePlace = before?.place?.lat === next.place?.lat && before?.place?.lon === next.place?.lon;
-      if (before && !isOther && isSamePlace && before.isClose === next.isClose) {
-        // Only the room on the screen or what is known about the satellite changed.
-        if (before.offset.x !== next.offset.x || before.offset.y !== next.offset.y) depart(0.5);
+      const fresh = before?.rings === next.rings ? {} : { layers: 0 };
+      if (before && !isOther && isSamePlace && before.isClose === next.isClose && before.reach === next.reach) {
+        // Only the room on the screen, the orbits, or what is known about the satellite changed.
+        if (before.rings !== next.rings || before.isBeltShown !== next.isBeltShown) depart(0.9, fresh);
+        else if (before.offset.x !== next.offset.x || before.offset.y !== next.offset.y) depart(0.5);
       } else {
         // The line to another satellite, or from another city, is drawn anew.
         const redraw = !isSamePlace || (isOther && next.satellite !== null);
-        depart(isNearGround() ? 3.6 : 1.7, redraw ? { vertical: 0, swing: 0, ...(isOther && { hero: 0 }) } : {});
+        depart(isNearGround() ? 3.6 : 1.7, { ...fresh, ...(redraw && { vertical: 0, swing: 0 }), ...(redraw && isOther && { hero: 0 }) });
         turned = { ...STILL };
         wanted = { ...STILL };
       }

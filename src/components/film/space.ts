@@ -36,13 +36,16 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { ORBIT_RADIUS } from "@/lib/look";
 import { formatPosition } from "@/lib/format";
 import { inOrbit, onGlobe, satelliteGeometry } from "../globe/geometry";
+import { createLayers } from "./layers";
+import type { Ring } from "./rings";
 import { paint, pictureOf } from "./shapes";
-import type { Stage } from "./shots";
+import type { Spot, Stage } from "./shots";
 
 /** The turn of a satellite that faces the Earth with its -x side and stretches from north to south. */
 function facingEarth(at: Vector3, north: Vector3): Matrix4 {
   const outward = at.clone().add(new Vector3(0, 1, 0)).normalize();
-  return new Matrix4().makeBasis(outward, north, outward.clone().cross(north)).setPosition(at);
+  const side = outward.clone().cross(north).normalize();
+  return new Matrix4().makeBasis(outward, side.clone().cross(outward), side).setPosition(at);
 }
 
 /** A communications satellite in general, close enough to see its foil and solar cells. */
@@ -268,6 +271,8 @@ export type Show = {
   belt: number;
   /** Degrees along the belt. */
   scale: number;
+  /** The orbits of the other layers. */
+  layers: number;
   /** Lines from the home to everything above its horizon. */
   rays: number;
   /** Size of the satellites, and of the one that the view is about. */
@@ -318,7 +323,8 @@ export function createSpace() {
   const fleet = new InstancedMesh(satelliteGeometry(), new MeshLambertMaterial({ vertexColors: true }), 1024);
   fleet.count = 0;
   belt.frustumCulled = ticks.frustumCulled = rays.frustumCulled = fleet.frustumCulled = false;
-  globe.add(earth, belt, ticks, ...signs, rays, home, fleet);
+  const layers = createLayers();
+  globe.add(earth, belt, layers.mesh, ticks, ...signs, rays, home, fleet);
 
   const hero = createSatellite();
   const vWave = createWave("#f0b23e", false);
@@ -332,23 +338,25 @@ export function createSpace() {
   /** The position whose first satellite is drawn as the hero instead. */
   let chosen: number | null = null;
   let drawnAt = -1;
+  /** Size of the large satellite, see Spot. */
+  let size = 1;
   const item = new Object3D();
   const color = new Color();
 
-  function drawFleet(size: number, hidden: number | null) {
-    drawnAt = size;
+  function drawFleet(scale: number, hidden: number | null) {
+    drawnAt = scale;
     chosen = hidden;
     const north = new Vector3(0, 1, 0);
     let index = 0;
     for (const { position, count, isUp } of berths) {
       const out = onGlobe(0, position);
       item.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(out, north, out.clone().cross(north)));
-      item.scale.setScalar(size);
+      item.scale.setScalar(scale);
       for (let i = position === hidden ? 1 : 0; i < count && index < fleet.instanceMatrix.count; i++) {
         // Neighbours in one position are really tens of kilometres apart. Here they are fanned out to be seen.
         const row = position === hidden ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.6 : (i % 3) - (Math.min(count, 3) - 1) / 2;
         item.position.copy(out).multiplyScalar(ORBIT_RADIUS + (position === hidden ? 0 : Math.floor(i / 3) * 0.14));
-        item.position.y += row * size * 0.95;
+        item.position.y += row * scale * 0.95;
         item.updateMatrix();
         fleet.setMatrixAt(index, item.matrix);
         fleet.setColorAt(index, color.set(isUp ? "#ffffff" : "#59656d"));
@@ -374,8 +382,10 @@ export function createSpace() {
       drawnAt = -1;
     },
 
+    setRings: (rings: readonly Ring[]) => layers.setRings(rings),
+
     /** Moves everything that depends on the home and the satellite. */
-    aim(stage: Stage, position: number | null, isHomeShown: boolean) {
+    aim(stage: Stage, spot: Spot | null, isHomeShown: boolean) {
       globe.matrix.copy(stage.turn).setPosition(0, -1, 0);
       globe.matrixWorldNeedsUpdate = true;
       const at = onGlobe(stage.place.lat, stage.place.lon, 1.002);
@@ -386,7 +396,8 @@ export function createSpace() {
         isHomeShown ? berths.filter((berth) => berth.isUp).flatMap((berth) => [at, inOrbit(berth.position)]) : [],
       );
 
-      target.copy(position === null ? stage.target : stage.fromGlobe(inOrbit(position)));
+      target.copy(spot ? stage.fromGlobe(spot.at) : stage.target);
+      size = spot?.size ?? 1;
       facingEarth(target, stage.north).decompose(hero.position, hero.quaternion, hero.scale);
       ray.copy(target).negate().normalize();
       // At the satellite, vertical is along the Earth's axis and horizontal is along the belt.
@@ -401,8 +412,9 @@ export function createSpace() {
       light.position.copy(stage.sun).addScaledVector(stage.north, 0.5);
     },
 
-    show(show: Show, heroAt: number, time: number, pixel: number, screen: Vector2) {
+    show(show: Show, heroAt: number | null, time: number, pixel: number, screen: Vector2) {
       belt.material.opacity = 0.5 * show.belt;
+      layers.show(show.layers, time, pixel, screen);
       ticks.material.opacity = 0.5 * show.scale;
       ticks.visible = show.scale > 0;
       for (const one of signs) {
@@ -412,7 +424,7 @@ export function createSpace() {
       rays.material.opacity = 0.2 * show.rays;
       rays.visible = show.rays > 0;
       hero.visible = show.hero > 0.02;
-      hero.scale.setScalar(Math.max(0.001, 1.15 * show.hero));
+      hero.scale.setScalar(Math.max(0.0005, 1.15 * size * show.hero));
       const hidden = show.hero > 0.02 ? heroAt : null;
       if (Math.abs(drawnAt - show.fleet) > 1e-4 || chosen !== hidden) drawFleet(show.fleet, hidden);
       for (const [wave, front, swing, width] of [
@@ -432,7 +444,7 @@ export function createSpace() {
 
     target,
     home,
-/** The large satellite. Its model can be another one: 1 long, and the Earth towards -x. */
+    /** The large satellite. Its model can be another one: 1 long, and the Earth towards -x. */
     hero,
     /** Points on the crests of the two waves, for their labels. */
     crest: (which: "vertical" | "horizontal", along: number, swing: number) =>
