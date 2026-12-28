@@ -11,6 +11,7 @@ import { syncCoverage } from "../coverage";
 import { applyChanges, insertStatements, isOneOf } from "../changes";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
+import { measureHeights } from "./heights";
 import { planCatalogue } from "./plan";
 import { GPS_URL, readGps, readLines, readSatnogs, readStation, readVisual, SATNOGS_URL, STARLINK_URL, STATION_URL, VISUAL_URL } from "./sky";
 import { CATALOGUE_VERSION, readSpacecraft } from "./spacecraft";
@@ -127,6 +128,7 @@ export async function runSync<S extends SyncSource>(
         : source === "starlink"
         ? await syncList(db, "starlink", readLines(await fetcher(STARLINK_URL)).map(packed), MIN_STARLINK)
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
+    if (source === "gcat" || source === "satnogs" || source === "starlink") await measureHeights(db);
     await finish({ status: "ok", counts });
     return { ok: true, counts };
   } catch (cause) {
