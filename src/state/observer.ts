@@ -8,10 +8,7 @@ export type Place = Omit<City, "nameEn" | "country"> & { nameEn: string | null; 
 
 type Observer = {
   place: Place | null;
-  /** Offset angle of the visitor's dish in degrees, when they know it. */
-  dishOffset: number | null;
   setPlace: (place: Place) => void;
-  setDishOffset: (degrees: number | null) => void;
 };
 
 /** Where the visitor is. It stays in this browser: nothing sends it to the server or puts it in an address. */
@@ -19,9 +16,7 @@ export const useObserver = create<Observer>()(
   persist(
     (set) => ({
       place: null,
-      dishOffset: null,
       setPlace: (place) => set({ place }),
-      setDishOffset: (dishOffset) => set({ dishOffset }),
     }),
     { name: "satopedia-observer", version: 1 },
   ),
@@ -32,12 +27,5 @@ export const useSavedPlace = () =>
   useSyncExternalStore(
     useObserver.subscribe,
     () => useObserver.getState().place,
-    () => null,
-  );
-
-export const useSavedDishOffset = () =>
-  useSyncExternalStore(
-    useObserver.subscribe,
-    () => useObserver.getState().dishOffset,
     () => null,
   );

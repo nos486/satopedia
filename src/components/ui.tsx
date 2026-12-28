@@ -44,7 +44,6 @@ export function Choice<T extends string>({
   value,
   onChange,
   className = "",
-  hideLegend = false,
 }: {
   legend: string;
   name: string;
@@ -52,12 +51,10 @@ export function Choice<T extends string>({
   value: T;
   onChange: (value: T) => void;
   className?: string;
-  /** Leaves the legend to screen readers, where the options speak for themselves. */
-  hideLegend?: boolean;
 }) {
   return (
     <fieldset className={className}>
-      <legend className={hideLegend ? "sr-only" : styles.label}>{legend}</legend>
+      <legend className={styles.label}>{legend}</legend>
       <div className="flex flex-wrap gap-px overflow-hidden rounded-sm border border-muted bg-muted">
         {options.map((option) => (
           <label

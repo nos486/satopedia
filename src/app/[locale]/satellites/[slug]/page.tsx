@@ -156,14 +156,9 @@ export default async function SatellitePage({ params }: Props) {
             <SatelliteModel label={t("modelAlt")} caption={t("modelCaption")} />
             <LookFromHere position={satellite.orbitalPosition} />
           </ClientMessages>
-          <div className="flex flex-wrap gap-3">
-            <Link href={`/align?sat=${satellite.slug}`} className={`${styles.primary} grow`}>
-              {t("align")}
-            </Link>
-            <Link href={`/?sat=${satellite.slug}`} className={`${styles.secondary} grow`}>
-              {t("onGlobe")}
-            </Link>
-          </div>
+          <Link href={`/?sat=${satellite.slug}`} className={`w-full ${styles.primary}`}>
+            {t("onGlobe")}
+          </Link>
         </div>
       </div>
 
