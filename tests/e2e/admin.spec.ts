@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { celestrakCsv, gcatFiles } from "../fixtures/sources";
 
 // The tests share one database and follow an admin's first day, so their order matters.
 test.describe.configure({ mode: "serial" });
@@ -12,11 +13,14 @@ const PANEL_PAGES = [
   "/admin/transponders",
   "/admin/transponders/new",
   "/admin/drafts",
+  "/admin/sync",
   "/admin/import",
+  "/admin/clear",
   "/admin/history",
 ];
 const API = [
   "/api/admin/backup",
+  "/api/admin/gaps",
   "/api/admin/export/satellites",
   "/api/admin/export/transponders",
   "/api/admin/no-such-thing",
@@ -89,7 +93,7 @@ test("the panel is Persian, right to left and hidden from search engines", async
 
 test("a satellite can be added and edited, and what the admin changed is locked", async () => {
   await page.goto("/admin/satellites/new");
-  await page.getByLabel("شناسه").fill("Bad Slug");
+  await page.getByLabel("شناسه", { exact: true }).fill("Bad Slug");
   await page.getByLabel("نام انگلیسی").fill("Test Sat");
   await page.getByLabel("نام فارسی").fill("ماهواره آزمایشی");
   await page.getByLabel("موقعیت مداری").fill("42");
@@ -101,7 +105,7 @@ test("a satellite can be added and edited, and what the admin changed is locked"
   await expect(page.getByLabel("نام فارسی")).toHaveValue("ماهواره آزمایشی");
   await expect(page.getByLabel("Ku")).toBeChecked();
 
-  await page.getByLabel("شناسه").fill("test-sat");
+  await page.getByLabel("شناسه", { exact: true }).fill("test-sat");
   await save();
   await expect(page).toHaveURL(/\/admin\/satellites\/test-sat/);
   await page.getByLabel("شماره NORAD").fill("12345");
@@ -200,6 +204,51 @@ test("exports and the backup download", async () => {
     expect(body).toContain(content);
     expect(body).not.toContain("scrypt$");
   }
+});
+
+const asFiles = (files: Record<string, string>) =>
+  Object.entries(files).map(([name, text]) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) }));
+
+async function syncFrom(files: Record<string, string>) {
+  await page.goto("/admin/sync");
+  await page.getByText("اگر گرفتن خودکار کار نکرد").click();
+  await page.getByLabel("فایل‌ها").setInputFiles(asFiles(files));
+  await page.getByRole("button", { name: "به‌روزرسانی از فایل" }).click();
+}
+
+test("a sync from files fills the satellite list and reports what is missing", async () => {
+  const { active, geotab, orgs } = gcatFiles([{ norad: 40984, name: "Turksat 4B", lon: "50.02E" }]);
+  await syncFrom({ active, geotab });
+  await expect(alert(page)).toContainText("هر سه فایل");
+  await syncFrom({ active, geotab, orgs });
+  await expect(page.getByText("به‌روزرسانی انجام شد.")).toBeVisible();
+  await syncFrom({ celestrak: celestrakCsv([{ norad: 40984, lon: 42 }]) });
+  await expect(page.getByText("به‌روزرسانی انجام شد.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link", { name: /Turksat 4B, 50°/ })).toBeVisible(); // measured at 42°
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "دریافت CSV کمبودها" }).click();
+  expect(await readFile(await (await download).path(), "utf8")).toContain("turksat-4b,Turksat 4B,Intelsat US,50");
+});
+
+test("clearing needs the typed word, empties the site and can be undone", async () => {
+  await page.goto("/admin/clear");
+  await page.getByLabel(/همه چیز/).check();
+  await page.getByLabel("برای تأیید بنویس").fill("بله");
+  await page.getByRole("button", { name: "پاک کردن", exact: true }).click();
+  await expect(alert(page)).toContainText("پاک کن");
+  await page.getByLabel("برای تأیید بنویس").fill("پاک کن");
+  await page.getByRole("button", { name: "پاک کردن", exact: true }).click();
+  await expect(page.getByText(/مورد پاک شد/)).toBeVisible();
+  await page.goto("/admin/satellites");
+  await expect(page.getByText("چیزی پیدا نشد.")).toBeVisible();
+
+  await page.goto("/admin/history");
+  await page.getByRole("button", { name: "برگرداندن همه" }).first().click();
+  await expect(page.getByText(/مورد برگشت/)).toBeVisible();
+  await page.goto("/admin/satellites?q=Turksat+4B");
+  await expect(page.getByText("1 نتیجه")).toBeVisible();
 });
 
 test("five wrong passwords lock the login", async ({ browser, baseURL }) => {

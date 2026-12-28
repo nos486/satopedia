@@ -1,15 +1,19 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
-import { updateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { auditLog } from "@/db/schema";
 import { changePassword, login, logout } from "@/server/auth";
 import { revertEntries } from "@/server/changes";
 import { planImport, runImport, type ImportKind, type ImportPlan, type PlanResult } from "@/server/csv";
-import { createSatellite, updateSatellite } from "@/server/satellites";
+import { clearData, type ClearScope } from "@/server/catalogue";
+import { createSatellite, deleteSatellite, updateSatellite } from "@/server/satellites";
 import { clearSessionCookie, getSession, readToken, requireAdmin, setSessionCookie } from "@/server/session";
+import { gcatFileKind, type GcatFiles } from "@/server/sync/gcat";
+import { decide, type Decision } from "@/server/sync/review";
+import { runSync, type SyncResult, type SyncSource } from "@/server/sync/run";
 import {
   findNearDuplicates,
   parseFilter,
@@ -89,9 +93,9 @@ export async function saveSatelliteAction(_state: FormState, form: FormData): Pr
   }
 
   if (form.get("mode") === "create") {
-    if ((await createSatellite(getDb(), userId, slug.data, fields.data)) === "exists") {
-      return answer({ error: text.satellites.exists, invalid: ["slug"], values });
-    }
+    const created = await createSatellite(getDb(), userId, slug.data, fields.data);
+    if (created === "exists") return answer({ error: text.satellites.exists, invalid: ["slug"], values });
+    if (created === "noradTaken") return answer({ error: text.satellites.noradTaken, invalid: ["noradId"], values });
     refreshPublicPages();
     redirect(`/admin/satellites/${slug.data}?saved=1`);
   }
@@ -99,6 +103,7 @@ export async function saveSatelliteAction(_state: FormState, form: FormData): Pr
   const unlock = form.getAll("unlock").map(String);
   const result = await updateSatellite(getDb(), userId, slug.data, fields.data, unlock);
   if (result === "missing") return answer({ error: text.common.missing, values });
+  if (result === "noradTaken") return answer({ error: text.satellites.noradTaken, invalid: ["noradId"], values });
   if (result === "saved") refreshPublicPages();
   return answer({ ok: result === "saved" ? text.common.saved : text.common.nothingChanged });
 }
@@ -230,4 +235,74 @@ export async function importAction(_state: ImportState, form: FormData): Promise
   return saved.result.ok
     ? { step: "preview", kind, file, plan: saved.result.plan, error: text.import.stale }
     : { step: "choose", error: importError(saved.result) };
+}
+
+export async function deleteSatelliteAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const result = await deleteSatellite(getDb(), userId, String(form.get("slug") ?? ""));
+  if (result !== "deleted") return answer({ error: result === "inUse" ? text.satellites.inUse : text.common.missing });
+  refreshPublicPages();
+  redirect("/admin/satellites");
+}
+
+const syncAnswer = (result: SyncResult): FormState => {
+  if (result.ok) return answer({ ok: text.sync.done });
+  const [problem = "", ...detail] = result.error.split(":");
+  const message = text.sync.errors[problem as keyof typeof text.sync.errors];
+  return answer({ error: typeof message === "function" ? message(detail.join(":")) : (message ?? text.common.error) });
+};
+
+export async function syncAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const source: SyncSource = form.get("source") === "celestrak" ? "celestrak" : "gcat";
+  const result = await runSync(getDb(), userId, source);
+  if (result.ok) refreshPublicPages();
+  revalidatePath("/admin/sync");
+  return syncAnswer(result);
+}
+
+/** The same sync from files that an admin downloaded. Their content, not their name, tells what they are. */
+export async function syncUploadAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const uploads = form.getAll("files").filter((file) => file instanceof File && file.size > 0) as File[];
+  const texts = await Promise.all(uploads.map((file) => file.text()));
+  const gcat = Object.fromEntries(texts.flatMap((file) => {
+    const kind = gcatFileKind(file);
+    return kind ? [[kind, file]] : [];
+  })) as Partial<GcatFiles>;
+
+  let result: SyncResult;
+  if (gcat.active && gcat.geotab && gcat.orgs) result = await runSync(getDb(), userId, "gcat", gcat as GcatFiles);
+  else if (texts.length === 1 && Object.keys(gcat).length === 0) {
+    result = await runSync(getDb(), userId, "celestrak", texts[0]);
+  } else return answer({ error: text.sync.errors.files });
+  if (result.ok) refreshPublicPages();
+  revalidatePath("/admin/sync");
+  return syncAnswer(result);
+}
+
+export async function reviewAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const answerGiven = String(form.get("decision") ?? "");
+  let decision: Decision;
+  if (answerGiven.startsWith("same:")) decision = { type: "same", slug: answerGiven.slice(5) };
+  else if (answerGiven === "new" || answerGiven === "retired" || answerGiven === "dismiss") decision = { type: answerGiven };
+  else return answer({ error: text.common.error });
+  const result = await decide(getDb(), userId, String(form.get("id") ?? ""), decision);
+  if (result === "stale") return answer({ error: text.sync.stale });
+  refreshPublicPages();
+  revalidatePath("/admin/sync");
+  return answer({ ok: text.sync.decided });
+}
+
+export async function clearAction(_state: FormState, form: FormData): Promise<FormState> {
+  const { userId } = await requireAdmin();
+  const scope = form.get("scope");
+  if (scope !== "transponders" && scope !== "everything") return answer({ error: text.clear.noScope });
+  const typed = String(form.get("confirm") ?? "").trim().replace(/\s+/g, " ").replace(/ك/g, "ک");
+  if (typed !== text.clear.word) return answer({ error: text.clear.wrongWord, invalid: ["confirm"], values: { scope } });
+  const count = await clearData(getDb(), userId, scope satisfies ClearScope);
+  refreshPublicPages();
+  revalidatePath("/admin/clear");
+  return answer({ ok: count > 0 ? text.clear.done(count) : text.clear.empty });
 }

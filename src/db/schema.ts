@@ -9,6 +9,9 @@ import {
   ORIGINS,
   QUALITIES,
   AUDIT_ACTIONS,
+  PURPOSES,
+  REVIEW_KINDS,
+  SYNC_SOURCES,
 } from "./options";
 
 const source = {
@@ -28,6 +31,11 @@ export const satellites = sqliteTable("satellites", {
   operator: text("operator").notNull(),
   launchDate: text("launch_date"), // YYYY, YYYY-MM or YYYY-MM-DD
   bands: text("bands", { mode: "json" }).$type<(typeof BANDS)[number][]>().notNull(),
+  cosparId: text("cospar_id"), // launch and piece, such as 2014-004A
+  purpose: text("purpose", { enum: PURPOSES }),
+  manufacturer: text("manufacturer"),
+  launchMassKg: real("launch_mass_kg"),
+  country: text("country"), // GCAT's short code of the owner's state, such as US, F or TR
   polSkewOffsetDeg: real("pol_skew_offset_deg"), // clockwise seen from Earth
   status: text("status", { enum: SATELLITE_STATUSES }).notNull(),
   confidence: text("confidence", { enum: CONFIDENCES }).notNull(),
@@ -110,3 +118,38 @@ export const auditLog = sqliteTable(
   },
   (t) => [index("audit_batch").on(t.batchId), index("audit_entity").on(t.entity, t.entityId)],
 );
+
+/** One attempt to read an outside source. */
+export const syncRuns = sqliteTable(
+  "sync_runs",
+  {
+    id: text("id").primaryKey(),
+    source: text("source", { enum: SYNC_SOURCES }).notNull(),
+    startedAt: integer("started_at").notNull(), // epoch ms
+    finishedAt: integer("finished_at"),
+    status: text("status", { enum: ["running", "ok", "failed"] }).notNull(),
+    fetched: integer("fetched", { mode: "boolean" }).notNull(), // false when an admin uploaded the files
+    error: text("error"),
+    counts: text("counts", { mode: "json" }).$type<Record<string, number>>(),
+  },
+  (t) => [index("sync_runs_source").on(t.source, t.startedAt)],
+);
+
+/** Latest orbit of every geosynchronous satellite, from CelesTrak. Replaced as a whole by each sync. */
+export const orbits = sqliteTable("orbits", {
+  noradId: integer("norad_id").primaryKey(),
+  name: text("name").notNull(),
+  epoch: text("epoch").notNull(), // UTC
+  longitude: real("longitude").notNull(), // degrees at the epoch, east positive
+  inclination: real("inclination").notNull(),
+  driftDegPerDay: real("drift_deg_per_day").notNull(), // east positive
+});
+
+/** What a sync found but must not decide by itself. A dismissed item stays, so that it is not asked again. */
+export const reviewItems = sqliteTable("review_items", {
+  id: text("id").primaryKey(), // kind and subject, so that a repeated sync finds its own item
+  kind: text("kind", { enum: REVIEW_KINDS }).notNull(),
+  dismissed: integer("dismissed", { mode: "boolean" }).notNull(),
+  data: text("data", { mode: "json" }).$type<unknown>().notNull(),
+  updatedAt: text("updated_at").notNull(),
+});

@@ -36,7 +36,7 @@ async function BatchList({ page }: { page: number }) {
                 <h2 className="font-bold">{text.actions[batch.action!]}</h2>
                 <p className="flex flex-wrap gap-x-4 text-sm text-muted">
                   <LocalTime iso={batch.at!} />
-                  <Ltr>{batch.username}</Ltr>
+                  {batch.username ? <Ltr>{batch.username}</Ltr> : <span>{text.history.automatic}</span>}
                   <span>{text.history.rows(batch.count)}</span>
                 </p>
               </div>

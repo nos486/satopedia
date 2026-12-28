@@ -38,7 +38,7 @@ export function setUpTestDb(): { db: Db; run: (statements: string[]) => Promise<
   });
   beforeEach(() =>
     context.run(
-      ["channels", "transponders", "satellites", "audit_log", "sessions", "admin_users", "login_attempts"].map(
+      ["channels", "transponders", "satellites", "audit_log", "sessions", "admin_users", "login_attempts", "sync_runs", "review_items", "orbits"].map(
         (table) => `DELETE FROM ${table}`,
       ),
     ),

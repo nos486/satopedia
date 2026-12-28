@@ -37,6 +37,10 @@ Tables are defined in `src/db/schema.ts`. After changing them, run `npm run db:g
 
 Every change to satellites and transponders goes through `applyChanges` in `src/server/changes.ts`, which writes the data and its history together.
 
+## Satellite data
+
+The list comes from [GCAT](https://planet4589.org/space/gcat/) (J. McDowell, CC BY 4.0) and measured positions from [CelesTrak](https://celestrak.org/). The code is in `src/server/sync/`: it reads the files, matches them with the saved satellites and leaves uncertain matches to the admin at `/admin/sync`. Fields that an admin edited are never overwritten. The schedules are in `schedule.config.ts`.
+
 ## Text
 
 All visible text lives in `messages/fa.json` and `messages/en.json`. Both files must have the same keys.
