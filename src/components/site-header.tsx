@@ -12,7 +12,7 @@ export function SiteHeader() {
   const label = t("language.label");
 
   return (
-    <header className="border-b border-line">
+    <header className="border-b border-line print:hidden">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
         <Link href="/" className="py-4 text-xl font-bold">
           {t("site.name")}

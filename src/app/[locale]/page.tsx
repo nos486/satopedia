@@ -1,5 +1,7 @@
 import { useTranslations } from "next-intl";
-import { OrbitDiagram } from "@/components/orbit-diagram";
+import { Suspense } from "react";
+import { ClientMessages } from "@/components/client-messages";
+import { GlobeExplorer } from "@/components/globe/globe-explorer";
 import { sections } from "@/components/sections";
 import { Link } from "@/i18n/navigation";
 
@@ -8,13 +10,15 @@ export default function HomePage() {
 
   return (
     <>
-      <div className="grid items-center gap-12 md:grid-cols-2">
-        <div>
-          <h1 className="text-4xl leading-snug font-bold sm:text-5xl sm:leading-snug">{t("home.title")}</h1>
-          <p className="mt-6 max-w-prose text-lg text-muted">{t("home.intro")}</p>
-        </div>
-        <OrbitDiagram />
-      </div>
+      <h1 className="text-3xl leading-snug font-bold sm:text-4xl sm:leading-snug">{t("home.title")}</h1>
+      <p className="mt-3 mb-8 max-w-prose text-lg text-muted">{t("home.intro")}</p>
+
+      <ClientMessages of={["globe", "look", "place", "satellitePicker", "scene"]}>
+        {/* Reading ?sat= needs the browser, so the page itself stays the same for everyone. */}
+        <Suspense fallback={<div className="min-h-[40rem]" />}>
+          <GlobeExplorer />
+        </Suspense>
+      </ClientMessages>
 
       <section className="mt-16" aria-labelledby="sections-title">
         <h2 id="sections-title" className="text-2xl font-bold">

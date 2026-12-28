@@ -9,7 +9,7 @@ export default function NotFound() {
       <h1 className="text-3xl font-bold sm:text-4xl">{t("notFound.title")}</h1>
       <p className="mt-4 max-w-prose text-lg text-muted">{t("notFound.message")}</p>
       <Link href="/" className="mt-6 inline-block py-2 text-signal underline underline-offset-4">
-        {t("underConstruction.backHome")}
+        {t("notFound.backHome")}
       </Link>
     </>
   );
