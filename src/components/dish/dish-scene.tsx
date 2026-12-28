@@ -36,13 +36,13 @@ type Props = {
 export default function DishScene({ pose, target, signal, winds, onTurn }: Props) {
   // The view starts behind the dish and well to the side, where the LNB shows too, and then stays where the visitor puts it.
   const camera = useMemo(() => {
-    const behind = toward({ azimuth: (target ?? pose).azimuth + 180 - 72, elevation: 0 }).multiplyScalar(4.3);
-    return { position: [behind.x, 1.75, behind.z] as [number, number, number], fov: 42 };
+    const behind = toward({ azimuth: (target ?? pose).azimuth + 180 - 72, elevation: 0 }).multiplyScalar(5.7);
+    return { position: [behind.x, 2.4, behind.z] as [number, number, number], fov: 42 };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the first view
   }, []);
 
   return (
-    <Stage camera={camera}>
+    <Stage camera={camera} minAspect={1.1}>
       <hemisphereLight args={["#ffffff", "#5b6a72", 2.1]} />
       <directionalLight position={[3, 5, 2]} intensity={2.2} />
       <Ground winds={winds} />
@@ -53,7 +53,7 @@ export default function DishScene({ pose, target, signal, winds, onTurn }: Props
         enablePan={false}
         target={[0, 1.3, 0]}
         minDistance={2}
-        maxDistance={7}
+        maxDistance={9}
         maxPolarAngle={Math.PI / 2 - 0.03}
       />
     </Stage>

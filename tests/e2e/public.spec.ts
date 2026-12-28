@@ -41,7 +41,7 @@ test("a dish in Tehran for 42°E gets the numbers of the reference table", async
   await useSatellites(page);
   await page.goto("/en/align?sat=south-sat");
   await chooseCity(page, "تهران");
-  const numbers = page.locator("dl").first();
+  const numbers = page.getByRole("region", { name: "Dish settings in Tehran" });
   await expect(numbers).toContainText("195.8°");
   await expect(numbers).toContainText("47.4°");
   await expect(numbers).toContainText("12.8°");
@@ -52,11 +52,12 @@ test("an orbital position can be typed when there is no satellite list", async (
   await page.route("/api/satellites", (route) => route.fulfill({ status: 503, json: {} }));
   await page.goto("/en/align");
   await chooseCity(page, "Tehran");
-  await page.getByLabel("Or an orbital position").fill("13");
-  await expect(page.locator("dl").first()).toContainText("233.6°");
+  await page.getByRole("button", { name: "Type an orbital position instead" }).click();
+  await page.getByLabel("Orbital position").fill("13");
+  await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("233.6°");
   await expect(page).toHaveURL("/en/align?pos=13");
   await page.getByText("West", { exact: true }).click();
-  await page.getByLabel("Or an orbital position").fill("100");
+  await page.getByLabel("Orbital position").fill("100");
   await expect(page.getByText("below the horizon. It cannot be received")).toBeVisible();
 });
 

@@ -17,14 +17,14 @@ export function SiteHeader() {
         <Link href="/" className="py-4 text-xl font-bold">
           {t("site.name")}
         </Link>
-        <div className="ms-auto md:order-last">
+        <div className="ms-auto -me-3 md:order-last">
           {/* Reading the query string needs the browser; the fallback keeps the links in the static HTML. */}
           <Suspense fallback={<LanguageLinks languages={languages} label={label} />}>
             <LanguageLinksWithQuery languages={languages} label={label} />
           </Suspense>
         </div>
         <nav aria-label={t("nav.label")} className="w-full md:w-auto">
-          <ul className="grid grid-cols-2 gap-x-6 pb-2 min-[30rem]:flex md:pb-0">
+          <ul className="flex justify-between gap-x-4 overflow-x-auto max-[30rem]:text-[0.9375rem] min-[30rem]:justify-start min-[30rem]:gap-x-6">
             {sections.map(({ key, href }) => (
               <li key={key}>
                 <NavLink href={href}>{t(`nav.${key}`)}</NavLink>

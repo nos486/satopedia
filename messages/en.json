@@ -170,7 +170,9 @@
   },
   "align": {
     "intro": "Choose a city and a satellite to get the direction, angle and LNB rotation. You can also type an orbital position.",
-    "orPosition": "Or an orbital position (degrees)",
+    "position": "Orbital position (degrees)",
+    "typePosition": "Type an orbital position instead",
+    "chooseFromList": "Choose from the satellite list",
     "side": "Side",
     "east": "East",
     "west": "West",
@@ -206,15 +208,15 @@
     "play": "Play the steps",
     "show": {
       "azimuth": {
-        "title": "1. Turn around the mast",
+        "title": "Turn around the mast",
         "text": "The dish turns on its mast until it faces the satellite’s direction."
       },
       "elevation": {
-        "title": "2. Tilt up",
+        "title": "Tilt up",
         "text": "The dish tilts up to the satellite’s elevation."
       },
       "skew": {
-        "title": "3. Rotate the LNB",
+        "title": "Rotate the LNB",
         "text": "The LNB turns in its holder to line up with the signal’s polarization."
       }
     },
@@ -222,12 +224,6 @@
     "simulation": "Educational simulation. A real dish is far more sensitive and must be turned more slowly.",
     "practiceHint": "Drag the dish or use the sliders. Direction first, then elevation, then the LNB.",
     "found": "Found it. The dish faces the satellite and the LNB is lined up.",
-    "diagrams": {
-      "azimuth": "From above:",
-      "elevation": "From the side:",
-      "skew": "LNB:",
-      "fromBehind": "from behind the dish, facing the satellite"
-    },
     "compass": {
       "n": "N",
       "e": "E",
@@ -235,6 +231,7 @@
       "w": "W"
     },
     "stepsTitle": "On the roof",
+    "accuracy": "For a closer fit",
     "steps": {
       "mount": "Fix the mast firmly and exactly upright. If it leans, none of the angles will be right.",
       "azimuth": "Face the dish to {compass} on a compass (true azimuth {azimuth}). Keep the compass away from metal.",
