@@ -432,6 +432,8 @@ export function createSpace() {
 
     target,
     home,
+/** The large satellite. Its model can be another one: 1 long, and the Earth towards -x. */
+    hero,
     /** Points on the crests of the two waves, for their labels. */
     crest: (which: "vertical" | "horizontal", along: number, swing: number) =>
       target

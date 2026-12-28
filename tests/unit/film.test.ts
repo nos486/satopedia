@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHAPTER_START, chapterAt, CHAPTERS, TIMES } from "@/components/film/chapters";
 import { createDirector, type Exploring } from "@/components/film/director";
-import { altitudeKm, filmSatellite, METRE, setStage, viewAt, type View } from "@/components/film/shots";
+import { altitudeKm, filmSatellite, METRE, placeLandmark, setStage, viewAt, type View } from "@/components/film/shots";
 import { formatAltitude } from "@/lib/format";
 import { look, ORBIT_RADIUS } from "@/lib/look";
 
@@ -178,6 +178,34 @@ describe("the flights between the film and the globe", () => {
       const { eye } = director.advance(1 / 60, true, 1.5).frame.view;
       expect(altitudeKm(eye)).toBeGreaterThan(1000);
       if (i === 179) expect(eye.length()).toBeLessThan(start);
+    }
+  });
+});
+
+describe("the building behind the roofs", () => {
+  const Mashhad = { lat: 36.3, lon: 59.6 };
+
+  it("is that of the city, and nowhere else", () => {
+    expect(setStage(places.Tehran).landmark?.id).toBe("milad");
+    expect(setStage(Mashhad).landmark?.id).toBe("razavi");
+    expect(setStage(places.Quito).landmark).toBeNull();
+  });
+
+  it("keeps the true size of a tower, and lets low ones stand out", () => {
+    const tower = placeLandmark(setStage(places.Tehran), { height: 435, width: 120 });
+    expect(tower.scale).toBe(1);
+    expect(tower.at.length()).toBeGreaterThan(1500);
+    const low = placeLandmark(setStage(Mashhad), { height: 41, width: 150 });
+    expect(low.scale).toBeGreaterThan(1);
+    expect(low.at.length()).toBeGreaterThan(500);
+  });
+
+  it("stands in front of the camera", () => {
+    for (const place of [places.Tehran, places.Sydney]) {
+      const stage = setStage(place);
+      const { eye, focus } = viewAt(stage, 1.8, 0);
+      const { at } = placeLandmark(stage, { height: 100, width: 100 });
+      expect(focus.clone().sub(eye).setY(0).angleTo(at.clone().setY(0))).toBeLessThan(0.15);
     }
   });
 });

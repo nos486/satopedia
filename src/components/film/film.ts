@@ -1,4 +1,6 @@
 import {
+  Box3,
+  Group,
   LinearMipmapLinearFilter,
   MathUtils,
   PerspectiveCamera,
@@ -6,18 +8,20 @@ import {
   Scene,
   Sphere,
   SRGBColorSpace,
+  Texture,
   TextureLoader,
   Vector2,
   Vector3,
-  type Material,
   type Mesh,
-  type Texture,
+  type Object3D,
   type WebGLRenderer,
 } from "three";
+import type { ModelId } from "@/models/catalog";
+import { loadLandmark, loadModel } from "@/models/load";
 import { inOrbit, isBehindEarth } from "../globe/geometry";
 import { createCities, createStars, createTown } from "./lights";
 import { createNeighbourhood } from "./neighbourhood";
-import { altitudeKm, METRE, type Stage, type View } from "./shots";
+import { altitudeKm, METRE, placeLandmark, type Stage, type View } from "./shots";
 import { createSky } from "./sky";
 import { createSpace, SWING, type Berth, type Show } from "./space";
 
@@ -39,14 +43,31 @@ export type Labels = {
   vertical: Vector2 | null;
   horizontal: Vector2 | null;
   home: Vector2 | null;
+  /** Over the top of the building of the city. */
+  landmark: Vector2 | null;
   /** Over the top of the large satellite. */
   satellite: Vector2 | null;
 };
 
 export type Picked = { position: number } | { lat: number; lon: number } | null;
 
-/** The world of the home page: a quarter of a town, the Earth with its air, and the satellites. */
-export function createFilm() {
+/** Frees what the graphics card holds for a part of the scene. */
+function release(root: Object3D) {
+  root.traverse((object) => {
+    const { geometry, material } = object as Partial<Mesh>;
+    geometry?.dispose();
+    for (const one of [material ?? []].flat()) {
+      for (const value of Object.values(one)) if (value instanceof Texture) value.dispose();
+      one.dispose();
+    }
+  });
+}
+
+/**
+ * The world of the home page: a quarter of a town, the Earth with its air, and the satellites. `onChange` is
+ * called when something that was downloaded later has joined the picture.
+ */
+export function createFilm(onChange: () => void = () => {}) {
   const camera = new PerspectiveCamera();
   const sky = createSky();
   const town = createTown(5200);
@@ -55,6 +76,13 @@ export function createFilm() {
   quarter.group.scale.setScalar(METRE);
   const space = createSpace();
   let stage: Stage | null = null;
+  let renderer: WebGLRenderer | null = null;
+  const landmark = new Group();
+  /** The building in it, by its name, and its size in metres. */
+  let building: { id: string | null; height: number; width: number } = { id: null, height: 0, width: 0 };
+  /** What the large satellite looks like as long as there is no model of its own. */
+  const generalCraft = [...space.hero.children];
+  let craft: ModelId | null = null;
   let heroAt = 0;
   let berths: readonly Berth[] = [];
   let cities: ReturnType<typeof createCities> | null = null;
@@ -66,7 +94,7 @@ export function createFilm() {
   backdrop.add(sky.mesh, stars.points);
   sky.mesh.renderOrder = -1;
   lights.add(town.points);
-  near.add(quarter.group);
+  near.add(quarter.group, landmark);
   far.add(space.group);
 
   const drawing = new Vector2();
@@ -79,6 +107,38 @@ export function createFilm() {
       ? new Vector2(((x + 1) / 2) * screen.x, ((1 - y) / 2) * screen.y)
       : null;
   };
+
+  /** Readies a part that was downloaded later, so that the picture does not stop when it joins. */
+  const prepare = (part: Object3D, scene: Scene) => renderer?.compileAsync(part, camera, scene);
+
+  function placeBuilding() {
+    if (landmark.children.length === 0) return;
+    const { at, scale } = placeLandmark(stage!, building);
+    landmark.position.copy(at).multiplyScalar(METRE);
+    landmark.scale.setScalar(scale * METRE);
+    // Its front looks a little past the camera, so that it shows a side too.
+    landmark.rotation.y = Math.atan2(-at.x, -at.z) + 0.35;
+  }
+
+  /** Puts the building of the city behind its roofs. */
+  async function build() {
+    const id = stage!.landmark?.id ?? null;
+    if (id === building.id) return placeBuilding();
+    building = { id, height: 0, width: 0 };
+    landmark.children.forEach(release);
+    landmark.clear();
+    if (id === null) return;
+    // Without it the city has only its roofs.
+    const made = await loadLandmark(id).catch(() => null);
+    if (!made) return;
+    if (!isDisposed && building.id === id) await prepare(made, near);
+    if (isDisposed || building.id !== id) return release(made);
+    const size = new Box3().setFromObject(made).getSize(new Vector3());
+    building = { id, height: size.y, width: Math.max(size.x, size.z) };
+    landmark.add(made);
+    placeBuilding();
+    onChange();
+  }
 
   /** `motion` is the time in seconds for what moves by itself: cars, clouds and the wave. */
   function draw(renderer: WebGLRenderer, { view, show, offset }: Frame, motion: number): Labels {
@@ -162,9 +222,27 @@ export function createFilm() {
       altitudeKm: height,
       vertical: isFar && show.swing > SWING * 0.8 ? place(space.crest("vertical", 1.75, SWING * 1.12)) : null,
       horizontal: isFar && show.horizontal > 3 ? place(space.crest("horizontal", 1.2, SWING * 1.05)) : null,
+      landmark:
+        height < 3 && landmark.children.length > 0
+          ? place(landmark.position.clone().add(new Vector3(0, building.height * landmark.scale.y, 0)))
+          : null,
       home: isFar && !isHomeHidden ? place(new Vector3()) : null,
       satellite: isFar && show.hero > 0.5 ? place(space.target.clone().addScaledVector(stage!.north, 0.66 * show.hero)) : null,
     };
+  }
+
+  /** Shows the large satellite as this model, or as a general one. */
+  async function setCraft(id: ModelId | null) {
+    if (id === craft) return;
+    craft = id;
+    const made = id && (await loadModel(id).catch(() => null));
+    if (made && !isDisposed && craft === id) await prepare(made, far);
+    if (isDisposed || craft !== id) return made ? release(made) : undefined;
+    const before = [...space.hero.children];
+    space.hero.clear();
+    space.hero.add(...(made ? [made] : generalCraft));
+    if (before[0] !== generalCraft[0]) before.forEach(release);
+    onChange();
   }
 
   /** Whether the last picture was taken from far enough to turn the globe and to pick from it. */
@@ -213,11 +291,16 @@ export function createFilm() {
       quarter.aim(next);
       town.points.rotation.y = quarter.group.rotation.y;
       space.aim(next, position, isHomeShown);
+      void build();
     },
 
+    setCraft,
+
     /** Prepares every part before it is first shown, so that nothing stutters then. */
-    warmUp: (renderer: WebGLRenderer) =>
-      Promise.all([backdrop, lights, near, far].map((scene) => renderer.compileAsync(scene, camera))),
+    warmUp(on: WebGLRenderer) {
+      renderer = on;
+      return Promise.all([backdrop, lights, near, far].map((scene) => on.compileAsync(scene, camera)));
+    },
 
     /** Downloads the picture of the Earth and the city lights. The film can start without them. */
     async load(isLarge: boolean, anisotropy: number) {
@@ -241,17 +324,8 @@ export function createFilm() {
     dispose() {
       isDisposed = true;
       earth?.dispose();
-      for (const scene of [backdrop, lights, near, far]) {
-        scene.traverse((object) => {
-          const { geometry, material } = object as Partial<Mesh>;
-          geometry?.dispose();
-          for (const one of [material ?? []].flat() as (Material & { map?: Texture | null; emissiveMap?: Texture | null })[]) {
-            one.map?.dispose();
-            one.emissiveMap?.dispose();
-            one.dispose();
-          }
-        });
-      }
+      generalCraft.forEach(release);
+      for (const scene of [backdrop, lights, near, far]) release(scene);
       sky.uniforms.uNoise.value.dispose();
     },
   };

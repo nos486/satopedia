@@ -4,6 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { MathUtils } from "three";
 import { look } from "@/lib/look";
+import type { ModelId } from "@/models/catalog";
 import { Stage } from "../scene/stage";
 import type { Chapter } from "./chapters";
 import { createDirector, type Director } from "./director";
@@ -21,6 +22,8 @@ type Props = {
   berths: readonly Berth[];
   /** The orbital position of the chosen satellite. */
   selected: number | null;
+  /** The model that looks most like it. */
+  craft: ModelId | null;
   command: Command;
   /** Where the middle of the globe goes while the panel covers a part of the scene. */
   offset: { x: number; y: number };
@@ -50,7 +53,7 @@ const MEASURED = 24;
 type PlayerProps = Omit<Props, "ref"> & { handle: Ref<SceneHandle> };
 
 function Player(props: PlayerProps) {
-  const { handle, place, berths, selected, command, offset, isPlaying, isInstant } = props;
+  const { handle, place, berths, selected, craft, command, offset, isPlaying, isInstant } = props;
   const { onReady, onTick, onPick, onGrab } = props;
   const renderer = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
@@ -63,7 +66,7 @@ function Player(props: PlayerProps) {
 
   const ready = useRef(onReady);
   useEffect(() => {
-    const made = createFilm();
+    const made = createFilm(invalidate);
     let isGone = false;
     void made.warmUp(renderer).then(() => {
       if (isGone) return;
@@ -109,6 +112,10 @@ function Player(props: PlayerProps) {
     director.restage(stage);
     setUp();
   }, [film, director, place, berths, selected, command, offset, isInstant, invalidate]);
+
+  // In the film the large satellite is a general one.
+  const model = command.view === "explore" ? craft : null;
+  useEffect(() => void film?.setCraft(model), [film, model]);
 
   useImperativeHandle(handle, () => ({
     zoom(factor) {

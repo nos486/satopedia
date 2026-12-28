@@ -7,6 +7,8 @@ import { formatAltitude, formatPosition, localName } from "@/lib/format";
 import { look } from "@/lib/look";
 import { groupByPosition, isForCommunications, satelliteKeys, wrapLongitude } from "@/lib/satellites";
 import { searchItems } from "@/lib/search";
+import { landmarkFor } from "@/models/landmarks";
+import { modelFor } from "@/models/catalog";
 import { useObserver, useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { CityPicker, placeAt, usePlaceName } from "../city-picker";
@@ -19,6 +21,7 @@ import { ExplorePanel, type Filter, type Group } from "./explore-panel";
 import type { Labels, Picked } from "./film";
 import type { Command, SceneHandle } from "./film-scene";
 import type { Berth } from "./space";
+import { useDetails } from "./use-details";
 
 const Scene = lazy(() => import("./film-scene"));
 const ORBIT_ALTITUDE_KM = 35786;
@@ -89,9 +92,11 @@ export function FilmHero({ title }: { title: string }) {
 
   const canPlay = webGl === true && !hasFailed;
   const isInstant = reducedMotion && !wantsFilm;
-  const isLive = canPlay && (wantsFilm || isExploring || (!reducedMotion && !saves));
-
   const place = useSavedPlace();
+  // The still pictures show no city in particular, so a chosen one is drawn also for those who prefer no motion.
+  const isLive = canPlay && (wantsFilm || isExploring || (!saves && (!reducedMotion || place !== null)));
+
+  const isMoving = isLive && !isInstant;
   const placeName = usePlaceName();
   const setPlace = useObserver((state) => state.setPlace);
   const list = useSatellites();
@@ -122,6 +127,13 @@ export function FilmHero({ title }: { title: string }) {
     () => groups.flatMap((group) => group.satellites).find((s) => s.slug === slug) ?? null,
     [groups, slug],
   );
+  const details = useDetails(selected?.slug ?? null);
+  // The maker is part of the details, and the name alone often says enough.
+  const manufacturer = typeof details === "object" ? details.manufacturer : null;
+  const model = useMemo(
+    () => selected && modelFor({ nameEn: selected.nameEn, purpose: selected.purpose, manufacturer }),
+    [selected, manufacturer],
+  );
   /** A position the visitor looks at although no satellite is listed there. */
   const [emptyPosition, setEmptyPosition] = useState<number | null>(null);
   const position = selected?.orbitalPosition ?? emptyPosition;
@@ -149,6 +161,8 @@ export function FilmHero({ title }: { title: string }) {
   const horizontal = useRef<HTMLParagraphElement>(null);
   const home = useRef<HTMLParagraphElement>(null);
   const satellite = useRef<HTMLParagraphElement>(null);
+  const landmark = useRef<HTMLParagraphElement>(null);
+  const building = place && landmarkFor(place);
 
   const section = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -172,6 +186,7 @@ export function FilmHero({ title }: { title: string }) {
       follow(horizontal, isExploring ? null : labels.horizontal);
       follow(home, isExploring ? labels.home : null, true);
       // Under the choice of the city there is no room for the name, which the panel has too.
+      follow(landmark, isExploring ? null : labels.landmark);
       follow(satellite, isExploring && labels.satellite && labels.satellite.y > CITY_BAR + 40 ? labels.satellite : null);
       if (altitude.current) {
         const isClimbing = !isExploring && time > TIMES.zoomOut && labels.altitudeKm < ORBIT_ALTITUDE_KM;
@@ -266,6 +281,7 @@ export function FilmHero({ title }: { title: string }) {
                 place={place}
                 berths={berths}
                 selected={position}
+                craft={model?.id ?? null}
                 command={command}
                 offset={offset}
                 isPlaying={isPlaying}
@@ -285,6 +301,9 @@ export function FilmHero({ title }: { title: string }) {
           </p>
           <p ref={home} className={label}>
             <bdi>{place && placeName(place)}</bdi>
+          </p>
+          <p ref={landmark} className={label}>
+            {building && localName(building, locale)}
           </p>
           <p ref={satellite} className={label}>
             <bdi>{selected ? localName(selected, locale) : position !== null && formatPosition(wrapLongitude(position))}</bdi>
@@ -339,6 +358,8 @@ export function FilmHero({ title }: { title: string }) {
               groups={groups}
               shown={shown}
               selected={selected}
+              details={details}
+              model={isLive ? model : null}
               onSelect={select}
               onPosition={showPosition}
               filter={filter}
@@ -379,12 +400,12 @@ export function FilmHero({ title }: { title: string }) {
           {canPlay && !(isExploring && isInstant) && (
             <button
               type="button"
-              onClick={isLive ? () => setIsPlaying(!isPlaying) : watch}
-              aria-label={isLive ? (isPlaying ? t("pause") : t("resume")) : t("watch")}
+              onClick={isMoving ? () => setIsPlaying(!isPlaying) : watch}
+              aria-label={isMoving ? (isPlaying ? t("pause") : t("resume")) : t("watch")}
               className={square}
             >
               <svg viewBox="0 0 16 16" aria-hidden className="size-4 fill-ink">
-                <path d={isLive && isPlaying ? "M3 2h3.5v12H3zM9.5 2H13v12H9.5z" : "M4 2l10 6-10 6z"} />
+                <path d={isMoving && isPlaying ? "M3 2h3.5v12H3zM9.5 2H13v12H9.5z" : "M4 2l10 6-10 6z"} />
               </svg>
             </button>
           )}

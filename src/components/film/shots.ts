@@ -1,5 +1,6 @@
 import { MathUtils, Matrix4, Vector3 } from "three";
 import { look, ORBIT_RADIUS, ORBIT_RADIUS_KM } from "@/lib/look";
+import { landmarkFor } from "@/models/landmarks";
 import { onGlobe } from "../globe/geometry";
 import { TIMES } from "./chapters";
 
@@ -66,6 +67,8 @@ export function setStage(home: Point | null, positions: readonly number[] = [], 
   const cameraAzimuth = look(place.lat, place.lon, usual).azimuth - 40;
   return {
     place,
+    /** The building that stands behind the roofs, in the cities that have one. */
+    landmark: home && landmarkFor(home),
     satellite,
     turn,
     back,
@@ -82,9 +85,35 @@ export function setStage(home: Point | null, positions: readonly number[] = [], 
 
 const HOME = new Vector3(0, 6.2 * METRE, 0);
 
+/** How high the landmark of a city stands over the roofs, as an angle. */
+const LANDMARK_ANGLE = 14 * MathUtils.DEG2RAD;
+/** The widest angle a landmark takes, so that a narrow screen still holds most of it. */
+const LANDMARK_WIDTH = 0.5;
+
+/**
+ * Where a landmark stands, in metres, and how much it is enlarged. A tower keeps its true size and stands
+ * as far away as it has to. What is low would hide behind the houses, so it is enlarged just beyond them.
+ */
+export function placeLandmark(stage: Stage, { height, width }: { height: number; width: number }) {
+  const beyond = 520 + width / 2;
+  const away = Math.max(beyond, height / Math.tan(LANDMARK_ANGLE));
+  const scale = Math.max(1, Math.min((away * Math.tan(LANDMARK_ANGLE)) / height, (away * LANDMARK_WIDTH) / width));
+  const at = toward(stage.cameraAzimuth + 184, 0).multiplyScalar(away);
+  // Out of sight behind the last roofs, what is low also stands a little higher.
+  if (scale > 1) at.y = away * 0.02;
+  return { at, scale };
+}
+
 function shotsOf(stage: Stage, aspect: number): [number, Shot][] {
   const { cameraAzimuth, north, target, place, satellite, fromGlobe } = stage;
   const level = new Vector3(0, 1, 0);
+  // Where a landmark stands on the horizon, the camera looks up a little more to it from the same place.
+  const lookUp = stage.landmark ? (aspect < 0.85 ? 12 : 8) : 0;
+  const fromRoof = (azimuth: number, elevation: number, distance: number): Shot => {
+    const eye = HOME.clone().addScaledVector(toward(azimuth, elevation), distance * METRE);
+    const direction = toward(azimuth, elevation - lookUp);
+    return { focus: eye.addScaledVector(direction, -distance * METRE), direction, distance: distance * METRE, up: level, fov: 40 };
+  };
   // A narrow screen needs more distance to hold the same width.
   const widen = Math.max(1, 1 / aspect);
   const between = MathUtils.euclideanModulo(satellite - place.lon + 180, 360) - 180;
@@ -108,8 +137,8 @@ function shotsOf(stage: Stage, aspect: number): [number, Shot][] {
   const along = (distance: number) => target.clone().addScaledVector(ray, distance);
 
   return [
-    [0, { focus: HOME, direction: toward(cameraAzimuth, 9), distance: 35 * METRE, up: level, fov: 40 }],
-    [TIMES.zoomOut, { focus: HOME, direction: toward(cameraAzimuth + 9, 11), distance: 29 * METRE, up: level, fov: 40 }],
+    [0, fromRoof(cameraAzimuth, 9, 35)],
+    [TIMES.zoomOut, fromRoof(cameraAzimuth + 9, 11, 29)],
     [TIMES.orbit, { ...orbit, direction: fromEarth(20 * above, place.lon + side * 34), distance: 11.5 * widen }],
     [TIMES.dive, { ...orbit, direction: fromEarth(17 * above, place.lon + side * 46), distance: 10.6 * widen }],
     [TIMES.signal, { focus: along(aspect < 1 ? 0.9 : 1.35), direction: beside(turnAway * 0.8, 0.3), distance: 3.5 * widen ** 0.6, up: north, fov: 40 }],

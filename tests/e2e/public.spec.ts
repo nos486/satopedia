@@ -141,6 +141,17 @@ test("a city that no source names gets no guess", async ({ page }) => {
   await expect(suggestions.getByRole("heading", { level: 3 })).toHaveCount(0);
 });
 
+test("a city shows its landmark behind the roofs", async ({ page }) => {
+  await useSatellites(page);
+  await page.goto("/en");
+  await chooseCity(page, "Tehran");
+  await expect(scene(page).getByText("Milad Tower")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await chooseCity(page, "Paris");
+  await expect(scene(page).getByText("Eiffel Tower")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await chooseCity(page, "Quito");
+  await expect(scene(page).getByText("Eiffel Tower")).toHaveCount(0);
+});
+
 test("a link to a satellite opens its details, and one below the horizon says so", async ({ page }) => {
   await useSatellites(page);
   await page.goto("/en?sat=west-sat");
