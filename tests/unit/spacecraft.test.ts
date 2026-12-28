@@ -6,7 +6,7 @@ import { clearData } from "@/server/catalogue";
 import { dumpDatabase } from "@/server/backup";
 import { revertEntries } from "@/server/changes";
 import { getContent, pictureType, saveContent, savePhoto } from "@/server/content";
-import { catchUpSources, continueArticles, copyPhotos, dailySources, runSync } from "@/server/sync/run";
+import { catchUpSources, continueArticles, copyPhotos, dailySources, runSync, userAgent } from "@/server/sync/run";
 import { SourceError } from "@/server/sync/source-error";
 import { familyOf } from "@/server/sync/spacecraft";
 import { contentFields } from "@/server/validation";
@@ -181,4 +181,13 @@ test("an upload is judged by its bytes and its size", async () => {
   const large = new Uint8Array(1_500_001);
   large.set([255, 216, 255]);
   expect(await savePhoto(t.db, large)).toBeNull();
+});
+
+test("only Wikimedia is told where the site's code is", () => {
+  for (const host of ["fa.wikipedia.org", "upload.wikimedia.org", "query.wikidata.org"]) {
+    expect(userAgent(`https://${host}/x`)).toContain("github.com");
+  }
+  for (const host of ["planet4589.org", "celestrak.org", "wikipedia.org.example.com"]) {
+    expect(userAgent(`https://${host}/x`)).not.toContain("github.com");
+  }
 });
