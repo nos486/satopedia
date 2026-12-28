@@ -3,7 +3,7 @@ import { and, desc, eq, getTableColumns, gt, isNotNull, notExists, sql } from "d
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import type { SYNC_SOURCES } from "@/db/options";
-import { articles, orbits, photos, reviewItems, satellites, spacecraft, syncRuns, transponders } from "@/db/schema";
+import { articles, orbits, photos, reviewItems, satellites, skyOrbits, spacecraft, syncRuns, transponders } from "@/db/schema";
 import { subjectOf } from "@/lib/spacecraft";
 import { COVERAGE_VERSION } from "@/data/coverage";
 import { syncCoverage } from "../coverage";
@@ -11,13 +11,14 @@ import { applyChanges, insertStatements, isOneOf } from "../changes";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
 import { planCatalogue } from "./plan";
+import { readStation, readVisual, STATION_URL, VISUAL_URL } from "./sky";
 import { CATALOGUE_VERSION, readSpacecraft } from "./spacecraft";
 import { SourceError } from "./source-error";
 import { fillArticles, planArticles, readItems, WIKIDATA_URL } from "./wikimedia";
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
-export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined };
+export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string };
 export type SyncResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string };
 
 /** The author of changes that a scheduled sync makes. */
@@ -32,6 +33,10 @@ const ERROR_PAUSE = 15 * MINUTE;
 /** A real list is far longer. A shorter one is a broken download. */
 const MIN_SATELLITES = 100;
 const JSON_ROWS = 150;
+/** CelesTrak lists about 150 bright satellites. */
+const MIN_VISUAL = 30;
+/** An hour of the space station's path. NASA publishes two weeks. */
+const MIN_POINTS = 15;
 
 export type Fetcher = (url: string) => Promise<string>;
 
@@ -60,7 +65,7 @@ export async function lastRuns(db: Db, source: SyncSource, limit: number): Promi
 
 /** When the source may be asked again, or null when it may be asked now. */
 export function nextFetchAt(source: SyncSource, runs: SyncRun[]): number | null {
-  if (source !== "celestrak") return null;
+  if (source !== "celestrak" && source !== "visual") return null;
   const last = runs.find((run) => run.fetched && run.status !== "running");
   if (!last) return null;
   const at = last.startedAt + (last.status === "ok" ? CELESTRAK_PAUSE : ERROR_PAUSE);
@@ -101,6 +106,10 @@ export async function runSync<S extends SyncSource>(
         ? await syncGcat(db, userId, (files as GcatFiles | undefined) ?? (await fetchGcat(fetcher)))
         : source === "wikimedia"
         ? await syncWikimedia(db, fetcher)
+        : source === "station"
+        ? await syncStation(db, await fetcher(STATION_URL))
+        : source === "visual"
+        ? await syncVisual(db, (files as string | undefined) ?? (await fetcher(VISUAL_URL)))
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
     await finish({ status: "ok", counts });
     return { ok: true, counts };
@@ -238,6 +247,23 @@ async function syncCelestrak(db: Db, text: string) {
   return { read: rows.length };
 }
 
+const saveSky = (db: Db, source: "station" | "visual", data: unknown) =>
+  db.insert(skyOrbits).values({ source, data }).onConflictDoUpdate({ target: skyOrbits.source, set: { data } });
+
+async function syncStation(db: Db, text: string) {
+  const path = readStation(text, Date.now() - 60 * MINUTE);
+  if (path.points.length < MIN_POINTS) throw new SourceError("tooFew", String(path.points.length));
+  await saveSky(db, "station", path);
+  return { read: path.points.length };
+}
+
+async function syncVisual(db: Db, text: string) {
+  const rows = readVisual(text);
+  if (rows.length < MIN_VISUAL) throw new SourceError("tooFew", String(rows.length));
+  await saveSky(db, "visual", rows);
+  return { read: rows.length };
+}
+
 const isLoaded = (run: SyncRun) => run.counts?.version === COVERAGE_VERSION;
 /** Whether a run made the list of every orbit the way this version of the site does. */
 const hasEveryOrbit = (run: SyncRun) => run.counts?.version === CATALOGUE_VERSION;
@@ -262,21 +288,27 @@ export async function dailySources(db: Db): Promise<SyncSource[]> {
     ...(gcat.some(hasEveryOrbit) ? [] : (["gcat"] as const)),
     ...(lacksArticles(gcat, wikimedia) ? (["wikimedia"] as const) : []),
     "celestrak",
+    "station",
+    "visual",
   ];
 }
 
 /** What a fresh deploy still lacks. A source that failed is not asked again every ten minutes. */
 export async function catchUpSources(db: Db): Promise<SyncSource[]> {
-  const [published, gcat, celestrak, wikimedia] = await Promise.all([
+  const [published, gcat, celestrak, wikimedia, station, visual] = await Promise.all([
     lastRuns(db, "published", 5),
     lastRuns(db, "gcat", 5),
     lastRuns(db, "celestrak", 1),
     lastRuns(db, "wikimedia", 5),
+    lastRuns(db, "station", 1),
+    lastRuns(db, "visual", 1),
   ]);
   return [
     ...(published.some(isLoaded) ? [] : (["published"] as const)),
     ...(gcat.some(hasEveryOrbit) || !mayRetry(gcat) ? [] : (["gcat"] as const)),
     ...(celestrak.length > 0 ? [] : (["celestrak"] as const)),
+    ...(station.length > 0 ? [] : (["station"] as const)),
+    ...(visual.length > 0 ? [] : (["visual"] as const)),
     ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia) ? (["wikimedia"] as const) : []),
   ];
 }

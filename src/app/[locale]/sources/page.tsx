@@ -20,6 +20,8 @@ const CREDITS = [
   { key: "cldr", name: "Unicode CLDR", url: "https://cldr.unicode.org", license: "Unicode License v3", licenseUrl: "https://www.unicode.org/license.txt" },
   { key: "naturalEarth", name: "Natural Earth", url: "https://www.naturalearthdata.com", license: null, licenseUrl: null },
   { key: "nasa", name: "NASA Visible Earth", url: "https://visibleearth.nasa.gov", license: null, licenseUrl: null },
+  { key: "iss", name: "NASA ISS trajectory data", url: "https://nasa-public-data.s3.amazonaws.com/iss-coords/current/ISS_OEM/ISS.OEM_J2K_EPH.txt", license: null, licenseUrl: null },
+  { key: "stars", name: "d3-celestial (O. Frohn)", url: "https://github.com/ofrohn/d3-celestial", license: "BSD 3-Clause", licenseUrl: "https://github.com/ofrohn/d3-celestial/blob/master/LICENSE" },
   { key: "vazirmatn", name: "Vazirmatn", url: "https://github.com/rastikerdar/vazirmatn", license: "SIL OFL 1.1", licenseUrl: "https://openfontlicense.org" },
 ] as const;
 

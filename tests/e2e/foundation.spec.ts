@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const paths = ["", "/satellites", "/lab/polarization", "/learn", "/learn/lnb", "/sources"];
+const paths = ["", "/sky", "/satellites", "/lab/polarization", "/learn", "/learn/lnb", "/sources"];
 
 for (const [locale, dir] of [["fa", "rtl"], ["en", "ltr"]] as const) {
   for (const path of paths) {

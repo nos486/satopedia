@@ -65,17 +65,17 @@ test("a sync loads the rows once and keeps what an admin edited", async () => {
   expect(await getCoverage(t.db, "42e")).toMatchObject({ tvChannels: before.tvChannels, visible: false });
 });
 
-test("the daily run fills a new site and then only asks CelesTrak", async () => {
-  expect(await dailySources(t.db)).toEqual(["published", "gcat", "celestrak"]);
+test("the daily run fills a new site and then only asks the sources that change", async () => {
+  expect(await dailySources(t.db)).toEqual(["published", "gcat", "celestrak", "station", "visual"]);
   await runScheduledSync(t.db, "published");
-  expect(await dailySources(t.db)).toEqual(["gcat", "celestrak"]);
+  expect(await dailySources(t.db)).toEqual(["gcat", "celestrak", "station", "visual"]);
 });
 
 test("after a deploy each source is asked once, whether it answers or not", async () => {
-  expect(await catchUpSources(t.db)).toEqual(["published", "gcat", "celestrak"]);
+  expect(await catchUpSources(t.db)).toEqual(["published", "gcat", "celestrak", "station", "visual"]);
   await runScheduledSync(t.db, "published");
   await runScheduledSync(t.db, "gcat", () => Promise.reject(new Error("offline")));
-  expect(await catchUpSources(t.db)).toEqual(["celestrak"]);
+  expect(await catchUpSources(t.db)).toEqual(["celestrak", "station", "visual"]);
 });
 
 test("rows from an older version of the site are loaded again", async () => {

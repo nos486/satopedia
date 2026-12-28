@@ -39,6 +39,8 @@ The Earth textures in `public/earth` and the city list in `src/data/cities.json`
 
 The home page is one 3D scene in `src/components/film`. `shots.ts` holds the camera views, and `director.ts` decides between the film, the visitor's own look around the globe and the flights from one to the other. Its still pictures in `public/film` are drawn by `scripts/assets/build-film-stills.mjs`, which has to run again after a change to the film.
 
+The sky over the visitor's city (`/sky`) is in `src/components/sky`, and its calculations are in `src/lib/sky`. Everything is computed in the browser, so the visitor's place never leaves it. The stars and constellation lines in `public/sky` come from [d3-celestial](https://github.com/ofrohn/d3-celestial) through `scripts/assets/build-stars.mjs`.
+
 The models of satellites and city landmarks are drawn by code in `src/models`, from known shapes and sizes; no model file is downloaded. `catalog.ts` lists the satellites' models and chooses one for a satellite, `landmarks.ts` lists the buildings, and the shapes are in `craft/` and `places/`. To add one, write its function, list it, and name it in `load.ts`. All of them can be seen at `/models`.
 
 The lessons are MDX files in `content/lessons`, one for each language.
@@ -54,6 +56,8 @@ Every change to satellites and transponders goes through `applyChanges` in `src/
 The list comes from [GCAT](https://planet4589.org/space/gcat/) (J. McDowell, CC BY 4.0) and measured positions from [CelesTrak](https://celestrak.org/). The code is in `src/server/sync/`: it reads the files, matches them with the saved satellites and leaves uncertain matches to the admin at `/admin/sync`. Fields that an admin edited are never overwritten. The schedules are in `schedule.config.ts`.
 
 The table `satellites` holds the geostationary ring. Satellites of every other orbit are in `spacecraft`, which each GCAT sync replaces; families of 100 or more, such as Starlink, are one row with `members` set. Descriptions come from Wikipedia and pictures from Wikimedia Commons, found through Wikidata by launch number (`src/server/sync/wikimedia.ts`). They are read a few at a time by the ten-minute schedule, because Wikimedia limits how often it can be asked. Only pictures in the public domain or under CC0, CC BY or CC BY-SA are used, and the site serves its own copies from `photos`. What an admin writes, uploads or chooses at `/admin/encyclopedia` is in `content` and wins over all of these.
+
+The sky page needs orbits that are only days old. `src/server/sync/sky.ts` reads the path of the space station from NASA and the brightest satellites from CelesTrak's "visual" group into `sky_orbits`. An admin can upload the CelesTrak file at `/admin/sync` when that server does not answer. Orbits older than ten days are not shown.
 
 ## Text
 

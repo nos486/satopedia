@@ -14,6 +14,7 @@ import { CELESTRAK_URL } from "@/server/sync/celestrak";
 import { GCAT_URLS } from "@/server/sync/gcat";
 import type { Review } from "@/server/sync/plan";
 import { listReviews } from "@/server/sync/review";
+import { VISUAL_URL } from "@/server/sync/sky";
 import { lastRuns, nextFetchAt, type SyncRun, type SyncSource } from "@/server/sync/run";
 
 const SHOWN = 100;
@@ -50,7 +51,7 @@ export default async function SyncPage() {
         <summary>{text.sync.upload}</summary>
         <p className="mt-3 text-muted">{text.sync.uploadHint}</p>
         <ul className="mt-2 grid gap-1">
-          {[...Object.values(GCAT_URLS), CELESTRAK_URL].map((url) => (
+          {[...Object.values(GCAT_URLS), CELESTRAK_URL, VISUAL_URL].map((url) => (
             <li key={url} className="overflow-x-auto">
               <a href={url} rel="noreferrer" className={link}>
                 <Ltr>{url}</Ltr>
