@@ -85,7 +85,7 @@ test("the browser gets a share of every sort of satellite, with its page and kin
   expect(sky.faint).toHaveLength(31);
   expect(sky.faint[0]!.name).toBe("JPSS-1");
   expect(sky.faint.at(-1)!.id).toBe(50_087);
-  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest" });
+  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest", group: null });
   expect(sky.pages[50_000]).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"] });
   expect(sky.pages[-7]).toMatchObject({ slug: null, kinds: ["navigation"], layer: "medium" });
   expect(sky.pages[60_000] ?? sky.pages[61_000]).toBeUndefined();

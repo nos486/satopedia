@@ -13,7 +13,7 @@ export type SkyData = {
   faint: Listed[];
   gps: GpsOrbit[];
   /** What this site knows about these satellites, by catalogue number. Single GPS satellites have no page here. */
-  pages: Record<string, { slug: string | null; purpose: string | null; kinds: Kind[]; layer: Layer | null }>;
+  pages: Record<string, { slug: string | null; purpose: string | null; kinds: Kind[]; layer: Layer | null; group: string | null }>;
 };
 
 /** One satellite's two-line elements, as SatNOGS passes them on. */

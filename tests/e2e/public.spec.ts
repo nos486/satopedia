@@ -14,6 +14,7 @@ const satellite = (slug: string, nameEn: string, orbitalPosition: number, more =
   purpose: "communications",
   kinds: ["telecom"],
   layer: "geostationary",
+  group: null,
   ...more,
 });
 
@@ -44,7 +45,7 @@ async function useSatellites(page: Page) {
 
 const spacecraft = (more: Partial<SpacecraftSummary> & Pick<SpacecraftSummary, "slug" | "name">) =>
   packSpacecraft({
-    nameFa: null, members: null, operator: "Tester", kinds: [], layer: null,
+    nameFa: null, members: null, operator: "Tester", kinds: [], layer: null, group: null,
     perigeeKm: null, apogeeKm: null, inclination: null, inclinations: null, ...more,
   });
 

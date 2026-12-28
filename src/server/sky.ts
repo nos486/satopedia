@@ -1,6 +1,7 @@
 import { isNull } from "drizzle-orm";
 import type { Db } from "@/db";
 import { skyOrbits, spacecraft } from "@/db/schema";
+import { groupOf } from "@/lib/groups";
 import { kindsOf, layerOf } from "@/lib/kinds";
 import { epochOf, FRESH_DAYS, gpsId, STATION_ID, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
 import { isOneOf } from "./changes";
@@ -33,16 +34,22 @@ export async function skyData(db: Db): Promise<SkyData> {
   const rowOf = ({ id, name }: Listed) =>
     byId.get(id) ?? fleets.find((fleet) => name.toLowerCase().startsWith(fleet.name.toLowerCase()));
 
+  const page = (row: (typeof rows)[number]) => {
+    const about = { kinds: kindsOf(row), layer: layerOf(row.orbit) };
+    return { slug: row.slug, purpose: row.purpose, ...about, group: groupOf({ name: row.name, ...about }) };
+  };
   const faint = spreadOut(
     listed.flatMap((one) => {
       const row = rowOf(one);
       if (!row) return [];
-      return [{ group: `${kindsOf(row).join(" ")} ${layerOf(row.orbit)}`, row, one: row.noradId === null ? one : { ...one, name: row.name } }];
+      const { kinds, layer, group } = page(row);
+      // Visitors compare the navigation systems with each other, so each of them gets its share.
+      const sort = `${kinds.join(" ")} ${layer} ${kinds.includes("navigation") ? group : ""}`;
+      return [{ group: sort, row, one: row.noradId === null ? one : { ...one, name: row.name } }];
     }),
   );
-  const page = (row: (typeof rows)[number]) => ({ slug: row.slug, purpose: row.purpose, kinds: kindsOf(row), layer: layerOf(row.orbit) });
   const gps = list<GpsOrbit>("gps");
-  const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium" };
+  const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium", group: "gps" };
   return {
     station: (saved.get("station") as StationPath | undefined) ?? null,
     others,

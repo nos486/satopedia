@@ -184,6 +184,18 @@ test("a satellite in the ring is found there although GCAT still lists its way u
   expect(await sync(rows)).toMatchObject({ counts: { created: 0, updated: 0, review: 0 } });
 });
 
+test("a satellite whose service has ended says so, and an admin's note stays", async () => {
+  const rows = [{ norad: 32404, name: "Thuraya 3", lon: "63.80E" }];
+  await sync(rows);
+  expect((await saved("thuraya-3")).note).toContain("Out of service");
+  await ctx.db.update(satellites).set({ note: null }).where(eq(satellites.slug, "thuraya-3"));
+  await sync(rows);
+  expect((await saved("thuraya-3")).note).toContain("Out of service");
+  await ctx.db.update(satellites).set({ note: "Mine" }).where(eq(satellites.slug, "thuraya-3"));
+  expect(await sync(rows)).toMatchObject({ counts: { updated: 0 } });
+  expect((await saved("thuraya-3")).note).toBe("Mine");
+});
+
 test("a satellite on its way to another position is not added yet", async () => {
   expect(await sync([{ norad: 8, name: "Mover", drift: "+2.4E" }])).toMatchObject({ counts: { drifting: 1 } });
   expect(await getSatellite(ctx.db, "mover")).toBeNull();

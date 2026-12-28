@@ -1,3 +1,8 @@
+/** Satellites that GCAT counts as working although a source says that their service has ended. */
+export const OUT_OF_SERVICE: Record<number, string> = {
+  32404: "Out of service since a payload failure on 15 April 2024 (Wikipedia: Thuraya)", // Thuraya 3
+};
+
 /**
  * Working geostationary satellites for which GCAT's active list still gives the orbit of their first weeks, on
  * the way up. Position in degrees east as the named source gives it, or null when the source says only that the
@@ -51,6 +56,7 @@ export const IN_RING: Record<number, { position: number | null; source: string }
   // Syracuse 4A and 4B
   49333: { position: null, source: "CNES" },
   57214: { position: null, source: "CNES" },
+  62483: { position: 44.3, source: "Advanced Television, October 2025" }, // Thuraya 4-NGS
   39500: { position: 78.5, source: "Wikipedia: Thaicom 6" },
   41552: { position: 78.5, source: "Wikipedia: Thaicom 8" },
   39522: { position: 42, source: "Türksat fleet page" }, // Türksat 4A

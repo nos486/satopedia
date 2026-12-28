@@ -15,7 +15,7 @@ const row = (id: string, positions: number[], more: Partial<CoverageSummary> = {
 });
 const satellite = (slug: string, orbitalPosition: number, more: Partial<SatelliteSummary> = {}): SatelliteSummary => ({
   slug, nameEn: slug, nameFa: null, operator: "Op", orbitalPosition, launchDate: null, bands: [],
-  status: "active", polSkewOffsetDeg: null, purpose: "communications", kinds: ["telecom"], layer: "geostationary", ...more,
+  status: "active", polSkewOffsetDeg: null, purpose: "communications", kinds: ["telecom"], layer: "geostationary", group: null, ...more,
 });
 const positions = (rows: CoverageSummary[], place = TEHRAN) =>
   suggest(rows, [], place, TODAY).map((suggestion) => suggestion.positions);
