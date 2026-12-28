@@ -1,19 +1,10 @@
-import { isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { skyOrbits, spacecraft } from "@/db/schema";
+import { groupOf } from "@/lib/groups";
 import { kindsOf, layerOf } from "@/lib/kinds";
-import { epochOf, FRESH_DAYS, gpsId, STATION_ID, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
+import { epochOf, FRESH_DAYS, gpsId, STATION_ID, type Fleet, type GpsOrbit, type Listed, type SkyData, type StationPath } from "@/lib/sky/passers";
 import { isOneOf } from "./changes";
-
-/** A phone can move a few hundred satellites at once, so every sort is represented by this many at most. */
-const EACH_SORT = 30;
-/** Takes them evenly from the whole list of their sort, not only the oldest. */
-function spreadOut<T extends { group: string }>(all: T[]): T[] {
-  return [...Map.groupBy(all, ({ group }) => group).values()].flatMap((group) => {
-    const count = Math.min(EACH_SORT, group.length);
-    return Array.from({ length: count }, (_, i) => group[Math.floor((i * group.length) / count)]!);
-  });
-}
 
 /** The orbits that the browser works out the sky from, with what this site knows about each satellite. */
 export async function skyData(db: Db): Promise<SkyData> {
@@ -33,16 +24,20 @@ export async function skyData(db: Db): Promise<SkyData> {
   const rowOf = ({ id, name }: Listed) =>
     byId.get(id) ?? fleets.find((fleet) => name.toLowerCase().startsWith(fleet.name.toLowerCase()));
 
-  const faint = spreadOut(
-    listed.flatMap((one) => {
-      const row = rowOf(one);
-      if (!row) return [];
-      return [{ group: `${kindsOf(row).join(" ")} ${layerOf(row.orbit)}`, row, one: row.noradId === null ? one : { ...one, name: row.name } }];
-    }),
-  );
-  const page = (row: (typeof rows)[number]) => ({ slug: row.slug, purpose: row.purpose, kinds: kindsOf(row), layer: layerOf(row.orbit) });
   const gps = list<GpsOrbit>("gps");
-  const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium" };
+  const faint = listed.flatMap((one) => {
+    const row = rowOf(one);
+    if (!row) return [];
+    const layer = layerOf(row.orbit);
+    // The almanac already has every working GPS satellite, under another number.
+    if (gps.length > 0 && row.purpose === "navigation" && layer === "medium" && /^(usa|gps|navstar)\b/i.test(row.name)) return [];
+    return [{ row, one: row.noradId === null ? one : { ...one, name: row.name } }];
+  });
+  const page = (row: (typeof rows)[number]) => {
+    const about = { kinds: kindsOf(row), layer: layerOf(row.orbit) };
+    return { slug: row.slug, purpose: row.purpose, ...about, group: groupOf({ name: row.name, ...about }) };
+  };
+  const gpsPage: SkyData["pages"][string] = { slug: null, purpose: "navigation", kinds: ["navigation"], layer: "medium", group: "gps" };
   return {
     station: (saved.get("station") as StationPath | undefined) ?? null,
     others,
@@ -54,4 +49,20 @@ export async function skyData(db: Db): Promise<SkyData> {
       ...gps.map(({ prn }) => [gpsId(prn), gpsPage]),
     ]),
   };
+}
+
+/** Every member of the constellations that have a list of their own. */
+export async function skyFleets(db: Db): Promise<string> {
+  const [saved, rows] = await db.batch([
+    db.select({ data: sql<string>`${skyOrbits.data}` }).from(skyOrbits).where(eq(skyOrbits.source, "starlink")),
+    db.select({ slug: spacecraft.slug, orbit: spacecraft.orbit }).from(spacecraft).where(and(isNull(spacecraft.noradId), eq(spacecraft.name, "Starlink"))),
+  ]);
+  if (!saved[0]) return "[]";
+  const fleet: Omit<Fleet, "members"> = {
+    slug: rows[0]?.slug ?? null,
+    kinds: kindsOf({ name: "Starlink", purpose: "communications" }),
+    layer: rows[0] ? layerOf(rows[0].orbit) : "lowest",
+  };
+  // The list is saved as JSON already. Reading and writing a megabyte of it again would only take time.
+  return `[${JSON.stringify(fleet).slice(0, -1)},"members":${saved[0].data}}]`;
 }

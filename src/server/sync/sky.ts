@@ -10,6 +10,8 @@ export const VISUAL_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=vis
 
 /** Orbits of about a thousand working satellites, passed on by a network of amateur ground stations, CC BY-SA 4.0. */
 export const SATNOGS_URL = "https://db.satnogs.org/api/tle/?format=json";
+/** CelesTrak's list of every Starlink satellite, which J. Simon copies once a day, CC BY 4.0. */
+export const STARLINK_URL = "https://huggingface.co/datasets/juliensimon/starlink-tle-latest/resolve/main/data/starlink.tle";
 /** The almanac of the GPS satellites, from the US Coast Guard. */
 export const GPS_URL = "https://navcen.uscg.gov/sites/default/files/gps/almanac/current_yuma.alm";
 
@@ -98,6 +100,20 @@ export function readSatnogs(text: string): Listed[] {
     if (!Number.isInteger(id) || id <= 0 || id >= FIRST_OWN_NUMBER || !isWhole(line1!) || !isWhole(line2!)) continue;
     if (Number(line1!.slice(2, 7)) !== id || Number(line2!.slice(2, 7)) !== id) continue;
     listed.set(id, { id, name: name!.replace(/^0 /, "").trim(), line1: line1!, line2: line2! });
+  }
+  return [...listed.values()];
+}
+
+/** Reads a file with three lines for each satellite: its name and its elements. Damaged ones are left out. */
+export function readLines(text: string): Listed[] {
+  const lines = text.split(/\r?\n/);
+  const listed = new Map<number, Listed>();
+  for (let i = 1; i + 1 < lines.length; i++) {
+    const [name, line1, line2] = [lines[i - 1]!, lines[i]!, lines[i + 1]!];
+    if (!line1.startsWith("1 ") || !line2.startsWith("2 ") || !isWhole(line1) || !isWhole(line2)) continue;
+    const id = Number(line1.slice(2, 7));
+    if (!(id > 0) || Number(line2.slice(2, 7)) !== id) continue;
+    listed.set(id, { id, name: name.replace(/^0 /, "").trim(), line1, line2 });
   }
   return [...listed.values()];
 }

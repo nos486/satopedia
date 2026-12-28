@@ -4,16 +4,19 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { getDb, type Db } from "@/db";
 import { articles, content, coverage, orbits, photos, satellites, spacecraft } from "@/db/schema";
+import { serviceOf } from "@/data/corrections";
 import { isAtPosition } from "@/lib/coverage";
+import { groupOf } from "@/lib/groups";
 import { kindsOf, layerOf, type Kind, type Layer } from "@/lib/kinds";
 import { isForCommunications, photoAddress, type Photo, type SatelliteDetails, type SatelliteSummary } from "@/lib/satellites";
 import { subjectOf, type SpacecraftSummary } from "@/lib/spacecraft";
 import type { SkyData } from "@/lib/sky/passers";
+import { orbitTrust, ringTrust } from "@/lib/trust";
 import type { CoverageSummary } from "@/lib/suggest";
 import { isOneOf, type Content, type Satellite } from "./changes";
 import { likePattern } from "./satellites";
 import { GCAT_NAME, GCAT_PAGE } from "./sync/plan";
-import { skyData } from "./sky";
+import { skyData, skyFleets } from "./sky";
 
 /**
  * Reads for the public pages. They go to the database on every request, so a change in the admin panel
@@ -60,7 +63,10 @@ export const readSatellites = cache(() =>
         .orderBy(asc(satellites.orbitalPosition), asc(satellites.nameEn)),
       tvPositions(db),
     ]);
-    return rows.map((row) => ({ ...row, kinds: ringKinds(row, covered), layer: "geostationary" as const }));
+    return rows.map((row) => {
+      const about = { kinds: ringKinds(row, covered), layer: "geostationary" as const };
+      return { ...row, ...about, group: groupOf({ name: row.nameEn, ...about }) };
+    });
   }),
 );
 
@@ -157,11 +163,10 @@ export const readSpacecraftSummaries = () =>
       .from(spacecraft)
       .leftJoin(content, eq(content.slug, spacecraft.slug))
       .leftJoin(articles, eq(articles.subject, sql`'norad:' || ${spacecraft.noradId}`));
-    return rows.map(({ purpose, orbit, ...row }) => ({
-      ...row,
-      kinds: kindsOf({ ...row, purpose }),
-      layer: layerOf(orbit),
-    }));
+    return rows.map(({ purpose, orbit, ...row }) => {
+      const about = { kinds: kindsOf({ ...row, purpose }), layer: layerOf(orbit) };
+      return { ...row, ...about, group: groupOf({ name: row.name, ...about }) };
+    });
   });
 
 /** The article about a satellite, and its picture once the site has its own copy. */
@@ -200,6 +205,7 @@ async function readFacts(slug: string) {
     ]);
     return {
       ...ring,
+      trust: { ...ringTrust(ring, Date.now()), orbit: null },
       members: null,
       lastLaunchDate: null,
       perigeeKm: null,
@@ -214,8 +220,10 @@ async function readFacts(slug: string) {
   }
   const other = await readSpacecraft(slug);
   if (!other || other === "missing") return other;
+  const service = other.members === null ? serviceOf(other) : null;
   return {
     ...other,
+    trust: { service: service ? ("known" as const) : ("guess" as const), position: null, orbit: orbitTrust(other) },
     nameEn: other.name,
     nameFa: null,
     descriptionEn: null,
@@ -226,7 +234,7 @@ async function readFacts(slug: string) {
     kinds: kindsOf(other),
     layer: layerOf(other.orbit),
     orbitalPosition: null,
-    status: null,
+    status: other.members === null ? (service?.status ?? ("unknown" as const)) : null,
     confidence: null,
     verifiedAt: null,
     sourceName: GCAT_NAME,
@@ -245,6 +253,8 @@ export const readDetails = cache(async (slug: string): Promise<SatelliteDetails 
     isFleet || facts.noradId ? readArticle(subjectOf({ noradId: facts.noradId, name: facts.nameEn })) : null,
     readContent(slug),
   ]);
+  // An admin who sets another status knows better.
+  const service = isFleet ? null : serviceOf({ noradId: facts.noradId, slug });
   const text = (title: string | null | undefined, body: string | null | undefined) =>
     title && body ? { title, text: body } : null;
   return {
@@ -258,6 +268,7 @@ export const readDetails = cache(async (slug: string): Promise<SatelliteDetails 
     purpose: facts.purpose,
     kinds: facts.kinds,
     layer: facts.layer,
+    group: groupOf({ name: facts.nameEn, kinds: facts.kinds, layer: facts.layer }),
     orbitalPosition: facts.orbitalPosition,
     measured: facts.measured,
     perigeeKm: facts.perigeeKm,
@@ -265,6 +276,8 @@ export const readDetails = cache(async (slug: string): Promise<SatelliteDetails 
     inclination: facts.inclination,
     inclinations: facts.inclinations,
     status: facts.status,
+    trust: facts.trust,
+    service: service && service.status === facts.status ? { en: service.en, fa: service.fa, source: service.source } : null,
     launchDate: facts.launchDate,
     lastLaunchDate: facts.lastLaunchDate,
     bands: facts.bands,
@@ -429,3 +442,5 @@ export const readEverySatellite = (filter: EveryFilter, page: number) =>
 
 /** The orbits of the satellites that cross the sky, with their pages on this site. */
 export const readSky = () => read<SkyData>(() => skyData(getDb()));
+/** The members of whole constellations, as JSON text. */
+export const readFleets = () => read<string>(() => skyFleets(getDb()));

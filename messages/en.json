@@ -130,7 +130,7 @@
   "satelliteStatus": {
     "active": "Active",
     "backup": "Backup",
-    "retired": "Retired",
+    "retired": "Out of service",
     "unknown": "Not verified"
   },
   "satellite": {
@@ -184,7 +184,18 @@
       "asOf": "as of {date}",
       "undated": "undated"
     },
-    "factsTitle": "Satellite details"
+    "factsTitle": "Satellite details",
+    "serviceNote": {
+      "operator": "Its operator lists it in its fleet.",
+      "unlisted": "The GCAT catalogue no longer counts it as working, so it may be out of service.",
+      "guess": "The GCAT catalogue counts it among the satellites that may still work. No other source confirms it."
+    },
+    "positionNote": {
+      "measured": "Measured on {date}",
+      "old": "Last measured on {date}. It may have moved since.",
+      "published": "From a published source, not measured"
+    },
+    "serviceSource": "Source: {source}"
   },
   "lab": {
     "intro": "See the wave in front of the LNB and turn the LNB. The wanted signal and the interference from the opposite polarization change as you go.",
@@ -331,6 +342,7 @@
       "wikimedia": "Descriptions from Wikipedia and photos from Wikimedia Commons. Each photo's author and licence are given below it.",
       "iss": "The path of the International Space Station, public domain.",
       "satnogs": "The orbits of passing satellites, such as those for weather and Earth observation.",
+      "starlink": "The orbit of every single Starlink satellite, copied from CelesTrak each day and shortened here.",
       "gps": "The almanac of the GPS satellites, public domain.",
       "stars": "The places of the stars and the lines of the constellations, from the XHIP catalogue."
     },
@@ -348,7 +360,12 @@
       "lastLaunch": "Latest launch"
     },
     "heightRange": "{low} to {high}",
-    "atInclination": "{count} satellites at {degrees}"
+    "atInclination": "{count} satellites at {degrees}",
+    "orbitNote": {
+      "measured": "From its latest orbit",
+      "published": "The working height that is published",
+      "launch": "Not confirmed: this is the orbit of the first weeks after launch, and it may have changed."
+    }
   },
   "article": {
     "title": "About {name}",
@@ -550,7 +567,7 @@
     "telecom": "Telecom",
     "internet": "Internet",
     "weather": "Weather",
-    "navigation": "Navigation (GPS)",
+    "navigation": "Navigation",
     "earth": "Earth observation",
     "surveillance": "Surveillance",
     "science": "Science",
@@ -585,7 +602,7 @@
     "filter": "All satellites",
     "suggestions": "For my city",
     "search": "Satellite, operator or position",
-    "onlyUp": "Geostationary ones only if they are above my horizon",
+    "onlyUp": "Only those above my horizon right now",
     "list": "List of satellites",
     "clear": "Clear the filters",
     "entries": "{count} entries",
@@ -609,7 +626,6 @@
     "note": "The heights and tilts of the lines are real, and each line stands for several satellites. The satellites are drawn far larger than they are.",
     "notHere": "The height and tilt of this orbit are real, but the place of the satellite on it is an example, not where it is right now.",
     "rightNow": "where it is right now",
-    "wasHere": "The model stands where the satellite really was when you opened this.",
     "dots": "The bright points are where satellites with a known orbit are right now.",
     "neighbours": "Others at",
     "detailsLoading": "Loading the details…",
@@ -620,12 +636,32 @@
       "general": "We do not know the exact shape of this satellite, so the 3D model shows a typical one of its kind."
     },
     "pause": "Pause",
-    "resume": "Play"
+    "resume": "Play",
+    "fast": "See it fly 60 times faster",
+    "overhead": "Above me now",
+    "overheadCount": "<n>{count}</n> of them are above the horizon of {place} right now",
+    "overheadNeedsCity": "Choose your city to see how many of them are above you right now.",
+    "allPlaces": "The place of every one of them is real, worked out from its orbit. The white points are those above your horizon.",
+    "somePlaces": "We know the real place of {known} of {total}. The lines stand for the orbits of the others, not for their places.",
+    "noPlaces": "We have no recent orbit for these, so the scene shows the lines of their orbits, but not where each one is right now.",
+    "flight": "Its flight right now",
+    "height": "Height",
+    "speed": "Speed",
+    "around": "One time around",
+    "over": "Above the point",
+    "isAbove": "It is above the horizon of {place} now:",
+    "isBelow": "It is below the horizon of {place} now.",
+    "isReal": "The place and the speed are real. The satellite itself is drawn far larger than it is.",
+    "realSpeed": "Back to the real speed",
+    "isAhead": "Time runs 60 times faster here, so this is where the satellite will be, not where it is now."
   },
   "layers": {
     "kind": "Kind of satellite",
     "everyKind": "All kinds",
     "layer": "Layer of orbits, from the top down",
-    "everyLayer": "All layers"
+    "everyLayer": "All layers",
+    "group": "Constellation or brand",
+    "everyGroup": "All",
+    "moreGroups": "{count} more"
   }
 }

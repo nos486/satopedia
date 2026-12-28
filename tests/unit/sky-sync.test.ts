@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { skyOrbits, spacecraft } from "@/db/schema";
-import type { StationPath } from "@/lib/sky/passers";
-import { skyData } from "@/server/sky";
+import { packed, type Fleet, type StationPath } from "@/lib/sky/passers";
+import { skyData, skyFleets } from "@/server/sky";
 import { catchUpSources, dailySources, runSync } from "@/server/sync/run";
 import { SourceError } from "@/server/sync/source-error";
-import { GPS_URL, readSatnogs, SATNOGS_URL, STATION_URL, VISUAL_URL } from "@/server/sync/sky";
+import { GPS_URL, readLines, readSatnogs, SATNOGS_URL, STARLINK_URL, STATION_URL, VISUAL_URL } from "@/server/sync/sky";
 import { setUpTestDb } from "./test-db";
 
 const ctx = setUpTestDb();
@@ -65,7 +65,7 @@ test("a short answer from SatNOGS or the Coast Guard does not replace anything",
   expect(await saved("satnogs")).toBeUndefined();
 });
 
-test("the browser gets a share of every sort of satellite, with its page and kinds", async () => {
+test("the browser gets every satellite whose orbit is fresh, with its page and kinds", async () => {
   vi.setSystemTime(new Date("2026-12-28T12:00:00Z"));
   const [noaa] = readSatnogs(readFileSync("tests/fixtures/satnogs.json", "utf8")).filter(({ id }) => id === 43013);
   const row = { operator: "Op", orbit: "LLEO/S" };
@@ -82,11 +82,32 @@ test("the browser gets a share of every sort of satellite, with its page and kin
   ]);
 
   const sky = await skyData(ctx.db);
-  expect(sky.faint).toHaveLength(31);
+  expect(sky.faint).toHaveLength(91);
   expect(sky.faint[0]!.name).toBe("JPSS-1");
-  expect(sky.faint.at(-1)!.id).toBe(50_087);
-  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest" });
+  expect(sky.faint.at(-1)!.id).toBe(50_089);
+  expect(sky.pages[43013]).toEqual({ slug: "noaa-20", purpose: "weather", kinds: ["weather"], layer: "lowest", group: null });
   expect(sky.pages[50_000]).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"] });
   expect(sky.pages[-7]).toMatchObject({ slug: null, kinds: ["navigation"], layer: "medium" });
   expect(sky.pages[60_000] ?? sky.pages[61_000]).toBeUndefined();
+});
+
+test("every Starlink satellite is saved in short form and handed to the browser with its page", async () => {
+  vi.setSystemTime(new Date("2026-12-28T12:00:00Z"));
+  const [first] = readLines(readFileSync("tests/fixtures/starlink.tle", "utf8"));
+  const sum = (line: string) => line.slice(0, 68) + ([...line.slice(0, 68)].reduce((n, c) => n + (c === "-" ? 1 : Number(c) || 0), 0) % 10);
+  const file = Array.from({ length: 6000 }, (_, i) => {
+    const id = String(70_000 + i);
+    return [`STARLINK-${i}`, sum(`1 ${id}${first!.line1.slice(7)}`), sum(`2 ${id}${first!.line2.slice(7)}`)].join("\n");
+  }).join("\n");
+  const asked: string[] = [];
+  expect(await skyFleets(ctx.db)).toBe("[]");
+  expect(await runSync(ctx.db, "user", "starlink", undefined, async (url) => (asked.push(url), file))).toEqual({ ok: true, counts: { read: 6000 } });
+  expect(await runSync(ctx.db, "user", "starlink", undefined, async () => file.slice(0, 9000))).toMatchObject({ ok: false });
+  expect(asked).toEqual([STARLINK_URL]);
+  await ctx.db.insert(spacecraft).values({ slug: "starlink", noradId: null, name: "Starlink", operator: "SpaceX", orbit: "LLEO/I", purpose: "communications", members: 6000 });
+
+  const [fleet] = JSON.parse(await skyFleets(ctx.db)) as Fleet[];
+  expect(fleet).toMatchObject({ slug: "starlink", kinds: ["telecom", "internet"], layer: "lowest" });
+  expect(fleet!.members).toHaveLength(6000);
+  expect(fleet!.members[0]).toBe(packed({ ...first!, id: 70_000, name: "STARLINK-0" }));
 });

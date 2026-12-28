@@ -3,7 +3,8 @@ import { and, desc, eq, getTableColumns, gt, isNotNull, notExists, sql } from "d
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import type { SYNC_SOURCES } from "@/db/options";
-import { articles, orbits, photos, reviewItems, satellites, skyOrbits, spacecraft, syncRuns, transponders } from "@/db/schema";
+import { articles, content, orbits, photos, reviewItems, satellites, skyOrbits, spacecraft, syncRuns, transponders } from "@/db/schema";
+import { packed } from "@/lib/sky/passers";
 import { subjectOf } from "@/lib/spacecraft";
 import { COVERAGE_VERSION } from "@/data/coverage";
 import { syncCoverage } from "../coverage";
@@ -11,14 +12,14 @@ import { applyChanges, insertStatements, isOneOf } from "../changes";
 import { CELESTRAK_URL, readCelestrak } from "./celestrak";
 import { GCAT_URLS, readGcat, type GcatFiles } from "./gcat";
 import { planCatalogue } from "./plan";
-import { GPS_URL, readGps, readSatnogs, readStation, readVisual, SATNOGS_URL, STATION_URL, VISUAL_URL } from "./sky";
+import { GPS_URL, readGps, readLines, readSatnogs, readStation, readVisual, SATNOGS_URL, STARLINK_URL, STATION_URL, VISUAL_URL } from "./sky";
 import { CATALOGUE_VERSION, readSpacecraft } from "./spacecraft";
 import { SourceError } from "./source-error";
 import { fillArticles, planArticles, readItems, WIKIDATA_URL } from "./wikimedia";
 
 export type SyncSource = (typeof SYNC_SOURCES)[number];
 export type SyncRun = typeof syncRuns.$inferSelect;
-export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string; satnogs: undefined; gps: undefined };
+export type SourceFiles = { gcat: GcatFiles; celestrak: string; published: undefined; wikimedia: undefined; station: undefined; visual: string; satnogs: undefined; gps: undefined; starlink: undefined };
 export type SyncResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string };
 
 /** The author of changes that a scheduled sync makes. */
@@ -38,6 +39,8 @@ const MIN_VISUAL = 30;
 /** SatNOGS lists many hundreds, and there are about 30 GPS satellites. */
 const MIN_SATNOGS = 100;
 const MIN_GPS = 20;
+/** More than ten thousand Starlink satellites are in orbit. */
+const MIN_STARLINK = 5000;
 /** An hour of the space station's path. NASA publishes two weeks. */
 const MIN_POINTS = 15;
 
@@ -52,8 +55,9 @@ export const userAgent = (url: string) =>
 export const fetchText: Fetcher = async (url) => {
   let response: Response;
   try {
-    // A redirect means that the address is out of date, which a person has to look at.
-    response = await fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent(url) }, signal: AbortSignal.timeout(90_000) });
+    // A redirect means that the address is out of date, which a person has to look at. Hugging Face always sends one.
+    const redirect = new URL(url).hostname === "huggingface.co" ? "follow" : "manual";
+    response = await fetch(url, { redirect, headers: { "User-Agent": userAgent(url) }, signal: AbortSignal.timeout(90_000) });
   } catch {
     throw new SourceError("network", new URL(url).hostname);
   }
@@ -120,6 +124,8 @@ export async function runSync<S extends SyncSource>(
         ? await syncList(db, "satnogs", readSatnogs(await fetcher(SATNOGS_URL)), MIN_SATNOGS)
         : source === "gps"
         ? await syncList(db, "gps", readGps(await fetcher(GPS_URL)), MIN_GPS)
+        : source === "starlink"
+        ? await syncList(db, "starlink", readLines(await fetcher(STARLINK_URL)).map(packed), MIN_STARLINK)
         : await syncCelestrak(db, (files as string | undefined) ?? (await fetcher(CELESTRAK_URL)));
     await finish({ status: "ok", counts });
     return { ok: true, counts };
@@ -142,13 +148,21 @@ async function fetchGcat(fetcher: Fetcher): Promise<GcatFiles> {
 async function syncGcat(db: Db, userId: string, files: GcatFiles) {
   const sources = readGcat(files);
   if (sources.length < MIN_SATELLITES) throw new SourceError("tooFew", String(sources.length));
-  const [saved, positions, items] = await db.batch([
+  const [saved, positions, items, tuned, written] = await db.batch([
     db.select().from(satellites),
     db.selectDistinct({ position: transponders.orbitalPosition }).from(transponders),
     db.select({ id: reviewItems.id, dismissed: reviewItems.dismissed }).from(reviewItems),
+    db.selectDistinct({ slug: transponders.satelliteSlug }).from(transponders),
+    db.select({ slug: content.slug }).from(content),
   ]);
   const dismissed = new Set(items.filter((item) => item.dismissed).map((item) => item.id));
-  const { changes, reviews, counts } = planCatalogue(saved, sources, positions.map((row) => row.position), dismissed);
+  const { changes, reviews, counts } = planCatalogue(
+    saved,
+    sources,
+    positions.map((row) => row.position),
+    dismissed,
+    new Set([...tuned, ...written].flatMap((row) => row.slug ?? [])),
+  );
   await applyChanges(db, userId, "sync", changes);
 
   const updatedAt = new Date().toISOString();
@@ -257,7 +271,7 @@ async function syncCelestrak(db: Db, text: string) {
   return { read: rows.length };
 }
 
-type SkySource = "station" | "visual" | "satnogs" | "gps";
+type SkySource = (typeof skyOrbits.$inferSelect)["source"];
 const saveSky = (db: Db, source: SkySource, data: unknown) =>
   db.insert(skyOrbits).values({ source, data }).onConflictDoUpdate({ target: skyOrbits.source, set: { data } });
 
@@ -279,9 +293,14 @@ const isLoaded = (run: SyncRun) => run.counts?.version === COVERAGE_VERSION;
 /** Whether a run made the list of every orbit the way this version of the site does. */
 const hasEveryOrbit = (run: SyncRun) => run.counts?.version === CATALOGUE_VERSION;
 const RETRY_PAUSE = 60 * MINUTE;
-/** One more try an hour after a failure. After a second one the daily run takes over. */
-const mayRetry = (runs: SyncRun[]) =>
-  runs[0]?.status !== "failed" || (runs[1]?.status !== "failed" && runs[0].startedAt < Date.now() - RETRY_PAUSE);
+/** Wikimedia is often busy for a while, so it is tried every hour for longer than the others. */
+const WIKIMEDIA_TRIES = 8;
+/** More tries an hour after each failure. After the last one the daily run takes over. */
+function mayRetry(runs: SyncRun[], tries = 2) {
+  const works = runs.findIndex((run) => run.status !== "failed");
+  const failures = works === -1 ? runs.length : works;
+  return failures === 0 || (failures < tries && runs[0]!.startedAt < Date.now() - RETRY_PAUSE);
+}
 
 /** Articles are looked up for the satellites that GCAT listed, so its list comes first. */
 const lacksArticles = (gcat: SyncRun[], wikimedia: SyncRun[]) =>
@@ -303,20 +322,22 @@ export async function dailySources(db: Db): Promise<SyncSource[]> {
     "visual",
     "satnogs",
     "gps",
+    "starlink",
   ];
 }
 
 /** What a fresh deploy still lacks. A source that failed is not asked again every ten minutes. */
 export async function catchUpSources(db: Db): Promise<SyncSource[]> {
-  const [published, gcat, celestrak, wikimedia, station, visual, satnogs, gps] = await Promise.all([
+  const [published, gcat, celestrak, wikimedia, station, visual, satnogs, gps, starlink] = await Promise.all([
     lastRuns(db, "published", 5),
     lastRuns(db, "gcat", 5),
     lastRuns(db, "celestrak", 1),
-    lastRuns(db, "wikimedia", 5),
+    lastRuns(db, "wikimedia", WIKIMEDIA_TRIES),
     lastRuns(db, "station", 1),
     lastRuns(db, "visual", 1),
     lastRuns(db, "satnogs", 1),
     lastRuns(db, "gps", 1),
+    lastRuns(db, "starlink", 1),
   ]);
   return [
     ...(published.some(isLoaded) ? [] : (["published"] as const)),
@@ -326,13 +347,15 @@ export async function catchUpSources(db: Db): Promise<SyncSource[]> {
     ...(visual.length > 0 ? [] : (["visual"] as const)),
     ...(satnogs.length > 0 ? [] : (["satnogs"] as const)),
     ...(gps.length > 0 ? [] : (["gps"] as const)),
-    ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia) ? (["wikimedia"] as const) : []),
+    ...(starlink.length > 0 ? [] : (["starlink"] as const)),
+    ...(lacksArticles(gcat, wikimedia) && mayRetry(wikimedia, WIKIMEDIA_TRIES) ? (["wikimedia"] as const) : []),
   ];
 }
 
-/** For the cron trigger. After three failures in a row it waits for an admin to look. */
+/** For the cron trigger. After three failures in a row, or eight of Wikimedia, it waits for an admin to look. */
 export async function runScheduledSync(db: Db, source: SyncSource, fetcher?: Fetcher): Promise<SyncResult | null> {
-  const recent = await lastRuns(db, source, 3);
-  if (recent.length === 3 && recent.every((run) => run.status === "failed")) return null;
+  const tries = source === "wikimedia" ? WIKIMEDIA_TRIES : 3;
+  const recent = await lastRuns(db, source, tries);
+  if (recent.length === tries && recent.every((run) => run.status === "failed")) return null;
   return runSync(db, SCHEDULE_USER, source, undefined, fetcher);
 }
