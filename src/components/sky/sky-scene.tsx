@@ -12,6 +12,8 @@ type Props = {
   clockRef: RefObject<Clock>;
   viewRef: RefObject<SkyView | null>;
   labelsRef: RefObject<HTMLDivElement | null>;
+  /** The camera picture behind the scene, which grows with it. */
+  videoRef: RefObject<HTMLVideoElement | null>;
   onReady: () => void;
   driveRef?: RefObject<Look | null>;
   lookRef?: RefObject<Look | null>;
@@ -29,7 +31,7 @@ export default function SkyScene(props: Props) {
   );
 }
 
-function Player({ settings, clockRef, viewRef, labelsRef, onReady, driveRef, lookRef }: Props) {
+function Player({ settings, clockRef, viewRef, labelsRef, videoRef, onReady, driveRef, lookRef }: Props) {
   const renderer = useThree((state) => state.gl);
   const setDpr = useThree((state) => state.setDpr);
   const [view, setView] = useState<SkyView | null>(null);
@@ -81,7 +83,7 @@ function Player({ settings, clockRef, viewRef, labelsRef, onReady, driveRef, loo
     const now = performance.now();
     // Without movement the sky still goes on, one picture a second, and answers at once to the visitor.
     const drive = driveRef?.current ?? null;
-    if (settings.still && !drive && now - drawnAt.current < 120) return;
+    if (settings.still && !drive && !settings.picture && now - drawnAt.current < 120) return;
     drawnAt.current = now;
     const { current } = pace;
     if (delta < 0.5) {
@@ -93,6 +95,7 @@ function Player({ settings, clockRef, viewRef, labelsRef, onReady, driveRef, loo
       pace.current = { frames: 0, seconds: 0 };
     }
     view.draw(renderer, timeOf(clockRef.current), clockRef.current.speed, now / 1000, Math.min(delta, 0.1), drive);
+    if (videoRef.current) videoRef.current.style.transform = `scale(${view.closeness()})`;
     if (lookRef) lookRef.current = view.look();
   }, 1);
 

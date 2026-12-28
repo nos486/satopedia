@@ -1,17 +1,21 @@
 import {
-  AdditiveBlending,
+  AddEquation,
   BufferAttribute,
   BufferGeometry,
   Color,
+  CustomBlending,
   DynamicDrawUsage,
   LineBasicMaterial,
   LineSegments,
   Mesh,
+  OneFactor,
   PlaneGeometry,
   Points,
   ShaderMaterial,
+  SrcAlphaFactor,
   Vector2,
   Vector3,
+  ZeroFactor,
 } from "three";
 import type { Vec } from "@/lib/sky/directions";
 import { starVector } from "@/lib/sky/heavens";
@@ -21,7 +25,9 @@ import { MOON_SURFACE } from "./worlds";
 export const SKY = 100;
 const ANGLE = 180 / 32767;
 
-const additive = { blending: AdditiveBlending, transparent: true, depthTest: false, depthWrite: false };
+/** Adds light and leaves the picture as see-through as it was, for the times when a camera's picture is behind it. */
+const adding = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor } as const;
+const additive = { ...adding, transparent: true, depthTest: false, depthWrite: false };
 
 /** The colour of a star, from hot blue to cool orange, for its B−V. */
 function starColor(bv: number): Color {
@@ -169,7 +175,7 @@ export function createGlints(capacity: number) {
 }
 
 /** A line across the sky with an even width on screen. */
-export function createRibbon(capacity: number, tint: string, style: "belt" | "path" | "trail" | "signal") {
+export function createRibbon(capacity: number, tint: string, style: "belt" | "path" | "trail" | "signal" | "horizon") {
   const position = new BufferAttribute(new Float32Array(capacity * 6), 3).setUsage(DynamicDrawUsage);
   const next = new BufferAttribute(new Float32Array(capacity * 6), 3).setUsage(DynamicDrawUsage);
   const place = new BufferAttribute(new Float32Array(capacity * 4), 2).setUsage(DynamicDrawUsage);
@@ -231,7 +237,7 @@ export function createRibbon(capacity: number, tint: string, style: "belt" | "pa
           // Down from the satellite, which is at 1, to the receiver at 0.
           float wave = fract(vPlace.y * 5.0 + uTime * 0.55);
           strength *= (0.22 + 0.78 * smoothstep(0.7, 1.0, wave) * (1.0 - smoothstep(0.98, 1.0, wave))) * smoothstep(0.0, 0.03, vPlace.y);
-        #else
+        #elif !defined(HORIZON)
           strength *= smoothstep(0.0, 0.06, vUp);
         #endif
         strength *= (1.0 - smoothstep(0.9, 1.0, across));

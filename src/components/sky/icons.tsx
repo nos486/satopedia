@@ -10,6 +10,7 @@ export function EyeIcon({ isOpen }: { isOpen: boolean }) {
 const PATHS = {
   passes: "M10 2.500v2M10 15.500v2M2.500 10h2M15.500 10h2M5 5l1 1M14 14l1 1M5 15l1-1M14 6l1-1M10 7.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5z",
   phone: "M6 2h8a1 1 0 011 1v14a1 1 0 01-1 1H6a1 1 0 01-1-1V3a1 1 0 011-1zM9 15.500h2",
+  camera: "M3 6h3l1.500-2h5L14 6h3a1 1 0 011 1v8a1 1 0 01-1 1H3a1 1 0 01-1-1V7a1 1 0 011-1zM10 8a3 3 0 100 6 3 3 0 000-6z",
   time: "M10 2.500a7.500 7.500 0 100 15 7.500 7.500 0 000-15zM10 5.500V10l3 2",
   close: "M4 4l12 12M16 4L4 16",
 } as const;

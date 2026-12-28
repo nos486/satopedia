@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
+  Quaternion,
   Scene,
   Vector2,
   Vector3,
@@ -18,14 +19,15 @@ import {
   type WebGLRenderer,
 } from "three";
 import { look } from "@/lib/look";
-import { angleBetween, azimuthOf, elevationOf, scaled, toward, unit, type Vec } from "@/lib/sky/directions";
+import { angleBetween, azimuthOf, elevationOf, toward, unit, type Vec } from "@/lib/sky/directions";
 import { frameAt, heavensAt, starVector, turnToSky, type Frame, type Heavens, type Planet, type Point } from "@/lib/sky/heavens";
 import { famousName, NAMED_FIGURES, NAMED_STARS, type FigureName, type StarName } from "@/lib/sky/names";
+import { pictureFov, type Hold } from "@/lib/sky/phone";
 import { sight, visibilityOf, type Sighting, type Track } from "@/lib/sky/passers";
 import { satelliteGeometry } from "../globe/geometry";
 
 import { createDome } from "./dome";
-import { createLabels, type Label } from "./labels";
+import { createLabels, createPointer, type Label } from "./labels";
 import { createFigures, createGlints, createMoon, createRibbon, createStars, MOON_ENLARGED, SKY } from "./lights";
 import { createTown, EYE, landmarkAzimuth } from "./town";
 import { createWorld } from "./worlds";
@@ -53,6 +55,8 @@ export type Settings = {
   allPositions: readonly number[];
   /** Draws what a receiver hears from the satellites in `tracks`: all of them, or only the chosen one brightly. */
   hasSignals: boolean;
+  /** The size of the camera picture that is behind the sky, which then has no town and no sky of its own. */
+  picture: { width: number; height: number } | null;
   /** No movement that the visitor did not ask for. */
   still: boolean;
   /** Where the details card is, so that the model stands beside it. */
@@ -60,6 +64,7 @@ export type Settings = {
   loadModel: (target: Target) => Promise<Group> | null;
   text: {
     wind: (azimuth: number) => string;
+    sun: string;
     star: (name: StarName) => string;
     figure: (name: FigureName) => string;
     world: (name: Planet | "moon") => string;
@@ -72,6 +77,8 @@ type Moving = { track: Track; from: number; to: number; a: Vec | null; b: Vec | 
 
 const WINDS = [0, 45, 90, 135, 180, 225, 270, 315];
 const TINTS = {
+  sun: new Color("#ffe27a"),
+  moon: new Color("#eef2ff"),
   belt: new Color("#f0b23e"),
   lit: new Color("#e2f3ff"),
   shade: new Color("#5b8296"),
@@ -86,6 +93,10 @@ const PLANET_TINTS: Record<Planet, Color> = {
   saturn: new Color("#f5dca0"),
 };
 const TRAILS = 14;
+/** How fast the picture follows the phone, and how much closer than its camera it can go. */
+const HELD_PACE = 14;
+const CLOSEST = 5;
+const UP = new Vector3(0, 1, 0);
 const SIGNALS = 48;
 const SIGNAL_POINTS = 24;
 const TRAIL_STEP = 15_000;
@@ -120,6 +131,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   const moon = createMoon();
   const glints = createGlints(3000);
   const belt = createRibbon(200, "#f0b23e", "belt");
+  const horizon = createRibbon(121, "#bfe6ff", "horizon");
+  horizon.set(Array.from({ length: 121 }, (_, i) => toward(i * 3, 0)));
   const path = createRibbon(260, "#ffe3a3", "path");
   const trails = Array.from({ length: TRAILS }, () => createRibbon(16, "#bfe6ff", "trail"));
   // The phone in the visitor's hand, and what it hears. In front of the roofs, since it is nearer.
@@ -132,11 +145,12 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   const heavenly = new Group(); // turns with the stars
   heavenly.matrixAutoUpdate = false;
   const backdrop = new Scene();
-  backdrop.add(dome.mesh, heavenly, belt.mesh, path.mesh, ...trails.map((trail) => trail.mesh), moon.mesh, glints.points);
+  backdrop.add(dome.mesh, heavenly, horizon.mesh, belt.mesh, path.mesh, ...trails.map((trail) => trail.mesh), moon.mesh, glints.points);
   moon.mesh.renderOrder = 2;
   glints.points.renderOrder = 3;
   const city = createTown();
   const labels = createLabels(holder);
+  const pointer = createPointer(holder);
 
   let stars: ReturnType<typeof createStars> | null = null;
   let figures: ReturnType<typeof createFigures> | null = null;
@@ -157,6 +171,12 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
 
   const eye = { yaw: 180, pitch: 3, fov: 60, shiftX: 0, shiftY: 0 };
   const aim = { yaw: 180, pitch: 22, fov: 60 };
+  /** How the phone is held, while the view follows it, and how far the visitor turned the view to correct the compass. */
+  let held: Quaternion | null = null;
+  let corrected = 0;
+  const heldNow = new Quaternion();
+  /** How much closer than the camera's own picture. */
+  let closeness = 1;
   let isFollowing = false;
   let hasTurned = false;
   /** Seconds since the first picture. The look from the roofs up to the sky takes its time. */
@@ -176,6 +196,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
   const screen = new Vector2(1, 1);
   const drawing = new Vector2(1, 1);
   const point = new Vector3();
+  const spin = new Quaternion();
   const sun = new Vector3(0, -1, 0);
 
   /** Straight above the middle of the belt, which is south in the northern half of the world. */
@@ -231,11 +252,14 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     growth = 0;
     isFollowing = target !== null;
     pathFor = "";
+    closeness = settings.picture ? closeness : 1;
     if (!target) {
       aim.fov = wideView();
       aim.pitch = MathUtils.clamp(aim.pitch, 12, 60);
       return;
     }
+    // Over a camera picture the satellite stays where it is in the real sky.
+    if (settings.picture) return;
     aim.fov = target.kind === "world" ? 22 : target.kind === "belt" ? 30 : 38;
     const show = (made: Group, isWorld: boolean) => {
       if (ticket !== loading) return disposeOf(made);
@@ -314,7 +338,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     // As large and as low in the picture at every zoom.
     const half = Math.tan((eye.fov / 2) * MathUtils.DEG2RAD);
     const below = Math.atan((eye.shiftY + 0.56) * half) * MathUtils.RAD2DEG;
-    const from = scaled(toward(eye.yaw, eye.pitch - below), 0.46 / half);
+    const down = below * MathUtils.DEG2RAD;
+    const from = point.set(0, -Math.sin(down), -Math.cos(down)).applyQuaternion(camera.quaternion).multiplyScalar(0.46 / half).toArray();
     let used = 0;
     for (const { track, now } of moving) {
       if (!now || now[1] <= 0 || used === SIGNALS) continue;
@@ -336,6 +361,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       signal.uniforms.uFade.value = isChosen ? 1.4 : target ? 0.35 - focus * 0.2 : 0.9;
     }
     for (const signal of signals.slice(used)) signal.uniforms.uFade.value = 0;
+    // Who looks through the camera has the phone in the hand already.
+    phone.visible = settings.picture === null;
     phone.position.set(...from);
     phone.lookAt(0, 0.05, 0);
     camera.position.set(0, 0, 0);
@@ -380,7 +407,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       if (moved || before.allPositions !== next.allPositions) setPlace(next.place);
       else if (before.tracks !== next.tracks) setTracks();
       if (moved || before.positions !== next.positions) setPositions();
-      if (!sameTarget(before.target, next.target)) setTarget(next.target);
+      if (!sameTarget(before.target, next.target) || (before.picture === null) !== (next.picture === null)) setTarget(next.target);
       if (moved && !next.target) {
         aim.yaw = azimuthOf(middleOfBelt(next.place));
       }
@@ -391,7 +418,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       renderer.getSize(screen);
       renderer.getDrawingBufferSize(drawing);
       const pixel = drawing.y / screen.y;
-      const { place, layers, target, still, text } = settings;
+      const { place, layers, target, picture, still, text } = settings;
 
       const frame = frameAt(place, new Date(at));
       const back = (v: Vec): Vec => {
@@ -434,7 +461,14 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       eye.yaw += drive ? 0 : turnBetween(eye.yaw, aim.yaw) * jump;
       eye.pitch += drive ? 0 : (aim.pitch - eye.pitch) * jump;
       eye.fov += drive ? 0 : (aim.fov - eye.fov) * jump;
-      const [shiftX, shiftY] = !target ? [0, 0] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
+      if (held) {
+        const wantedTurn = spin.setFromAxisAngle(UP, -corrected * MathUtils.DEG2RAD).multiply(held);
+        heldNow.slerp(wantedTurn, closer(delta, HELD_PACE));
+        const [x, y, z] = point.set(0, 0, -1).applyQuaternion(heldNow).toArray();
+        [eye.yaw, eye.pitch] = [azimuthOf([x, y, z]), elevationOf([x, y, z])];
+      }
+      if (picture) eye.fov = pictureFov(picture, { width: screen.x, height: screen.y }, closeness);
+      const [shiftX, shiftY] = !target || picture ? [0, 0] : settings.card === "bottom" ? [0, 0.12] : [settings.card === "left" ? 0.24 : -0.24, -0.1];
       eye.shiftX += drive ? 0 : (shiftX - eye.shiftX) * jump;
       eye.shiftY += drive ? 0 : (shiftY - eye.shiftY) * jump;
       const shift = (one: PerspectiveCamera) => {
@@ -445,7 +479,8 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         one.projectionMatrixInverse.copy(one.projectionMatrix).invert();
       };
       camera.fov = eye.fov;
-      camera.rotation.set(eye.pitch * MathUtils.DEG2RAD, -eye.yaw * MathUtils.DEG2RAD, 0);
+      if (held) camera.quaternion.copy(heldNow);
+      else camera.rotation.set(eye.pitch * MathUtils.DEG2RAD, -eye.yaw * MathUtils.DEG2RAD, 0);
       camera.position.set(0, 0, 0);
       [camera.near, camera.far] = [1, 400];
       shift(camera);
@@ -456,6 +491,10 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       const isFocused = target ? growth : 0;
       const daylight = MathUtils.smoothstep(height, -12, 0);
       const { uniforms } = dome;
+      dome.mesh.visible = picture === null;
+      horizon.uniforms.uScreen.value.copy(screen);
+      horizon.uniforms.uWidth.value = 4;
+      horizon.uniforms.uFade.value = picture ? 0.8 : 0;
       uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
       uniforms.uTurnCamera.value.setFromMatrix4(camera.matrixWorld);
       uniforms.uSun.value.copy(sun);
@@ -471,7 +510,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       // A star is lost in a bright sky, and in a large city also in a dark one.
       const eyeLimit = height > 0 ? -6 : MathUtils.lerp(4.6, -2, daylight);
       const faintest = MathUtils.lerp(eyeLimit, MathUtils.lerp(6, 4, daylight), drawnShare);
-      const starFade = layers.stars || drawnShare < 0.5 ? MathUtils.lerp(1, MathUtils.lerp(1, 0.4, daylight), drawnShare) : 0;
+      const starFade = layers.stars || drawnShare < 0.5 ? MathUtils.lerp(1, MathUtils.lerp(1, picture ? 0 : 0.4, daylight), drawnShare) : 0;
       const zoom = Math.sqrt(60 / eye.fov);
       if (stars) {
         stars.uniforms.uScale.value = pixel * Math.min(zoom, 1.5);
@@ -480,8 +519,10 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         stars.uniforms.uTime.value = seconds;
         stars.uniforms.uTwinkle.value = still ? 0 : 1;
       }
-      if (figures) (figures.material as Material).opacity = drawnShare * (layers.stars ? 1 : 0) * MathUtils.lerp(0.34, 0.16, daylight);
+      if (figures) (figures.material as Material).opacity = drawnShare * (layers.stars ? 1 : 0) * MathUtils.lerp(0.34, picture ? 0 : 0.16, daylight);
 
+      // The real Moon is in the camera picture; there is only a mark on it.
+      moon.mesh.visible = picture === null;
       moon.mesh.position.set(...heavens.moon.direction).multiplyScalar(SKY);
       moon.mesh.lookAt(0, 0, 0);
       // The Moon's own north is close to the pole of the sky.
@@ -552,6 +593,14 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         clickable.push({ target: one, direction, reach: 26 });
         names.push({ key: name, text: text.world(name), direction, weight: sameTarget(one, target) ? 100 : 40, tone: sameTarget(one, target) ? "chosen" : "quiet", gap: 14 });
       }
+      if (picture) {
+        // By these two the visitor sees whether the compass is right.
+        if (heavens.sun[1] > 0) {
+          glints.add(heavens.sun, TINTS.sun, 1.2, 60, 1);
+          names.push({ key: "sun", text: text.sun, direction: heavens.sun, weight: 90, tone: "mark", gap: 22 });
+        }
+        if (heavens.moon.direction[1] > 0) glints.add(heavens.moon.direction, TINTS.moon, 1, 44, 1);
+      }
       if (heavens.moon.direction[1] > 0) {
         const one: Target = { kind: "world", name: "moon" };
         const { direction } = heavens.moon;
@@ -562,11 +611,11 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       glints.end();
       if (starFade > 0) {
         for (const [name, [ra, dec]] of Object.entries(NAMED_STARS)) {
-          if (faintest < 2) break;
+          if (faintest < 2 || (picture && daylight > 0.7)) break;
           names.push({ key: name, text: text.star(name as StarName), direction: turnToSky(frame, starVector(ra, dec)), weight: 5, tone: "quiet", gap: 8 });
         }
       }
-      if (drawnShare > 0.5 && layers.stars && eye.fov > 24) {
+      if (drawnShare > 0.5 && layers.stars && eye.fov > 24 && !(picture && daylight > 0.7)) {
         for (const [name, [ra, dec]] of Object.entries(NAMED_FIGURES)) {
           names.push({ key: name, text: text.figure(name as FigureName), direction: turnToSky(frame, starVector(ra, dec)), weight: 4, tone: "quiet", gap: -12 });
         }
@@ -579,13 +628,15 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       renderer.clear();
       renderer.render(backdrop, camera);
 
-      city.move(still ? 0 : seconds);
-      city.light(sun, height, Math.max(drawnShare * 0.8, isFocused));
-      camera.position.set(0, EYE, 0);
-      [camera.near, camera.far] = [0.2, 3000];
-      shift(camera);
-      renderer.clearDepth();
-      renderer.render(city.scene, camera);
+      if (!picture) {
+        city.move(still ? 0 : seconds);
+        city.light(sun, height, Math.max(drawnShare * 0.8, isFocused));
+        camera.position.set(0, EYE, 0);
+        [camera.near, camera.far] = [0.2, 3000];
+        shift(camera);
+        renderer.clearDepth();
+        renderer.render(city.scene, camera);
+      }
       camera.position.set(0, 0, 0);
       [camera.near, camera.far] = [1, 400];
       shift(camera);
@@ -613,6 +664,12 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
         renderer.clearDepth();
         renderer.render(close, lens);
       }
+
+      const isOutside = picture !== null && wanted !== null && isUp && project(wanted) === null;
+      if (isOutside) {
+        point.set(...wanted).applyQuaternion(spin.copy(camera.quaternion).invert());
+        pointer.draw(Math.atan2(point.x, point.y), angleBetween(wanted, toward(eye.yaw, eye.pitch)), Math.min(screen.x, screen.y) / 2 - 28);
+      } else pointer.draw(null, 0, 0);
 
       // The names wait until the model has its place.
       const isCrowded = !isTall() && names.length > 0;
@@ -647,26 +704,47 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
       isFollowing = false;
       hasTurned = true;
       const perPixel = eye.fov / screen.y;
-      aim.yaw -= (dx * perPixel) / Math.max(0.35, Math.cos(eye.pitch * MathUtils.DEG2RAD));
+      const across = (dx * perPixel) / Math.max(0.35, Math.cos(eye.pitch * MathUtils.DEG2RAD));
+      if (held) {
+        // Phones know well which way is down, but not so well where north is.
+        corrected -= across;
+        return;
+      }
+      aim.yaw -= across;
       aim.pitch = MathUtils.clamp(aim.pitch + dy * perPixel, -28, 89);
       [eye.yaw, eye.pitch] = [aim.yaw, aim.pitch];
     },
     turn(yaw: number, pitch: number) {
+      if (held) {
+        corrected += yaw;
+        return;
+      }
       isFollowing = false;
       hasTurned = true;
       aim.yaw += yaw;
       aim.pitch = MathUtils.clamp(aim.pitch + pitch, -28, 89);
     },
     zoom(by: number) {
-      aim.fov = MathUtils.clamp(aim.fov * by, 12, 85);
+      if (settings.picture) closeness = MathUtils.clamp(closeness / by, 1, CLOSEST);
+      else aim.fov = MathUtils.clamp(aim.fov * by, 12, 85);
     },
-    /** Follows a phone held up to the sky. */
-    point(azimuth: number, elevation: number) {
-      isFollowing = false;
+    /** Follows a phone held up to the sky. Null lets go of it. */
+    hold(hold: Hold | null) {
       hasTurned = true;
-      aim.yaw = azimuth;
-      aim.pitch = MathUtils.clamp(elevation, -28, 89);
+      if (!hold) {
+        if (!held) return;
+        held = null;
+        corrected = 0;
+        aim.yaw = eye.yaw;
+        aim.pitch = MathUtils.clamp(eye.pitch, 6, 89);
+        return;
+      }
+      if (!held) heldNow.copy(camera.quaternion);
+      const [right, up, back] = [hold.right, hold.up, hold.back].map((axis) => new Vector3(...axis)) as [Vector3, Vector3, Vector3];
+      held = (held ?? new Quaternion()).setFromRotationMatrix(new Matrix4().makeBasis(right, up, back));
     },
+    /** How much the camera picture is enlarged. */
+    closeness: () => closeness,
     /** The first view, once the size of the picture is known. */
     rest(renderer: WebGLRenderer) {
       renderer.getSize(screen);
@@ -695,6 +773,7 @@ export function createSkyView(holder: HTMLElement, first: Settings) {
     dispose() {
       loading++;
       labels.clear();
+      pointer.draw(null, 0, 0);
       dropModel();
       for (const scene of [backdrop, city.scene, close, hand, nearby]) disposeOf(scene);
     },

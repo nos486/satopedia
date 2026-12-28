@@ -4,7 +4,7 @@ import { angleBetween, azimuthOf, elevationOf, lengthOf, toward, type Vec } from
 import { frameAt, heavensAt, starVector, turnToSky } from "@/lib/sky/heavens";
 import { gpsPosition, placesAboveEarth, sight, stationAt, tracksFrom, visibilityOf, visiblePasses, type Track } from "@/lib/sky/passers";
 import { atSpeed, isLive, startAt, timeOf } from "@/components/sky/clock";
-import { phoneDirection } from "@/lib/sky/phone";
+import { compassError, heldPhone, pictureFov, pointedAt } from "@/lib/sky/phone";
 import { isVisualFile, readGps, readSatnogs, readStation, readVisual } from "@/server/sync/sky";
 
 const TEHRAN = { lat: 35.6892, lon: 51.389 };
@@ -147,12 +147,34 @@ describe("a phone held up to the sky", () => {
     ["tilted back by 45 degrees, facing south", 180, 135, 0, 180, 45],
     ["on its side, facing east", 0, 0, -90, 90, 0],
   ])("%s", (_name, alpha, beta, gamma, azimuth, elevation) => {
-    const direction = phoneDirection(alpha, beta, gamma);
+    const direction = pointedAt(heldPhone(alpha, beta, gamma));
     expect(elevationOf(direction)).toBeCloseTo(elevation, 6);
     expect(angleBetween(direction, toward(azimuth, elevation))).toBeLessThan(0.001);
   });
 
-  it("looks at the ground when it lies on a table", () => expect(elevationOf(phoneDirection(20, 0, 0))).toBeCloseTo(-90, 5));
+  it("looks at the ground when it lies on a table", () => expect(elevationOf(pointedAt(heldPhone(20, 0, 0)))).toBeCloseTo(-90, 5));
+
+  it("keeps the picture upright when the phone and its screen turn together", () => {
+    // Upright and facing north, then turned to the left onto its side.
+    const [upright, onItsSide] = [heldPhone(0, 90, 0), heldPhone(90, 0, -90, 90)];
+    for (const axis of ["right", "up", "back"] as const) expect(angleBetween(upright[axis], onItsSide[axis])).toBeLessThan(0.001);
+    expect(angleBetween(upright.up, [0, 1, 0])).toBeLessThan(0.001);
+    expect(angleBetween(upright.right, [1, 0, 0])).toBeLessThan(0.001);
+  });
+
+  it("knows how far the compass is from true north", async () => {
+    const at = new Date("2026-12-28T12:00:00Z");
+    expect(await compassError(TEHRAN, at)).toBeCloseTo(5, 0);
+    expect(await compassError({ lat: 40.71, lon: -74.01 }, at)).toBeCloseTo(-12.5, 0);
+  });
+
+  it("sees the angle of a phone's camera, less where the picture is cut or enlarged", () => {
+    const upright = { width: 1080, height: 1920 };
+    expect(pictureFov(upright, { width: 400, height: 860 })).toBeCloseTo(67.3, 1);
+    expect(pictureFov(upright, { width: 1080, height: 960 })).toBeLessThan(40);
+    expect(pictureFov(upright, { width: 400, height: 860 }, 2)).toBeCloseTo(36.8, 1);
+    expect(pictureFov({ width: 1920, height: 1080 }, { width: 860, height: 400 })).toBeCloseTo(34.4, 1);
+  });
 });
 
 describe("the clock", () => {

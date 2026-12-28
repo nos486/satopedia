@@ -19,6 +19,7 @@ import { useSwarm } from "@/state/swarm";
 import { SceneErrorBoundary, useWebGl } from "../scene/scene-frame";
 import { useReducedMotion } from "../scene/use-reduced-motion";
 import { Slider } from "../ui";
+import { CameraPicture, useCamera } from "./camera";
 import { atSpeed, liveClock, startAt, timeOf } from "./clock";
 import { Eyelids } from "./eyelids";
 import { mayFollowPhone, nextNight, satellitesOver, useOver, usePasses, usePhone, useSkyClock } from "./hooks";
@@ -83,11 +84,16 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const [onlyEyes, setOnlyEyes] = useState(false);
   const [open, setOpen] = useState<"time" | "passes" | null>(null);
   const [phone, setPhone] = useState<"off" | "on" | "failed">("off");
+  const [pictureSize, setPictureSize] = useState<Settings["picture"]>(null);
+  const [isCameraRefused, setIsCameraRefused] = useState(false);
   const [isWide, setIsWide] = useState(true);
   /** What the visitor tapped. A page can stand for many satellites, and the Moon has none. */
   const [picked, setPicked] = useState<{ target: Target; slug: string | null; member: number | null } | null>(null);
   const viewRef = useRef<Engine | null>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const camera = useCamera(() => setPhone("off"));
+  const picture = camera.stream ? pictureSize : null;
   const { clockRef, now, ahead, live, speed, setClock } = useSkyClock();
 
   useEffect(() => {
@@ -167,6 +173,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       target,
       allPositions,
       hasSignals: isNavigating,
+      picture,
       still,
       card: isWide ? "right" : "bottom",
       loadModel: (chosen) => {
@@ -181,6 +188,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
       },
       text: {
         wind: (azimuth) => tWind(windOf(azimuth)),
+        sun: t("sun"),
         star: (name) => t(`stars.${name}`),
         figure: (name) => t(`figures.${name}`),
         world: (name) => t(`planets.${name}`),
@@ -192,7 +200,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
         },
       },
     }),
-    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
+    [place, positions, shownTracks, onlyEyes, isFiltered, isNavigating, allPositions, target, picture, still, isWide, groups, shownGroups, swarm, selected, t, tWind, passerName, locale],
   );
 
   // What is said in words changes slowly, so it is worked out every few seconds of the time shown.
@@ -202,7 +210,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   const passes = usePasses(famous, place);
 
   function choose(next: Target | null) {
-    if (phone === "on") setPhone("off");
+    if (phone === "on" && !camera.stream) setPhone("off");
     setOpen(null);
     let slug: string | null = null;
     if (next?.kind === "belt") slug = shownGroups.find(({ position }) => position === next.position)?.satellites[0]?.slug ?? null;
@@ -226,12 +234,29 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
     choose({ kind: "passer", id: pass.id });
   }
 
-  usePhone(phone === "on", viewRef, () => setPhone("failed"));
+  usePhone(phone === "on", place, viewRef, () => {
+    camera.stop();
+    setPhone("failed");
+  });
   async function togglePhone() {
     if (phone === "on") return setPhone("off");
     const isAllowed = await mayFollowPhone();
     choose(null);
     setPhone(isAllowed ? "on" : "failed");
+  }
+
+  /** The camera shows the real sky, so the marks on it have to be those of this moment and of this direction. */
+  async function toggleCamera() {
+    setIsCameraRefused(false);
+    if (camera.stream) {
+      camera.stop();
+      return setPhone("off");
+    }
+    if (!(await mayFollowPhone())) return setPhone("failed");
+    if (!(await camera.start())) return setIsCameraRefused(true);
+    setOpen(null);
+    setClock(liveClock());
+    setPhone("on");
   }
 
   const clockText = useMemo(
@@ -250,10 +275,11 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
   return (
     <div role="region" aria-label={t("title")} className="absolute inset-0 overflow-hidden bg-night">
       {canDraw ? (
-        <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && setPhone("off")}>
+        <SceneSurface viewRef={viewRef} label={t("sceneLabel", { place: placeName })} onPick={choose} onTurn={() => {}} onDrag={() => phone === "on" && !camera.stream && setPhone("off")}>
+          {camera.stream && <CameraPicture stream={camera.stream} videoRef={videoRef} onSize={setPictureSize} />}
           <SceneErrorBoundary fallback={null} onFail={() => setHasFailed(true)}>
             <Suspense fallback={null}>
-              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} driveRef={drive} lookRef={lookRef} onReady={showReady} />}
+              {now !== null && <Scene settings={settings} clockRef={clockRef} viewRef={viewRef} labelsRef={labelsRef} videoRef={videoRef} driveRef={drive} lookRef={lookRef} onReady={showReady} />}
             </Suspense>
           </SceneErrorBoundary>
           <div ref={labelsRef} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" />
@@ -282,6 +308,7 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
           />
         ) : (
           <div className="flex max-w-lg flex-col items-center gap-1 rounded-sm bg-night/75 px-3 py-1 text-center text-sm has-[>p:only-child:empty]:hidden">
+          {camera.stream && <p>{t("camera.hint")}</p>}
           <p role="status" className="empty:hidden">
             {isEmpty
               ? t("filterEmpty")
@@ -379,12 +406,22 @@ export default function SkyView({ place, selected, member = null, onSelect, kind
             )}
           </Panel>
         )}
+        {isCameraRefused && (
+          <p role="status" className="w-64 rounded-sm bg-night/90 p-2 text-sm text-muted">
+            {t("camera.failed")}
+          </p>
+        )}
         {phone === "failed" && (
           <p role="status" className="w-64 rounded-sm bg-night/90 p-2 text-sm text-muted">
             {t("phone.failed")}
           </p>
         )}
         {canDraw && (
+          <Tool className="hidden pointer-coarse:inline-flex" label={camera.stream ? t("camera.stop") : t("camera.start")} pressed={camera.stream !== null} onClick={toggleCamera}>
+            <Icon name="camera" />
+          </Tool>
+        )}
+        {canDraw && !camera.stream && (
           <Tool className="hidden pointer-coarse:inline-flex" label={phone === "on" ? t("phone.stop") : t("phone.start")} pressed={phone === "on"} onClick={togglePhone}>
             <Icon name="phone" />
           </Tool>

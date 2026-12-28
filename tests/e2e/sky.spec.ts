@@ -121,3 +121,54 @@ test("the satellites a phone hears are counted, explained, and shown one after a
   await page.getByRole("button", { name: "Previous" }).click();
   await expect(title).toHaveText(first!);
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+
+  /** A camera that shows one colour, and a phone that is held to the south, 40 degrees up. */
+  const phone = (page: Page, hasCamera = true) =>
+    page.addInitScript((hasCamera) => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia: async () => {
+            if (!hasCamera) throw new DOMException("", "NotAllowedError");
+            const canvas = Object.assign(document.createElement("canvas"), { width: 540, height: 960 });
+            const paint = () => {
+              const context = canvas.getContext("2d")!;
+              context.fillStyle = "#7fb0dc";
+              context.fillRect(0, 0, 540, 960);
+            };
+            setInterval(paint, 100);
+            const stream = canvas.captureStream(10);
+            Object.assign(window, { cameraTrack: stream.getVideoTracks()[0] });
+            return stream;
+          },
+        },
+      });
+      setInterval(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientationabsolute", { alpha: 185, beta: 130, gamma: 0, absolute: true })), 50);
+    }, hasCamera);
+
+  test("the satellites stand over the camera's picture, which goes nowhere", async ({ page }) => {
+    await phone(page);
+    const requests = await openSky(page);
+    await sky(page).getByRole("button", { name: "Show it over my camera" }).click();
+    await expect(page.locator("video")).toHaveCount(1);
+    await expect(sky(page)).toContainText("The picture never leaves your phone");
+    // The camera looks south, where the fixed satellites are, and the compass is corrected.
+    await expect(sky(page).getByText("S", { exact: true }).or(sky(page).getByText("South Sat"))).not.toHaveCount(0);
+    const before = requests.length;
+    await page.waitForTimeout(500);
+    expect(requests.slice(before)).toEqual([]);
+    await sky(page).getByRole("button", { name: "Turn the camera off" }).click();
+    await expect(page.locator("video")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { cameraTrack: MediaStreamTrack }).cameraTrack.readyState)).toBe("ended");
+  });
+
+  test("a refused camera is explained", async ({ page }) => {
+    await phone(page, false);
+    await openSky(page);
+    await sky(page).getByRole("button", { name: "Show it over my camera" }).click();
+    await expect(sky(page)).toContainText("The camera did not open");
+    await expect(page.locator("video")).toHaveCount(0);
+  });
+});
