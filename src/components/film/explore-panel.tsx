@@ -13,6 +13,7 @@ import {
   type SatelliteDetails,
   type SatelliteSummary,
 } from "@/lib/satellites";
+import { MODELS, type ModelId, type ModelKind } from "@/models/catalog";
 import { useSavedPlace } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { usePlaceName } from "../city-picker";
@@ -27,6 +28,10 @@ type Props = {
   /** Those that the filter lets through. */
   shown: Group[];
   selected: SatelliteSummary | null;
+  /** What is known of the selected satellite. */
+  details: SatelliteDetails | "loading" | "failed";
+  /** The model that the scene shows for it. */
+  model: { id: ModelId; fit: ModelKind } | null;
   onSelect: (slug: string | null) => void;
   /** Shows a position, on which no satellite needs to be listed. */
   onPosition: (position: number) => void;
@@ -174,37 +179,13 @@ function SatelliteList({ groups, shown, onSelect, filter, onFilter }: Props) {
   );
 }
 
-const known = new Map<string, SatelliteDetails>();
-
-/** The details of a satellite, downloaded when it is first chosen. */
-function useDetails(slug: string): SatelliteDetails | "loading" | "failed" {
-  const [answer, setAnswer] = useState<{ slug: string; details: SatelliteDetails | "failed" } | null>(null);
-  useEffect(() => {
-    if (known.has(slug)) return;
-    const request = new AbortController();
-    fetch(`/api/satellites/${encodeURIComponent(slug)}`, { signal: request.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        const details = (await response.json()) as SatelliteDetails;
-        known.set(slug, details);
-        setAnswer({ slug, details });
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setAnswer({ slug, details: "failed" });
-      });
-    return () => request.abort();
-  }, [slug]);
-  return known.get(slug) ?? (answer?.slug === slug ? answer.details : "loading");
-}
-
-function Details({ groups, satellite, onSelect, filter, onFilter }: Props & { satellite: SatelliteSummary }) {
+function Details({ groups, satellite, details, model, onSelect, filter, onFilter }: Props & { satellite: SatelliteSummary }) {
   const t = useTranslations("globe");
   const tFacts = useTranslations("satellite");
   const tStatus = useTranslations("satelliteStatus");
   const locale = useLocale();
   const place = useSavedPlace();
   const placeName = usePlaceName();
-  const details = useDetails(satellite.slug);
   const position = formatPosition(wrapLongitude(satellite.orbitalPosition));
   const isUp = place !== null && look(place.lat, place.lon, satellite.orbitalPosition).elevation > 0;
   const neighbours =
@@ -259,6 +240,11 @@ function Details({ groups, satellite, onSelect, filter, onFilter }: Props & { sa
           </div>
         ))}
       </dl>
+      {model && (
+        <p className="mt-3 text-sm text-muted">
+          {t(`model.${model.fit}`, { model: isolate(localName(MODELS.find(({ id }) => id === model.id)!, locale)) })}
+        </p>
+      )}
       <p role="status" className="mt-2 text-sm text-muted">
         {details === "loading" && t("detailsLoading")}
         {details === "failed" && t("detailsFailed")}

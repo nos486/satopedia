@@ -130,6 +130,11 @@
     "neighbours": "At the same position",
     "detailsLoading": "Loading the details…",
     "detailsFailed": "The other details are not available right now.",
+    "model": {
+      "own": "The 3D model is made after this satellite or its series.",
+      "family": "The 3D model shows a relative of this satellite: {model}.",
+      "general": "We do not know the exact shape of this satellite, so the 3D model shows a typical one of its kind."
+    },
     "viewsLabel": "Lists",
     "everySatellite": "All satellites",
     "suggested": "For my city"
