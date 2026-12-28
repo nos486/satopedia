@@ -153,10 +153,7 @@
     "asOf": "مربوط به {date}",
     "oldDate": "قدیمی، مربوط به {date}",
     "undated": "بدون تاریخ",
-    "align": "تنظیم دیش",
-    "onGlobe": "روی کره ببین",
-    "choose": "انتخاب برای تنظیم",
-    "jump": "پیشنهاد ماهواره برای {place}",
+    "choose": "انتخاب {position}",
     "regions": {
       "middle-east": "خاورمیانه",
       "north-africa": "شمال آفریقا",

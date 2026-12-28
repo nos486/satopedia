@@ -131,7 +131,7 @@ test("a city gets suggestions from sources that name its country or region", asy
   page.on("request", (request) => requests.push(request.url() + (request.postData() ?? "")));
   await useSatellites(page);
   await useCoverage(page);
-  await page.goto("/en");
+  await page.goto("/en/align");
   await chooseCity(page, "Tehran");
   const suggestions = page.getByRole("region", { name: "Suggestions for Tehran" });
   await expect(suggestions.getByRole("heading", { level: 3 })).toHaveText(["13°E", "42°E"]);
@@ -140,29 +140,26 @@ test("a city gets suggestions from sources that name its country or region", asy
   await expect(suggestions).toContainText("The source names the region (the Middle East), not Iran itself.");
   expect(requests.filter((request) => /tehran|35\.6|51\.3|=IR/i.test(request))).toEqual([]);
 
-  await suggestions.getByRole("button", { name: "Show on the globe" }).click();
-  await expect(page).toHaveURL("/en?sat=south-sat");
-  await suggestions.getByRole("link", { name: "Align the dish" }).first().click();
-  await expect(page).toHaveURL("/en/align?pos=13");
-  await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("233.6°");
-});
-
-test("the dish page offers the suggestions until a satellite is chosen", async ({ page }) => {
-  await useSatellites(page);
-  await useCoverage(page);
-  await page.goto("/en/align");
-  await chooseCity(page, "Tehran");
-  const suggestions = page.getByRole("region", { name: "Suggestions for Tehran" });
-  await suggestions.getByRole("button", { name: "Choose for alignment" }).nth(1).click();
+  await suggestions.getByRole("button", { name: "Choose 42°E" }).click();
   await expect(page).toHaveURL("/en/align?sat=south-sat");
   await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("195.8°");
   await expect(suggestions).toHaveCount(0);
 });
 
+test("a suggested position without a listed satellite can be chosen too", async ({ page }) => {
+  await useSatellites(page);
+  await useCoverage(page);
+  await page.goto("/en/align");
+  await chooseCity(page, "Tehran");
+  await page.getByRole("button", { name: "Choose 13°E" }).click();
+  await expect(page).toHaveURL("/en/align?pos=13");
+  await expect(page.getByRole("region", { name: "Dish settings in Tehran" })).toContainText("233.6°");
+});
+
 test("a place that no source names gets no guess", async ({ page }) => {
   await useSatellites(page);
   await page.route("/api/coverage", (route) => route.fulfill({ json: [source("elsewhere", [42], { countries: ["DE"] })] }));
-  await page.goto("/en");
+  await page.goto("/en/align");
   await chooseCity(page, "Tehran");
   await expect(page.getByRole("region", { name: "Suggestions for Tehran" })).toContainText(
     "None of our sources names a satellite for Iran or its region.",

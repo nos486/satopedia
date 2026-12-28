@@ -20,7 +20,7 @@ export default function HomePage() {
       </h2>
       <p className="mt-3 mb-8 max-w-prose text-lg text-muted">{t("home.intro")}</p>
 
-      <ClientMessages of={["globe", "look", "place", "satellitePicker", "scene", "suggestions"]}>
+      <ClientMessages of={["globe", "look", "place", "satellitePicker", "scene"]}>
         {/* Reading ?sat= needs the browser, so the page itself stays the same for everyone. */}
         <Suspense fallback={<div className="min-h-[40rem]" />}>
           <GlobeExplorer />

@@ -153,10 +153,7 @@
     "asOf": "as of {date}",
     "oldDate": "old, as of {date}",
     "undated": "undated",
-    "align": "Align the dish",
-    "onGlobe": "Show on the globe",
-    "choose": "Choose for alignment",
-    "jump": "Satellite suggestions for {place}",
+    "choose": "Choose {position}",
     "regions": {
       "middle-east": "the Middle East",
       "north-africa": "North Africa",

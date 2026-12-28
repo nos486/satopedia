@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { countryName } from "@/lib/country";
 import { formatAngle, formatPosition, isolate, localName, windOf } from "@/lib/format";
@@ -9,7 +9,7 @@ import { LOW_ELEVATION } from "@/lib/look";
 import { isOld, suggest, type Reason, type Suggestion } from "@/lib/suggest";
 import { wrapLongitude } from "@/lib/satellites";
 import { useCoverage } from "@/state/coverage";
-import type { Place } from "@/state/observer";
+import { useSavedPlace, type Place } from "@/state/observer";
 import { useSatellites } from "@/state/satellites";
 import { usePlaceName } from "./city-picker";
 import { Ltr, styles } from "./ui";
@@ -17,15 +17,19 @@ import { Ltr, styles } from "./ui";
 const SHOWN_FIRST = 4;
 const NETWORKS_SHOWN = 12;
 
-/** The positions worth receiving at a place, each with its well-known networks and the source that says so. */
-export function Suggestions({
-  place,
-  actions,
-}: {
-  place: Place;
-  /** What can be done with a suggestion on this page. */
-  actions: (suggestion: Suggestion) => ReactNode;
-}) {
+type OnChoose = (position: number) => void;
+
+/**
+ * The positions worth receiving at the visitor's city, each with its well-known networks and the source that
+ * says so. It shows nothing before a city is chosen, and fits a narrow column as well as a page. `onChoose`
+ * gets the exact position of a satellite there, or the position that the source names when none is listed.
+ */
+export function Suggestions({ onChoose }: { onChoose: OnChoose }) {
+  const place = useSavedPlace();
+  return place && <Found place={place} onChoose={onChoose} />;
+}
+
+function Found({ place, onChoose }: { place: Place; onChoose: OnChoose }) {
   const t = useTranslations("suggestions");
   const locale = useLocale();
   const placeName = usePlaceName();
@@ -52,7 +56,7 @@ export function Suggestions({
   const message = status();
 
   return (
-    <section id="suggestions" aria-labelledby="suggestions-title" className="scroll-mt-6">
+    <section id="suggestions" aria-labelledby="suggestions-title" className="@container scroll-mt-6">
       <h2 id="suggestions-title" className="text-2xl font-bold">
         {t("title", { place: placeName(place) })}
       </h2>
@@ -62,7 +66,7 @@ export function Suggestions({
       {found.length > 0 && (
         <ol className="mt-5 border-b border-line">
           {(showsAll ? found : found.slice(0, SHOWN_FIRST)).map((suggestion) => (
-            <Item key={suggestion.positions[0]} suggestion={suggestion} country={country!} today={today} actions={actions} />
+            <Item key={suggestion.positions[0]} suggestion={suggestion} country={country!} today={today} onChoose={onChoose} />
           ))}
         </ol>
       )}
@@ -84,12 +88,12 @@ function Item({
   suggestion,
   country,
   today,
-  actions,
+  onChoose,
 }: {
   suggestion: Suggestion;
   country: string;
   today: Date;
-  actions: (suggestion: Suggestion) => ReactNode;
+  onChoose: OnChoose;
 }) {
   const t = useTranslations("suggestions");
   const tLook = useTranslations("look");
@@ -103,7 +107,7 @@ function Item({
   const region = reasons[0]?.region;
 
   return (
-    <li className="grid gap-x-10 gap-y-4 border-t border-line py-6 lg:grid-cols-[16rem_1fr]">
+    <li className="grid gap-x-10 gap-y-4 border-t border-line py-6 @3xl:grid-cols-[16rem_1fr]">
       <div>
         <h3 className="flex flex-wrap gap-x-3 text-2xl font-bold">
           {positions.map((position) => (
@@ -172,7 +176,13 @@ function Item({
             <Source key={reason.row.id} reason={reason} today={today} />
           ))}
         </ul>
-        <div className="mt-4 flex flex-wrap gap-3">{actions(suggestion)}</div>
+        <button
+          type="button"
+          className={`mt-4 ${styles.secondary}`}
+          onClick={() => onChoose(satellites[0]?.orbitalPosition ?? positions[0]!)}
+        >
+          {t("choose", { position: isolate(formatPosition(wrapLongitude(positions[0]!))) })}
+        </button>
       </div>
     </li>
   );
