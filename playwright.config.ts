@@ -1,15 +1,23 @@
 import { defineConfig } from "@playwright/test";
 
-const port = Number(process.env.PORT ?? 3000);
+const port = 3100;
+const state = ".cloudflare/e2e-state";
 
-// Runs against the production build: run `npm run build` first.
+// Runs against the production build in the local Workers runtime, with an empty database.
+// Run `npm run build` first.
 export default defineConfig({
   testDir: "tests/e2e",
+  workers: 1,
   use: { baseURL: `http://localhost:${port}` },
   webServer: {
-    command: "npm start",
+    command: [
+      `node -e "fs.rmSync('${state}', { recursive: true, force: true })"`,
+      `npm run db:migrate:local -- --persist-to ${state}`,
+      `npx vite preview --port ${port} --strictPort`,
+    ].join(" && "),
     port,
-    env: { PORT: String(port) },
-    reuseExistingServer: !process.env.CI,
+    env: { LOCAL_STATE_PATH: state },
+    reuseExistingServer: false,
+    timeout: 120_000,
   },
 });

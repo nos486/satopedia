@@ -1,18 +1,11 @@
 import type { Metadata } from "next";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import localFont from "next/font/local";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
+import { vazirmatn } from "@/fonts";
 import { direction, routing } from "@/i18n/routing";
 import "../globals.css";
-
-const vazirmatn = localFont({
-  src: "../../fonts/Vazirmatn-Variable.woff2",
-  weight: "100 900",
-  display: "swap",
-  variable: "--font-vazirmatn",
-});
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));

@@ -6,6 +6,9 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
+    rules: { "@typescript-eslint/no-unused-vars": ["warn", { ignoreRestSiblings: true }] },
+  },
+  {
     files: ["src/**/*.tsx"],
     rules: {
       // Every visible string must come from messages/*.json.
@@ -24,5 +27,10 @@ export default defineConfig([
       ],
     },
   },
-  globalIgnores([".next/**", "next-env.d.ts", "test-results/**", "playwright-report/**"]),
+  {
+    // The admin panel is Persian only and has no locale in its addresses.
+    files: ["src/app/admin/**", "src/admin/**"],
+    rules: { "no-restricted-imports": "off" },
+  },
+  globalIgnores([".next/**", ".vinext/**", ".cloudflare/**", "dist/**", "next-env.d.ts", "test-results/**", "playwright-report/**"]),
 ]);
