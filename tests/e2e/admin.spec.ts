@@ -244,6 +244,30 @@ test("a sync from files fills the satellite list and reports what is missing", a
   expect(await readFile(await (await download).path(), "utf8")).toContain("turksat-4b,Turksat 4B,Intelsat US,50");
 });
 
+test("channels and countries come with the site, and an admin's edit shows on the satellite's page", async ({ browser, baseURL }) => {
+  await page.goto("/admin/sync");
+  await page.getByRole("button", { name: "به‌روزرسانی الان شبکه‌ها و کشورها" }).click();
+  await expect(page.getByText("به‌روزرسانی انجام شد.")).toBeVisible();
+
+  const visitor = await (await browser.newContext({ baseURL })).newPage();
+  await visitor.goto("/en/satellites/test-sat");
+  await expect(visitor.getByRole("heading", { name: /Channels and viewers at/ })).toBeVisible();
+  await expect(visitor.getByText("573", { exact: true })).toBeVisible();
+  await expect(visitor.getByText("Kanal D", { exact: true })).toBeVisible();
+
+  await page.goto("/admin/coverage/42e");
+  await page.getByLabel("شبکه‌های معروف").fill("Test TV | xx1");
+  await save();
+  await expect(alert(page)).toContainText("شبکه‌های معروف");
+  await page.getByLabel("شبکه‌های معروف").fill("Test TV | tr");
+  await save();
+  await expect(page.getByRole("status")).toHaveText("ذخیره شد.");
+  await visitor.goto("/fa/satellites/test-sat");
+  await expect(visitor.getByText("Test TV", { exact: true })).toBeVisible();
+  await expect(visitor.getByText("Kanal D", { exact: true })).toHaveCount(0);
+  await visitor.context().close();
+});
+
 test("clearing needs the typed word, empties the site and can be undone", async () => {
   await page.goto("/admin/clear");
   await page.getByLabel(/همه چیز/).check();

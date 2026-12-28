@@ -1,13 +1,17 @@
 import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { stringify } from "csv-stringify/sync";
 import type { Db } from "@/db";
-import { orbits, reviewItems, satellites } from "@/db/schema";
+import { coverage, orbits, reviewItems, satellites } from "@/db/schema";
 import { applyChanges, loadTransponders, type Change, type Satellite } from "./changes";
+import { isAtPosition } from "@/lib/coverage";
+import { isForCommunications } from "@/lib/satellites";
 import { compare, distance, identityOf } from "./sync/identity";
 
 /** Details that no openly licensed source gives for every satellite. */
 export const GAP_FIELDS = ["nameFa", "bands", "launchDate", "noradId", "purpose", "manufacturer", "launchMassKg"] as const;
 export type GapField = (typeof GAP_FIELDS)[number];
+
+const COVERAGE_GAP_COLUMNS = ["area_en", "area_fa", "countries", "tv_channels", "hd_channels", "homes_millions", "networks", "platforms", "source", "source_url", "as_of"];
 
 const isEmpty = (value: unknown) => value === null || (Array.isArray(value) && value.length === 0);
 
@@ -43,6 +47,38 @@ export async function gapsCsv(db: Db): Promise<string> {
           row.orbitalPosition,
           ...fields.map((field) => (field === "bands" ? row.bands.join(";") : row[field])),
         ]),
+    ],
+    { bom: true },
+  );
+}
+
+/** Positions of communications satellites for which no source of channels and viewers is saved. */
+export async function findUncovered(db: Db): Promise<{ position: number; satellites: string[] }[]> {
+  const [rows, covered] = await db.batch([
+    db.select().from(satellites).where(ne(satellites.status, "retired")).orderBy(asc(satellites.orbitalPosition)),
+    db.select({ positions: coverage.positions }).from(coverage),
+  ]);
+  const uncovered = rows.filter(
+    (row) => isForCommunications(row) && !covered.some(({ positions }) => isAtPosition(positions, row.orbitalPosition)),
+  );
+  return [...Map.groupBy(uncovered, (row) => row.orbitalPosition)].map(([position, group]) => ({
+    position,
+    satellites: group.map((row) => row.nameEn),
+  }));
+}
+
+/** A CSV of those positions, ready to fill in and import. */
+export async function coverageGapsCsv(db: Db): Promise<string> {
+  const rows = await findUncovered(db);
+  return stringify(
+    [
+      ["id", "positions", "satellites", ...COVERAGE_GAP_COLUMNS],
+      ...rows.map(({ position, satellites: names }) => [
+        `position-${String(Math.abs(position)).replace(".", "-")}${position < 0 ? "w" : "e"}`,
+        position,
+        names.join("; "),
+        ...COVERAGE_GAP_COLUMNS.map(() => ""),
+      ]),
     ],
     { bom: true },
   );
@@ -84,6 +120,8 @@ export async function clearData(db: Db, userId: string, scope: ClearScope): Prom
   if (scope === "everything") {
     const rows = await db.select().from(satellites);
     changes.push(...rows.map((before): Change => ({ entity: "satellite", before, after: null })));
+    const covered = await db.select().from(coverage);
+    changes.push(...covered.map((before): Change => ({ entity: "coverage", before, after: null })));
   }
   const { count } = await applyChanges(db, userId, "clear", changes);
   if (scope === "everything") await db.delete(reviewItems);

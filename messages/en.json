@@ -151,7 +151,8 @@
       "manufacturer": "Manufacturer",
       "mass": "Launch mass",
       "cospar": "COSPAR ID",
-      "measured": "Measured position"
+      "measured": "Measured position",
+      "country": "Owner's country"
     },
     "confidence": {
       "official": "Official source",
@@ -166,7 +167,25 @@
     "onGlobe": "Show on the globe",
     "neighbours": "Other satellites at {position}",
     "neighboursNote": "A dish aligned to this position points at all of them.",
-    "measuredNote": "Orbit inclined by {inclination}, on {date}, from CelesTrak"
+    "measuredNote": "Orbit inclined by {inclination}, on {date}, from CelesTrak",
+    "broadcasts": {
+      "title": "Channels and viewers at {position}",
+      "note": "These figures are for the whole position, not only this satellite, and each is its own source's claim. The channels named are well-known examples, not a full list.",
+      "none": "Not confirmed: no usable source publishes the number of channels or the countries for this position.",
+      "countries": "Main countries:",
+      "tvChannels": "TV channels",
+      "hdChannels": "HD channels",
+      "radioStations": "radio stations",
+      "homesMillions": "million homes",
+      "viewersMillions": "million viewers",
+      "networks": "Well-known channels",
+      "platforms": "Services:",
+      "source": "Source:",
+      "separator": ", ",
+      "asOf": "as of {date}",
+      "undated": "undated"
+    },
+    "factsTitle": "Satellite details"
   },
   "align": {
     "intro": "Choose a city and a satellite to get the direction, angle and LNB rotation. You can also type an orbital position.",
