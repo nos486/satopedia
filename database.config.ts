@@ -1,5 +1,2 @@
-/**
- * The ID of the D1 database, as `cf d1 create` prints it. It is not a secret.
- * The value below is a placeholder that only works locally: replace it before deploying.
- */
-export const DATABASE_ID = "11111111-1111-4111-8111-111111111111";
+/** The ID of the D1 database, as Cloudflare shows it. It is not a secret. */
+export const DATABASE_ID = "52d6b84f-0901-4796-831e-961bf92b1808";
