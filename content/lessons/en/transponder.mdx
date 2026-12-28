@@ -1,0 +1,16 @@
+A transponder is a transmitter on the satellite. It takes a signal from the ground, changes its frequency, amplifies it and sends it back down. Each satellite has dozens of them, and each one usually carries several channels together.
+
+## What does the receiver need?
+
+- **Frequency:** where the transponder is in the band, in megahertz.
+- **Polarization:** H, V, L or R. Two transponders can share a frequency if their polarizations differ.
+- **Symbol rate:** how many symbols are sent each second.
+- **FEC:** the share of real data. 3/4 means that of every four bits, three are data and one is for correcting errors. Most receivers find it by themselves.
+
+<BitRateActivity />
+
+## Why doesn't everyone use the mode with the most capacity?
+
+Modes that fit more data into each symbol need a stronger signal. When the signal is weak, the receiver cannot tell the symbols apart and the picture breaks up. The broadcaster chooses between more capacity and more reliable reception.
+
+DVB-S2 is the generation after DVB-S. It sends more data at the same symbol rate, but an old DVB-S receiver cannot read it.

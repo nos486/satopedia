@@ -1,0 +1,77 @@
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
+import { Ltr, PageIntro, styles } from "@/components/ui";
+import { readSources } from "@/server/public";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("sources");
+  return { title: t("title"), description: t("intro") };
+}
+
+/** What the site is built from, with the licences that ask to be named. */
+const CREDITS = [
+  { key: "gcat", name: "GCAT (J. McDowell, planet4589.org/space/gcat)", url: "https://planet4589.org/space/gcat", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" },
+  { key: "celestrak", name: "CelesTrak", url: "https://celestrak.org", license: null, licenseUrl: null },
+  { key: "geonames", name: "GeoNames", url: "https://www.geonames.org", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" },
+  { key: "iranCities", name: "@code-plate/iran-cities", url: "https://www.npmjs.com/package/@code-plate/iran-cities", license: "MIT", licenseUrl: null },
+  { key: "cldr", name: "Unicode CLDR", url: "https://cldr.unicode.org", license: "Unicode License v3", licenseUrl: "https://www.unicode.org/license.txt" },
+  { key: "naturalEarth", name: "Natural Earth", url: "https://www.naturalearthdata.com", license: null, licenseUrl: null },
+  { key: "nasa", name: "NASA Visible Earth", url: "https://visibleearth.nasa.gov", license: null, licenseUrl: null },
+  { key: "wmm", name: "World Magnetic Model (NOAA)", url: "https://www.ncei.noaa.gov/products/world-magnetic-model", license: null, licenseUrl: null },
+  { key: "vazirmatn", name: "Vazirmatn", url: "https://github.com/rastikerdar/vazirmatn", license: "SIL OFL 1.1", licenseUrl: "https://openfontlicense.org" },
+] as const;
+
+export default async function SourcesPage() {
+  const [t, sources] = await Promise.all([getTranslations("sources"), readSources()]);
+  // Many rows of one source can carry their own links; each source is named once per address.
+  const listed = (sources ?? []).filter((source) => source.name);
+
+  return (
+    <>
+      <PageIntro title={t("title")}>{t("intro")}</PageIntro>
+      <dl className="border-t border-line">
+        {CREDITS.map(({ key, name, url, license, licenseUrl }) => (
+          <div key={key} className="grid gap-x-6 gap-y-1 border-b border-line py-4 sm:grid-cols-[1fr_1fr]">
+            <dt>
+              <a href={url} rel="noreferrer" className={styles.link}>
+                <Ltr>{name}</Ltr>
+              </a>
+            </dt>
+            <dd className="text-muted">
+              {t(`credits.${key}`)}{" "}
+              {license &&
+                (licenseUrl ? (
+                  <a href={licenseUrl} rel="noreferrer" className={styles.link}>
+                    <Ltr>{license}</Ltr>
+                  </a>
+                ) : (
+                  <Ltr>{license}</Ltr>
+                ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {listed.length > 0 && (
+        <section className="mt-12">
+          <h2 className="text-2xl font-bold">{t("rowsTitle")}</h2>
+          <p className="mt-2 max-w-prose text-muted">{t("rowsIntro")}</p>
+          <ul className="mt-4 space-y-2">
+            {listed.map(({ name, url }) => (
+              <li key={`${name} ${url}`}>
+                {url ? (
+                  <a href={url} rel="noreferrer" className={styles.link}>
+                    <bdi>{name}</bdi>
+                  </a>
+                ) : (
+                  <bdi>{name}</bdi>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}

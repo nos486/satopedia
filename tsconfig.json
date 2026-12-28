@@ -9,7 +9,8 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "types": [
-      "node"
+      "node",
+      "mdx"
     ],
     "strict": true,
     "noUncheckedIndexedAccess": true,

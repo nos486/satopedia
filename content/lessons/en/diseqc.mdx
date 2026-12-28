@@ -1,0 +1,18 @@
+Receiving several satellites takes several LNBs, but usually only one cable runs to the receiver. A DiSEqC switch sits between them and connects one LNB at a time.
+
+The receiver sends its command with the same 22 kHz tone, but now it switches the tone on and off quickly to spell out a message of four bytes.
+
+<DiseqcActivity />
+
+## In the receiver's menu
+
+For each satellite you set the switch input: A, B, C or D. Some receivers use the numbers 1 to 4. With the wrong input, the receiver searches another satellite's signal and finds nothing.
+
+## Two common versions
+
+- **DiSEqC 1.0:** up to four inputs.
+- **DiSEqC 1.1:** up to sixteen inputs, with switches connected one after another.
+
+## If one satellite stops working
+
+First connect that LNB straight to the receiver, without the switch. If it works, the problem is the switch or the input number, not the alignment. Unplug the receiver before you move any cable, because the cable carries voltage.

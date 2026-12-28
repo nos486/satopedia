@@ -27,8 +27,25 @@
     text-wrap: balance;
   }
 
+  p {
+    text-wrap: pretty;
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-signal);
     outline-offset: 3px;
+  }
+}
+
+/* On paper the page is dark ink on white. */
+@media print {
+  :root {
+    color-scheme: light;
+    --color-night: #fff;
+    --color-panel: #fff;
+    --color-line: #999;
+    --color-ink: #000;
+    --color-muted: #444;
+    --color-signal: #000;
   }
 }

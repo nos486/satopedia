@@ -31,6 +31,14 @@ npx playwright install chromium   # once
 npm run test:e2e       # runs the build in the local Workers runtime; needs a build first
 ```
 
+## 3D scenes
+
+Every scene is loaded on its own through `SceneFrame`, which shows a 2D stand-in without WebGL. The calculations behind the pages are plain functions in `src/lib`, with tests in `tests/unit`.
+
+The Earth textures in `public/earth` and the city list in `src/data/cities.json` are generated. The scripts in `scripts/assets` say how and from what.
+
+The lessons are MDX files in `content/lessons`, one for each language.
+
 ## Database
 
 Tables are defined in `src/db/schema.ts`. After changing them, run `npm run db:generate -- --name what_changed` and commit the new file in `migrations/`.

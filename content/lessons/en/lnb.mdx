@@ -1,0 +1,25 @@
+The dish is only a mirror. It gathers the signal and reflects it to the small part in front. That part is the LNB, and it does three things:
+
+1. It catches the wave with two small probes, one for vertical and one for horizontal polarization.
+2. It amplifies the very weak signal while adding little noise.
+3. It lowers the frequency, because the satellite's own frequency would fade quickly in an ordinary cable.
+
+## How does the receiver give orders to the LNB?
+
+The cable that brings the signal down also carries power and orders up:
+
+- 13 volts means vertical (V) or right-hand (R) polarization.
+- 18 volts means horizontal (H) or left-hand (L) polarization.
+- A 22 kHz tone means the high band; no tone means the low band.
+
+<LnbLab />
+
+## Where does the cable frequency come from?
+
+An oscillator inside the LNB makes a fixed frequency. The mixer combines the satellite's frequency with it, and the difference goes down the cable. A universal LNB has two oscillators, 9750 and 10600 MHz, so that the whole Ku band fits into the receiver's range.
+
+If the wrong LNB type is chosen in the receiver, every frequency is shifted and no channel is found, even with a perfectly aligned dish.
+
+## Why do we rotate the LNB?
+
+To line up its probes with the polarization of the signal. You can see the effect in the [signal lab](/lab/polarization).
