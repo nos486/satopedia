@@ -14,7 +14,6 @@ import { useSatellites } from "@/state/satellites";
 import { usePlaceName } from "./city-picker";
 import { Ltr, styles } from "./ui";
 
-const SHOWN_FIRST = 4;
 const NETWORKS_SHOWN = 12;
 
 type OnChoose = (position: number) => void;
@@ -23,13 +22,14 @@ type OnChoose = (position: number) => void;
  * The positions worth receiving at the visitor's city, each with its well-known networks and the source that
  * says so. It shows nothing before a city is chosen, and fits a narrow column as well as a page. `onChoose`
  * gets the exact position of a satellite there, or the position that the source names when none is listed.
+ * `compact` is for a side panel: smaller headings and fewer suggestions at first.
  */
-export function Suggestions({ onChoose }: { onChoose: OnChoose }) {
+export function Suggestions({ onChoose, compact = false }: { onChoose: OnChoose; compact?: boolean }) {
   const place = useSavedPlace();
-  return place && <Found place={place} onChoose={onChoose} />;
+  return place && <Found place={place} onChoose={onChoose} compact={compact} />;
 }
 
-function Found({ place, onChoose }: { place: Place; onChoose: OnChoose }) {
+function Found({ place, onChoose, compact }: { place: Place; onChoose: OnChoose; compact: boolean }) {
   const t = useTranslations("suggestions");
   const locale = useLocale();
   const placeName = usePlaceName();
@@ -37,6 +37,7 @@ function Found({ place, onChoose }: { place: Place; onChoose: OnChoose }) {
   const satellites = useSatellites();
   const [today] = useState(() => new Date());
   const [showsAll, setShowsAll] = useState(false);
+  const shownFirst = compact ? 3 : 4;
   const { lat, lon, country } = place;
 
   const found = useMemo(
@@ -57,7 +58,7 @@ function Found({ place, onChoose }: { place: Place; onChoose: OnChoose }) {
 
   return (
     <section id="suggestions" aria-labelledby="suggestions-title" className="@container scroll-mt-6">
-      <h2 id="suggestions-title" className="text-2xl font-bold">
+      <h2 id="suggestions-title" className={`font-bold ${compact ? "text-lg" : "text-2xl"}`}>
         {t("title", { place: placeName(place) })}
       </h2>
       <p role="status" className="mt-2 max-w-prose text-muted">
@@ -65,19 +66,19 @@ function Found({ place, onChoose }: { place: Place; onChoose: OnChoose }) {
       </p>
       {found.length > 0 && (
         <ol className="mt-5 border-b border-line">
-          {(showsAll ? found : found.slice(0, SHOWN_FIRST)).map((suggestion) => (
-            <Item key={suggestion.positions[0]} suggestion={suggestion} country={country!} today={today} onChoose={onChoose} />
+          {(showsAll ? found : found.slice(0, shownFirst)).map((suggestion) => (
+            <Item key={suggestion.positions[0]} suggestion={suggestion} country={country!} today={today} onChoose={onChoose} compact={compact} />
           ))}
         </ol>
       )}
-      {found.length > SHOWN_FIRST && (
+      {found.length > shownFirst && (
         <button
           type="button"
           aria-expanded={showsAll}
           onClick={() => setShowsAll(!showsAll)}
           className={`mt-2 cursor-pointer py-2 ${styles.link}`}
         >
-          {showsAll ? t("less") : t("more", { count: String(found.length - SHOWN_FIRST) })}
+          {showsAll ? t("less") : t("more", { count: String(found.length - shownFirst) })}
         </button>
       )}
     </section>
@@ -89,11 +90,13 @@ function Item({
   country,
   today,
   onChoose,
+  compact,
 }: {
   suggestion: Suggestion;
   country: string;
   today: Date;
   onChoose: OnChoose;
+  compact: boolean;
 }) {
   const t = useTranslations("suggestions");
   const tLook = useTranslations("look");
@@ -109,7 +112,7 @@ function Item({
   return (
     <li className="grid gap-x-10 gap-y-4 border-t border-line py-6 @3xl:grid-cols-[16rem_1fr]">
       <div>
-        <h3 className="flex flex-wrap gap-x-3 text-2xl font-bold">
+        <h3 className={`flex flex-wrap gap-x-3 font-bold ${compact ? "text-lg" : "text-2xl"}`}>
           {positions.map((position) => (
             <Ltr key={position}>{formatPosition(wrapLongitude(position))}</Ltr>
           ))}
