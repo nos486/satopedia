@@ -72,7 +72,7 @@ export function ContentForm({
       </fieldset>
       <div>
         <Button kind="primary" disabled={pending}>
-          {text.common.save}
+          {text.content.save(withTexts)}
         </Button>
       </div>
     </form>

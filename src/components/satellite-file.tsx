@@ -189,10 +189,7 @@ function Facts({ details: s }: { details: SatelliteDetails }) {
   if (s.manufacturer) rows.push([t("facts.manufacturer"), <bdi key="v">{s.manufacturer}</bdi>]);
   if (s.launchMassKg) rows.push([t("facts.mass"), latin(withUnit(number.format(s.launchMassKg), "kg"))]);
   if (s.orbitalPosition !== null) {
-    rows.push(
-      [t("facts.bands"), latin(s.bands.join(", "))],
-      [t("facts.skewOffset"), latin(s.polSkewOffsetDeg === null ? null : formatAngle(s.polSkewOffsetDeg, 2))],
-    );
+    rows.push([t("facts.bands"), latin(s.bands.join(", "))]);
   }
   if (s.noradId) rows.push([t("facts.norad"), latin(s.noradId)]);
   if (s.cosparId) rows.push([t("facts.cospar"), latin(s.cosparId)]);

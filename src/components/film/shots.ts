@@ -331,9 +331,9 @@ export const isOverGround = ({ satellite, isClose, reach }: Goal) => !(isClose &
 
 /** How far the visitor can zoom from the start of a view, and how much slower the ground passes when it is near. */
 export function reachOfZoom(aspect: number, goal: Goal) {
-  if (!isOverGround(goal)) return { nearest: 0.18, farthest: 2.2, paceAt: () => 1 };
+  if (!isOverGround(goal)) return { nearest: 0.18, farthest: MOST_ZOOM, paceAt: () => 1 };
   const height = startOf(aspect, goal).distance - 1;
-  return { nearest: CLOSEST / height, farthest: 2.2, paceAt: (zoom: number) => Math.min(1, 0.17 * height * zoom) };
+  return { nearest: CLOSEST / height, farthest: MOST_ZOOM, paceAt: (zoom: number) => Math.min(1, 0.17 * height * zoom) };
 }
 
 /** The turn, from the start of a view, that brings the camera over a place. */
@@ -347,8 +347,10 @@ export function turnTo(aspect: number, goal: Goal, place: Point): Pick<Turned, "
  * satellite itself with the Earth behind it.
  */
 export function exploreView(stage: Stage, aspect: number, goal: Goal, turned: Turned): View {
-  const { satellite, isClose } = goal;
-  if (isClose && satellite?.heading) return chaseView(stage, { ...satellite, heading: satellite.heading }, Math.max(1, 1 / aspect), turned);
+  const { satellite } = goal;
+  if (goal.isClose && satellite?.heading) {
+    return chaseView(stage, { ...satellite, heading: satellite.heading }, Math.max(1, 1 / aspect), turned);
+  }
   const { focus, direction, distance, floor } = startOf(aspect, goal);
   const start = latLonOf(direction);
   if (isOverGround(goal)) {

@@ -1,10 +1,9 @@
 import { getDb } from "@/db";
-import { exportCoverage, exportSatellites, exportTransponders } from "@/server/csv";
+import { exportCoverage, exportSatellites } from "@/server/csv";
 import { denyApiAccess } from "@/server/session";
 
 const exporters: Record<string, typeof exportSatellites> = {
   satellites: exportSatellites,
-  transponders: exportTransponders,
   coverage: exportCoverage,
 };
 

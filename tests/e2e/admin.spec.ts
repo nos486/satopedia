@@ -11,19 +11,16 @@ const PANEL_PAGES = [
   "/admin",
   "/admin/satellites",
   "/admin/satellites/new",
-  "/admin/transponders",
-  "/admin/transponders/new",
-  "/admin/drafts",
+  "/admin/coverage",
   "/admin/sync",
-  "/admin/import",
-  "/admin/clear",
   "/admin/history",
+  "/admin/tools",
 ];
 const API = [
   "/api/admin/backup",
   "/api/admin/gaps",
   "/api/admin/export/satellites",
-  "/api/admin/export/transponders",
+  "/api/admin/export/coverage",
   "/api/admin/no-such-thing",
 ];
 
@@ -43,7 +40,8 @@ async function signIn(target: Page, password: string) {
 
 // Next.js keeps an empty alert of its own on every page.
 const alert = (target: Page) => target.locator("div[role=alert]:not([id])");
-const save = () => page.getByRole("button", { name: "ذخیره", exact: true }).click();
+// Each part of a page has its own button.
+const save = (part = "ذخیره") => page.getByRole("button", { name: part, exact: true }).click();
 
 test("without a session every page leads to login and every API answers 401", async ({ request }) => {
   for (const path of [...PANEL_PAGES, "/admin/password"]) {
@@ -90,6 +88,9 @@ test("the panel is Persian, right to left and hidden from search engines", async
   expect(response?.headers()["x-robots-tag"]).toContain("noindex");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.locator("html")).toHaveAttribute("lang", "fa");
+  for (const path of ["/admin/transponders", "/admin/drafts", "/admin/encyclopedia", "/admin/import", "/admin/clear"]) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
+  }
 });
 
 test("a satellite can be added and edited, and what the admin changed is locked", async () => {
@@ -101,16 +102,16 @@ test("a satellite can be added and edited, and what the admin changed is locked"
   await page.getByLabel("اپراتور").fill("Tester");
   await page.getByLabel("نام منبع").fill("Test");
   await page.getByLabel("Ku").check();
-  await save();
+  await save("ذخیره مشخصات");
   await expect(alert(page)).toContainText("شناسه");
   await expect(page.getByLabel("نام فارسی")).toHaveValue("ماهواره آزمایشی");
   await expect(page.getByLabel("Ku")).toBeChecked();
 
   await page.getByLabel("شناسه", { exact: true }).fill("test-sat");
-  await save();
+  await save("ذخیره مشخصات");
   await expect(page).toHaveURL(/\/admin\/satellites\/test-sat/);
   await page.getByLabel("شماره NORAD").fill("12345");
-  await save();
+  await save("ذخیره مشخصات");
   await expect(page.getByRole("status")).toHaveText("ذخیره شد.");
   await expect(page.getByLabel("شماره NORAD").and(page.locator("[type=checkbox]"))).toBeVisible();
 });
@@ -129,87 +130,41 @@ test("the public pages show the new satellite at once, in both languages", async
   await visitor.context().close();
 });
 
-test("a transponder is added with channels, and a near duplicate needs a second yes", async () => {
-  const fill = async (frequency: string) => {
-    await page.goto("/admin/transponders/new");
-    await page.getByLabel("موقعیت مداری").fill("42");
-    await page.getByLabel("ماهواره", { exact: true }).selectOption("test-sat");
-    await page.getByLabel("فرکانس").fill(frequency);
-    await page.getByLabel("سیمبل‌ریت").fill("27500");
-    await page.getByLabel("نام منبع").fill("Test");
-  };
-  await fill("11000");
-  await page.getByRole("button", { name: "افزودن کانال" }).click();
-  await page.getByLabel("نام", { exact: true }).fill("Channel One");
-  await save();
-  await expect(page).toHaveURL(/\/admin\/transponders\/[0-9a-f-]{36}/);
-  await expect(page.getByLabel("نام", { exact: true })).toHaveValue("Channel One");
-
-  await fill("11002");
-  await save();
-  await expect(page.getByText("احتمالاً تکراری است")).toBeVisible();
-  await expect(page.getByLabel("فرکانس")).toHaveValue("11002");
-  await page.getByRole("button", { name: "با این حال ذخیره کن" }).click();
-  await expect(page).toHaveURL(/\/admin\/transponders\/[0-9a-f-]{36}/);
-});
-
 test("a CSV file is previewed before it is saved", async () => {
   const csv = [
-    "orbital_position,frequency_mhz,polarization,symbol_rate_ks,system,band,origin,status,verified_at",
-    "42.0,11000,H,27500,DVB-S,Ku,tv_scan,draft,", // changed: the system
-    "42.0,11200,V,30000,DVB-S2,Ku,tv_scan,published,", // new
-    "42.0,11201,V,30000,DVB-S2,Ku,tv_scan,draft,", // new, near duplicate
-    "42.0,oops,V,30000,DVB-S2,Ku,tv_scan,draft,", // broken
+    "slug,name_en,operator,orbital_position,norad_id",
+    "test-sat,Test Sat,Tester,42,54321", // locked: the admin typed this number
+    "second-sat,Second Sat,Tester,10,", // new
+    "third-sat,Third Sat,Tester,12,", // new, but unticked below
+    "bad-sat,Bad Sat,Tester,oops,", // broken
   ].join("\n");
-  await page.goto("/admin/import");
-  await page.getByLabel("فایل CSV").setInputFiles({ name: "t.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.goto("/admin/tools");
+  await page.getByLabel("فایل CSV").setInputFiles({ name: "s.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await page.getByRole("button", { name: "پیش‌نمایش" }).click();
-  await expect(page.locator("dd")).toHaveText(["2", "1", "0", "1"]);
-  await expect(page.getByText(/احتمالاً تکراری با: .42° 11201 V 30000/)).toBeVisible();
-  await page.getByLabel("وارد شود 42° 11201").uncheck();
-  await page.getByRole("button", { name: "وارد کردن 2 ردیف" }).click();
-  await expect(page.getByRole("status")).toHaveText("2 ردیف وارد شد.");
-});
-
-test("drafts are approved in bulk with today's date", async () => {
-  await page.goto("/admin/drafts");
-  await expect(page.getByText("3 نتیجه")).toBeVisible();
-  await page.getByLabel("انتخاب همه این صفحه").check();
-  await page.getByRole("button", { name: "تأیید و انتشار" }).click();
-  await expect(page.getByRole("status")).toHaveText("3 ترانسپوندر تغییر کرد.");
-  await expect(page.getByText("0 نتیجه")).toBeVisible();
-  await page.goto("/admin/transponders?status=published");
-  await expect(page.getByText(new Date().toISOString().slice(0, 10))).toHaveCount(3);
-});
-
-test("a bulk edit changes only the ticked fields", async () => {
-  await page.goto("/admin/transponders?frequency=11200");
-  await page.getByLabel("انتخاب همه این صفحه").check();
-  await page.getByText("ویرایش گروهی").click();
-  await page.getByLabel("ماهواره", { exact: true }).and(page.locator("[type=checkbox]")).check();
-  await page.getByLabel("ماهواره", { exact: true }).and(page.locator("select")).selectOption("test-sat");
-  await page.getByRole("button", { name: "ذخیره برای انتخاب‌شده‌ها" }).click();
-  await expect(page.getByRole("status")).toHaveText("1 ترانسپوندر تغییر کرد.");
-  await expect(page.locator("tbody tr")).toContainText(["test-sat"]);
-  await expect(page.locator("tbody tr")).toContainText(["منتشرشده"]);
+  await expect(page.locator("dd")).toHaveText(["2", "0", "1", "1"]);
+  await page.getByLabel("وارد شود Third Sat").uncheck();
+  await page.getByRole("button", { name: "وارد کردن 1 ردیف" }).click();
+  await expect(page.getByText("1 ردیف وارد شد.")).toBeVisible();
+  await page.goto("/admin/satellites?layer=geostationary");
+  await expect(page.getByText("2 نتیجه")).toBeVisible();
 });
 
 test("history undoes a change", async () => {
   await page.goto("/admin/history");
   const latest = page.locator("ol > li").first();
-  await expect(latest).toContainText("ویرایش گروهی");
+  await expect(latest).toContainText("ورود فایل");
   await latest.getByRole("button", { name: "برگرداندن" }).click();
   await expect(page.locator("ol > li").first()).toContainText("برگرداندن تغییر");
-  await page.goto("/admin/transponders?frequency=11200");
-  await expect(page.locator("tbody tr")).not.toContainText(["test-sat"]);
+  await page.goto("/admin/satellites?layer=geostationary");
+  await expect(page.getByText("1 نتیجه")).toBeVisible();
 });
 
 test("exports and the backup download", async () => {
-  await page.goto("/admin");
+  await page.goto("/admin/tools");
   for (const [name, content] of [
-    ["خروجی CSV ماهواره‌ها", "test-sat"],
-    ["خروجی CSV ترانسپوندرها", "11200"],
-    ["پشتیبان دیتابیس (SQL)", 'INSERT INTO "channels"'],
+    ["خروجی CSV ماهواره‌های زمین‌ثابت", "test-sat"],
+    ["خروجی CSV شبکه‌ها و کشورها", "area_en"],
+    ["پشتیبان دیتابیس (SQL)", 'INSERT INTO "satellites"'],
   ] as const) {
     const [download] = await Promise.all([
       page.waitForEvent("download"),
@@ -276,20 +231,24 @@ test("satellites of other orbits have a list and pages of their own", async ({ b
 
 test("an admin's own text and picture replace what is shown for a satellite", async ({ browser, baseURL }) => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-  await page.goto("/admin/encyclopedia?q=Test+Telescope");
+  await page.goto("/admin/satellites");
+  await page.getByLabel("نوع").selectOption("science");
+  await page.getByLabel("لایه مدار").selectOption("low");
+  await page.getByRole("button", { name: "جست‌وجو" }).click();
+  await expect(page.getByText("1 نتیجه")).toBeVisible();
   await page.getByRole("link", { name: "ویرایش", exact: true }).click();
   await page.getByLabel("توضیح فارسی").fill("متن آزمایشی من");
   await page.getByLabel("عکس تازه").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
-  await save();
+  await save("ذخیره توضیح، عکس و مدل");
   await expect(alert(page)).toContainText("نام عکاس و مجوز");
   await expect(page.getByLabel("توضیح فارسی")).toHaveValue("متن آزمایشی من");
   await page.getByLabel("عکاس", { exact: true }).fill("Test Agency");
   await page.getByLabel("مجوز عکس").fill("CC0");
   await page.getByLabel("عکس تازه").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("<svg/>") });
-  await save();
+  await save("ذخیره توضیح، عکس و مدل");
   await expect(alert(page)).toContainText("نیست");
   await page.getByLabel("عکس تازه").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
-  await save();
+  await save("ذخیره توضیح، عکس و مدل");
   await expect(page.getByText("ذخیره شد.")).toBeVisible();
 
   const visitor = await (await browser.newContext({ baseURL })).newPage();
@@ -327,8 +286,7 @@ test("channels and countries come with the site, and an admin's edit shows on th
 });
 
 test("clearing needs the typed word, empties the site and can be undone", async () => {
-  await page.goto("/admin/clear");
-  await page.getByLabel(/همه چیز/).check();
+  await page.goto("/admin/tools");
   await page.getByLabel("برای تأیید بنویس").fill("بله");
   await page.getByRole("button", { name: "پاک کردن", exact: true }).click();
   await expect(alert(page)).toContainText("پاک کن");

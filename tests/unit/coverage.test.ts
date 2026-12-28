@@ -87,9 +87,7 @@ test("rows from an older version of the site are loaded again", async () => {
 test("clearing removes the rows and undo brings them back", async () => {
   await runSync(t.db, USER, "published");
   const saved = await listCoverage(t.db);
-  await clearData(t.db, USER, "transponders");
-  expect(await t.db.$count(coverage)).toBe(COVERAGE.length);
-  await clearData(t.db, USER, "everything");
+  await clearData(t.db, USER);
   expect(await t.db.$count(coverage)).toBe(0);
   await revertEntries(t.db, USER, eq(auditLog.action, "clear"));
   expect(await listCoverage(t.db)).toEqual(saved);

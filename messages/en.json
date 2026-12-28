@@ -146,7 +146,6 @@
       "launch": "Launch date",
       "bands": "Bands",
       "norad": "NORAD number",
-      "skewOffset": "Polarization offset",
       "source": "Source",
       "manufacturer": "Manufacturer",
       "mass": "Launch mass",

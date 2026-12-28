@@ -25,6 +25,7 @@ export const NAMES: Record<number, { name: string; also?: string[] }> = {
   26554: { name: "NSS-11" }, // GE-1A
   32299: { name: "Astra 4A" }, // Sirius 4
   39617: { name: "Astra 3C" }, // Astra 5B; Wikipedia: Astra 5B
+  39215: { name: "Inmarsat 4A F4 (Alphasat)" }, // Wikipedia: Alphasat
   34941: { name: "SES-7" }, // Protostar 2; SatNews, 5 May 2010
   26580: { name: "AMC-6" }, // GE-6; Wikipedia: List of satellites in geosynchronous orbit
   37265: { name: "Koreasat 6" }, // Olleh 1; sky-brokers.com
