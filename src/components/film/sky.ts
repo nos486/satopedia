@@ -42,6 +42,45 @@ function noiseTexture(): DataTexture {
   return texture;
 }
 
+/** The air between the eye and the ground, for everything that shows the ground. Needs `uEye` and `uSun` of its own. */
+export const AIR = `
+  uniform float uAltitude;
+  uniform float uDay; // 1 where the ground is lit from everywhere, to look at it from close by
+  const vec3 DAYLIGHT = vec3(1.12, 1.10, 1.06);
+
+  // A sun high enough for a blue sky, whatever the hour is.
+  float daySun(float sunHeight) {
+    return mix(sunHeight, max(sunHeight, 0.5), uDay);
+  }
+
+  // Height over which the air thins out.
+  float airScale() {
+    return mix(0.00125, 0.012, smoothstep(-4.0, 0.0, log(uAltitude)));
+  }
+
+  vec3 airColor(float sunHeight, float towardSun) {
+    vec3 night = vec3(0.010, 0.026, 0.040);
+    vec3 day = vec3(0.12, 0.36, 0.52);
+    float edge = (sunHeight + 0.05) / 0.16;
+    vec3 dusk = mix(vec3(0.05, 0.09, 0.15), vec3(0.95, 0.36, 0.09), pow(towardSun * 0.5 + 0.5, 7.0)) * exp(-edge * edge);
+    return mix(night, day, smoothstep(-0.12, 0.25, sunHeight)) + dusk;
+  }
+
+  // Light on the ground when the sun stands at this height.
+  vec3 sunlight(float sunHeight) {
+    vec3 light = vec3(1.25, 1.18, 1.05) * smoothstep(-0.06, 0.38, sunHeight);
+    light += vec3(0.9, 0.38, 0.14) * 0.45 * exp(-pow((sunHeight - 0.03) / 0.09, 2.0));
+    return light + vec3(0.10, 0.16, 0.22);
+  }
+
+  // The colour of the ground at the distance t.
+  vec3 throughAir(vec3 color, float t, float sunHeight, float towardSun) {
+    float s = airScale();
+    float amount = uAltitude > 0.000015 ? (s / uAltitude) * (1.0 - exp(-uAltitude / s)) : 1.0;
+    float through = exp(-0.34 / s * t * amount);
+    return color * through + airColor(sunHeight, towardSun) * (1.0 - through) * mix(0.55, 1.0, smoothstep(0.02, 0.6, uAltitude));
+  }`;
+
 const vertexShader = `
   uniform mat4 uUnproject;
   uniform mat3 uTurnCamera;
@@ -59,14 +98,15 @@ const vertexShader = `
 const fragmentShader = `
   uniform vec3 uEye;
   uniform float uAbove; // |eye - centre|^2 - 1, handed over because it is lost in the rounding here
-  uniform float uAltitude;
   uniform vec3 uSun;
+  uniform float uClouds;
   uniform mat3 uToGlobe;
   uniform sampler2D uEarth;
   uniform float uHasEarth;
   uniform sampler2D uNoise;
   uniform float uDrift;
   varying vec3 vRay;
+  ${AIR}
 
   const float PI = 3.14159265;
   const vec3 SPACE = vec3(0.0037, 0.0060, 0.0080); // the background colour of the site
@@ -75,14 +115,6 @@ const fragmentShader = `
   // How much air a ray that climbs from height h meets, for air that thins out over the height s.
   float airAbove(float h, float climb, float s) {
     return s * exp(-h / s) / (climb + sqrt(2.0 * s / PI));
-  }
-
-  vec3 airColor(float sunHeight, float towardSun) {
-    vec3 night = vec3(0.010, 0.026, 0.040);
-    vec3 day = vec3(0.12, 0.36, 0.52);
-    float edge = (sunHeight + 0.05) / 0.16;
-    vec3 dusk = mix(vec3(0.05, 0.09, 0.15), vec3(0.95, 0.36, 0.09), pow(towardSun * 0.5 + 0.5, 7.0)) * exp(-edge * edge);
-    return mix(night, day, smoothstep(-0.12, 0.25, sunHeight)) + dusk;
   }
 
   float cloudAt(vec2 p) {
@@ -98,7 +130,7 @@ const fragmentShader = `
     vec3 fromCentre = uEye + vec3(0.0, 1.0, 0.0);
     float b = dot(fromCentre, ray);
     float d = b * b - uAbove;
-    float s = mix(0.00125, 0.012, smoothstep(-4.0, 0.0, log(uAltitude)));
+    float s = airScale();
     float thickness = 0.34 / s;
     float towardSun = dot(ray, uSun);
     vec3 color;
@@ -119,14 +151,7 @@ const fragmentShader = `
       // Close up the picture of the Earth is a blur; a plain dark ground suits the streets better.
       ground = mix(vec3(0.050, 0.052, 0.056), ground, smoothstep(0.002, 0.03, uAltitude));
 
-      vec3 light = vec3(1.25, 1.18, 1.05) * smoothstep(-0.06, 0.38, sunHeight);
-      light += vec3(0.9, 0.38, 0.14) * 0.45 * exp(-pow((sunHeight - 0.03) / 0.09, 2.0));
-      light += vec3(0.10, 0.16, 0.22);
-      color = ground * light;
-
-      float amount = uAltitude > CLOUDS * 0.02 ? (s / uAltitude) * (1.0 - exp(-uAltitude / s)) : 1.0;
-      float through = exp(-thickness * t * amount);
-      color = color * through + airColor(sunHeight, towardSun) * (1.0 - through) * mix(0.55, 1.0, smoothstep(0.02, 0.6, uAltitude));
+      color = throughAir(ground * mix(sunlight(sunHeight), DAYLIGHT, uDay), t, daySun(sunHeight), towardSun);
     } else {
       float closest = b < 0.0 ? sqrt(max(1.0 - d, 1.0)) - 1.0 : uAltitude;
       float air = b < 0.0
@@ -135,8 +160,9 @@ const fragmentShader = `
       vec3 at = normalize(fromCentre + ray * max(-b, 0.0));
       float glow = 1.0 - exp(-thickness * max(air, 0.0));
       // Twilight is orange only near the horizon and turns blue above it.
-      vec3 high = mix(vec3(0.030, 0.075, 0.115), airColor(dot(at, uSun), towardSun), glow * glow);
-      color = SPACE + mix(airColor(dot(at, uSun), towardSun), high, exp(-uAltitude * 60.0)) * glow;
+      vec3 lit = airColor(daySun(dot(at, uSun)), towardSun);
+      vec3 high = mix(vec3(0.030, 0.075, 0.115), lit, glow * glow);
+      color = SPACE + mix(lit, high, exp(-uAltitude * 60.0)) * glow;
     }
 
     // One thin layer of clouds around the home, seen from both sides.
@@ -146,13 +172,13 @@ const fragmentShader = `
       float root = sqrt(e);
       float t = c < 0.0 ? (b > 0.0 ? -c / (b + root) : root - b) : c / (root - b);
       vec3 near = uEye + ray * t;
-      float cover = cloudAt(near.xz) * exp(-t * 22.0 / (1.0 + uAltitude * 400.0)) * (1.0 - smoothstep(0.05, 0.35, uAltitude));
+      float cover = uClouds * cloudAt(near.xz) * exp(-t * 22.0 / (1.0 + uAltitude * 400.0)) * (1.0 - smoothstep(0.05, 0.35, uAltitude));
       vec3 lit = airColor(uSun.y + 0.03, towardSun) * 0.7 + vec3(0.05, 0.07, 0.09);
       color = mix(color, lit, cover * (c < 0.0 ? 0.55 : 0.8));
     }
     // The moment of flying through them.
     float inside = exp(-pow(log(uAltitude / CLOUDS) / 0.45, 2.0));
-    color = mix(color, vec3(0.055, 0.072, 0.098), inside * 0.7);
+    color = mix(color, vec3(0.055, 0.072, 0.098), inside * 0.7 * uClouds);
 
     // Dark gradients show steps on an 8 bit screen; a little noise hides them.
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -175,6 +201,8 @@ export function createSky() {
     uHasEarth: { value: 0 },
     uNoise: { value: noise },
     uDrift: { value: 0 },
+    uDay: { value: 0 },
+    uClouds: { value: 1 },
   };
   const material = new ShaderMaterial({ vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false });
   const mesh = new Mesh(new PlaneGeometry(2, 2), material);

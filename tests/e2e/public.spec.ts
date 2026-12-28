@@ -272,3 +272,29 @@ test.describe("the film", () => {
     await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
   });
 });
+
+test("the ground gets sharper where the visitor zooms in, and names who made the pictures", async ({ page }) => {
+  test.slow();
+  // One pixel stands for every picture, and there are no heights.
+  const pixel = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
+  const levels: number[] = [];
+  await page.route("https://tiles.maps.eox.at/**", (route) => {
+    levels.push(Number(/\/g\/(\d+)\//.exec(route.request().url())![1]));
+    return route.fulfill({ body: pixel, contentType: "image/gif", headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.route("https://s3.amazonaws.com/**", (route) => route.abort());
+  await useSatellites(page);
+  await page.goto("/en");
+  await expect(page.locator("canvas")).toBeVisible({ timeout: 20_000 });
+  const maker = page.getByRole("link", { name: /Sentinel-2 cloudless by EOX/ });
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  await expect(zoomIn).toBeVisible();
+  expect(levels).toEqual([]);
+  await chooseCity(page, "Tehran");
+  await expect.poll(() => Math.max(0, ...levels)).toBe(7);
+  await expect(maker).toBeHidden();
+
+  for (let i = 0; i < 18; i++) await zoomIn.click();
+  await expect(maker).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => Math.max(...levels), { timeout: 20_000 }).toBeGreaterThan(9);
+});

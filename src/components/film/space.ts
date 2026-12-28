@@ -294,6 +294,10 @@ export type Show = {
   horizontal: number;
   /** Width of the vertical wave in pixels. */
   width: number;
+  /** 1 where the visitor looks around on the globe, and the real ground comes into sight from close by. */
+  ground: number;
+  /** 1 where the evening of the city comes with the way down to it. */
+  dusk: number;
 };
 
 export function createSpace() {
